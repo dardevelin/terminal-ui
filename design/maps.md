@@ -506,8 +506,8 @@ the Maps example only (`Examples/Maps/Support/Info.plist`, bundle
 `com.dbrasdasilva.terminalui.maps`). The manager lives on a thread running its own run
 loop: the runtime's main thread runs none.
 
-**Where the binary lives matters.** Run from this checkout under
-`~/Downloads`, the same Maps binary is registered by its executable path
+**Where the binary lives matters.** Run from a checkout under
+`~/Downloads` (where this one lived until 2026-11-27), the same Maps binary is registered by its executable path
 (`clientName …:com.apple.locationd.executable-/Users/…/Maps`) and no prompt
 is posted; copied to `/tmp` and run from there, it registers as its
 plist's bundle identifier and the prompt is posted. `~/Downloads` is one of the
@@ -823,7 +823,10 @@ Three stages, each its own branch, in this order:
    6. The example's `3` brings the sample town's terrain, so Beacon Hill
       (160 m) stands; its film shows it.
 
-   **As built.** Steps 1–5 as designed. The ground is drawn half-block
+   **As built.** Steps 1–5 as designed, but for the drape's spacing: a
+   line is stepped every 3 north-up dots (`TerrainDrape.step`), not a
+   screen dot, which is finer than a hill's shape at a terminal's
+   resolution. The ground is drawn half-block
    (the canvas's fill plane), so braille roads and text stay over it and
    the depth test alone hides what is behind; the building-only map keeps
    its image shading. A high key light left gentle slopes unshaded, so the

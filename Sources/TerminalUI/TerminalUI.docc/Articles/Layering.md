@@ -2,8 +2,8 @@
 
 How views overlap, which one is on top, and which one the pointer reaches.
 
-SwiftUI has no numeric z-index, and neither does TerminalUI. Layering is
-structural: what is drawn later is on top, and you can tell which view that
+TerminalUI has no numeric z-index — nothing like SwiftUI's `zIndex(_:)`.
+Layering is structural: what is drawn later is on top, and you can tell which view that
 is by reading the code. There are three ways to put one view over another:
 
 - A ``ZStack``, for peers that share one region.

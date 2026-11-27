@@ -153,44 +153,121 @@ Beyond the components:
 
 ## Install
 
-Swift 6.2+. macOS 15+ or Linux. Resolving the package clones nothing else —
-there are no transitive dependencies, including build-time ones.
+TerminalUI is a Swift package: an app adds it as a dependency and builds it
+from source. There is no binary to install, and resolving the package
+clones nothing else — there are no transitive dependencies, including
+build-time ones.
 
-**As a package dependency** (the normal path):
+**What you need:** Swift 6.2 or later — on macOS 15+, Xcode 26 or later; on
+Linux, the 6.2 toolchain from [swift.org](https://www.swift.org/install/)
+(or `swiftly`), or the `swift:6.2` Docker image.
 
-```swift
-// Package.swift
-dependencies: [
-    .package(url: "https://github.com/dardevelin/terminal-ui", from: "2.9.0"),
-],
-targets: [
-    .executableTarget(
-        name: "YourApp",
-        dependencies: [
-            .product(name: "TerminalUI", package: "terminal-ui"),
-        ]
-    ),
-]
+### Try it first
+
+The example apps run straight from a clone, with no project of your own:
+
+```bash
+git clone https://github.com/dardevelin/terminal-ui
+cd terminal-ui
+swift run Storybook        # every public API, one page each
+swift run Maps             # the maps app, on a fictional town: no network
 ```
 
-**Vendored** — pin the source inside your repo (air-gapped builds, audit
-requirements, or patch-and-carry):
+[Example apps](#example-apps) lists the rest.
+
+### Add it to your package
+
+An app's manifest names the package, the products it uses, and macOS 15 as
+its minimum — TerminalUI's own, so a manifest without it fails to resolve
+the product:
+
+```swift
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "YourApp",
+    platforms: [.macOS(.v15)],
+    dependencies: [
+        .package(url: "https://github.com/dardevelin/terminal-ui", from: "2.9.0"),
+    ],
+    targets: [
+        .executableTarget(
+            name: "YourApp",
+            dependencies: [
+                .product(name: "TerminalUI", package: "terminal-ui"),
+            ]
+        ),
+    ]
+)
+```
+
+Or let SwiftPM write the two entries (the `platforms` line is still yours to
+add):
+
+```bash
+swift package add-dependency https://github.com/dardevelin/terminal-ui --from 2.9.0
+swift package add-target-dependency TerminalUI YourApp --package terminal-ui
+```
+
+Add `TerminalUIIO`, `TerminalUI3D` or `TerminalUIMaps` beside `TerminalUI`
+for images, 3D or maps ([Library products](#library-products)).
+
+### Vendor it
+
+To keep the source inside your repository — air-gapped builds, audit
+requirements, or patch-and-carry — check it out as a submodule at a
+release:
 
 ```bash
 git submodule add https://github.com/dardevelin/terminal-ui Vendor/terminal-ui
+git -C Vendor/terminal-ui checkout v2.9.0
+git add Vendor/terminal-ui && git commit -m "Vendor TerminalUI 2.9.0"
 ```
 
+and depend on it by path. The product names stay the same:
+
 ```swift
-// Package.swift — a path dependency; product names stay the same
 dependencies: [
     .package(path: "Vendor/terminal-ui"),
 ],
 ```
 
-`swift build` treats the submodule exactly like a registry checkout, and your
-lockfile stops caring about the network.
+SwiftPM names a path dependency after its folder, so keep the folder
+called `terminal-ui`: that is what `package: "terminal-ui"` refers to.
+A clone of your repository needs the submodule too —
+`git clone --recurse-submodules`, or `git submodule update --init` in an
+existing clone. Moving to a newer release:
 
-**Working on the framework itself**:
+```bash
+git -C Vendor/terminal-ui fetch --tags
+git -C Vendor/terminal-ui checkout vX.Y.Z      # the release you want
+git add Vendor/terminal-ui && git commit -m "Vendor TerminalUI X.Y.Z"
+```
+
+Without git, unpack a release's source archive into the same folder:
+
+```bash
+mkdir -p Vendor/terminal-ui
+curl -L https://github.com/dardevelin/terminal-ui/archive/refs/tags/v2.9.0.tar.gz \
+    | tar xz --strip-components 1 -C Vendor/terminal-ui
+```
+
+### Build, run and install your app
+
+```bash
+swift run YourApp                  # a debug build, with the debug tools
+swift build -c release             # a release build: every debug tool erased
+cp "$(swift build -c release --show-bin-path)/YourApp" ~/.local/bin/
+```
+
+The release binary is the whole app. On macOS it links only the Swift
+runtime macOS 15 ships, so it runs on any Mac on 15 or later. On Linux,
+build with `swift build -c release --static-swift-stdlib`: the binary then
+carries the Swift runtime and Foundation, and runs on a machine with no
+Swift installed.
+
+### Work on the framework itself
 
 ```bash
 git clone https://github.com/dardevelin/terminal-ui
@@ -248,6 +325,13 @@ struct CounterApp: TerminalAppProtocol {
 
 ## Example apps
 
+The examples are part of the repository, not something to install: run
+them from a clone ([Try it first](#try-it-first)), on macOS or Linux. A
+plain `swift run` is a debug build, with the
+[debug tools](#debug-tools-and-agent-driven-development) — `Demo`'s F1
+overlay, F2 panel and F3 inspector. Add `-c release` for what a shipped
+app costs: `swift run -c release Showcase` plays the 3D at full speed.
+
 | Command | What it shows |
 |---|---|
 | `swift run Storybook` | Every public API, one page each — the reference tour |
@@ -258,6 +342,10 @@ struct CounterApp: TerminalAppProtocol {
 | `swift run Coder` | An agent-chat app in the shape of Crush: transcript, tool cards, diffs, sidebar |
 | `swift run Maps` | A maps app on TerminalUIMaps: search, place cards, directions, map types, street view, offline regions and a replayed drive — on a fictional town, with no network, unless `--backend osm` is given |
 | `swift run Showcase` | Full-screen chapters that play on their own: 3D, and Canvas with TimelineView |
+
+On a Mac, `Maps` can follow the Mac's own location. Location Services asks
+only an app with a bundle, so that build embeds one:
+`TERMINALUI_MAPS_LOCATION_PLIST=1 swift run Maps --location corelocation`.
 
 ## Maps
 
@@ -387,8 +475,9 @@ asciinema play session.cast
 A recording keeps only the rows each frame changed, and a mark is answered
 once every key sent before it has been drawn, so a scripted recording comes
 out the same every time, and the same on macOS and Linux. The recorder is
-compiled out of release builds. Rendering recordings to SVG, PNG and GIF is
-on its way, so the framework can make the pictures in its own docs.
+compiled out of release builds. `swtui record render` turns a recording
+into an asciicast, an SVG, a PNG or a GIF, the same bytes on macOS and
+Linux.
 
 ## How rendering works
 
@@ -472,8 +561,9 @@ graph TD
 `TerminalUIConfig` (the TOML parser, the one spelling of a key combination,
 the diagnostics configuration) is a target the others build on, not a
 product: nothing outside the package imports it. So are `TerminalUIRecording`
-and `TerminalUIRaster`, which only `swtui` uses to render recordings: an app
-that depends on `TerminalUI` never builds them.
+and `TerminalUIRaster`: `swtui` renders recordings with them, and
+`TerminalUIMaps` takes its gzip's CRC-32 from `TerminalUIRaster`. An app that
+depends on `TerminalUI` alone never builds either.
 
 `import TerminalInk` in a script-sized CLI costs you the color layer and
 nothing else; `TerminalUIIO` exists so apps without image needs never carry
@@ -490,7 +580,7 @@ image code, `TerminalUI3D` so apps without 3D never carry a rasterizer, and
 
 ## Status
 
-v2.9.0. 2731 tests in 474 suites, run on macOS and Linux, plus a PTY-driven
+v2.9.0. 2733 tests in 475 suites, run on macOS and Linux, plus a PTY-driven
 harness that walks every Storybook page, runs 195 behavioural cases against
 the example apps and drives every tutorial step through what its page
 says, and a Thread Sanitizer build of the tests and the cases. Builds with
