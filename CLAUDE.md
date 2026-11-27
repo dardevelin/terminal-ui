@@ -251,7 +251,7 @@ swift test --filter TerminalUIRasterTests`, and the Python test then says
 whether they still decode to the same pictures. The PNG stills and GIF that
 `Tests/TerminalUIRecordingTests/Fixtures/` holds for the raster renderer are
 decoded the same way, the GIF's last frame compared with the still of its
-screen. The glyph goldens there
+screen. The glyph goldens in `Tests/TerminalUIRasterTests/Fixtures/`
 (`glyph-*.pgm`, viewable in any image viewer) are drawn from the bundled
 JetBrains Mono, which the tests read from `tools/fonts/JetBrainsMono/`.
 
@@ -471,7 +471,11 @@ sleep. Wait only for what lands in its own time, a `Task` or a timer, with
 
 ## Documentation (DocC → GitHub Pages)
 
-Everything user-facing lives in `Sources/TerminalUI/TerminalUI.docc/`:
+TerminalUI's documentation lives in `Sources/TerminalUI/TerminalUI.docc/`;
+TerminalUI3D, TerminalUIMaps and TerminalUIIO each keep a catalog of their
+own (`Sources/<Target>/<Target>.docc/`), and the site publishes TerminalUI's,
+TerminalUI3D's and TerminalUIMaps' (`docs.yml`, `check_doc_pages.py`'s
+`TARGETS`). TerminalUI's catalog holds:
 
 | Path | What it holds |
 |------|---------------|

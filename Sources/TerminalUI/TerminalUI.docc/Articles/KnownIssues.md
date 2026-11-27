@@ -1,6 +1,6 @@
 # Known Issues
 
-Limitations of TerminalUI 2.1 that an app may run into, and what to do
+Limitations of TerminalUI that an app may run into, and what to do
 about each.
 
 ## Keys the terminal sends as one

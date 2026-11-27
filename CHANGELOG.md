@@ -6,6 +6,25 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Changed
+
+- **The Maps example's bundle identifier is
+  `com.dbrasdasilva.terminalui.maps`.** It was `org.terminalui.maps`. Only
+  the build `TERMINALUI_MAPS_LOCATION_PLIST=1` makes carries one, for
+  Location Services, which asks again under the new name.
+
+### Documentation
+
+- **The README says how to get started, vendor and ship.** Trying the
+  examples from a clone; an app's manifest in full, with the
+  `platforms: [.macOS(.v15)]` it needs, since without it the product does
+  not resolve; vendoring as a submodule pinned to a release, cloned and
+  updated, or from a release's source archive; and building a release
+  binary, statically linked on Linux, to install.
+- The changelog links 2.7.0 to 2.9.0, the Pages install line pins 2.9.0,
+  the README's counts and its account of rendering recordings are current,
+  and the Layering article no longer says SwiftUI has no `zIndex(_:)`.
+
 ## [2.9.0] — 2026-11-13 — The ground stands up
 
 A minor release over 2.8.0: an app written for 2.8 compiles unchanged.
@@ -1813,7 +1832,10 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/dardevelin/terminal-ui/compare/v2.8.0...v2.9.0
+[2.8.0]: https://github.com/dardevelin/terminal-ui/compare/v2.7.0...v2.8.0
+[2.7.0]: https://github.com/dardevelin/terminal-ui/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/dardevelin/terminal-ui/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/dardevelin/terminal-ui/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/dardevelin/terminal-ui/compare/v2.4.0...v2.5.0
