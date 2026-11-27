@@ -503,14 +503,14 @@ waits for the authorization status, not the error. The linker flag is an
 builds, so it is opt-in, as
 `TUI_WARNINGS_AS_ERRORS` is: `TERMINALUI_MAPS_LOCATION_PLIST=1` adds it to
 the Maps example only (`Examples/Maps/Support/Info.plist`, bundle
-`org.terminalui.maps`). The manager lives on a thread running its own run
+`com.dbrasdasilva.terminalui.maps`). The manager lives on a thread running its own run
 loop: the runtime's main thread runs none.
 
 **Where the binary lives matters.** Run from this checkout under
 `~/Downloads`, the same Maps binary is registered by its executable path
 (`clientName …:com.apple.locationd.executable-/Users/…/Maps`) and no prompt
-is posted; copied to `/tmp` and run from there, it registers as
-`org.terminalui.maps` and the prompt is posted. `~/Downloads` is one of the
+is posted; copied to `/tmp` and run from there, it registers as its
+plist's bundle identifier and the prompt is posted. `~/Downloads` is one of the
 folders privacy protection guards, and the agent that verifies a client
 evidently cannot read the binary's plist there (inferred from the logs;
 `~/Desktop` and `~/Documents` are likely the same). Not yet seen: a granted

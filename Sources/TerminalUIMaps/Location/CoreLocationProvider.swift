@@ -10,9 +10,9 @@ import Foundation
 /// SwiftPM executable gets both by embedding a plist in its binary — the
 /// linker's `-sectcreate __TEXT __info_plist` — which `locationd` then
 /// reads as the bundle's (checked on macOS 27: the request reaches
-/// `locationd` as `org.terminalui.maps` and it posts the prompt). The Maps
-/// example builds so when `TERMINALUI_MAPS_LOCATION_PLIST=1` is set; see
-/// `design/maps.md`.
+/// `locationd` as the plist's bundle identifier and it posts the prompt).
+/// The Maps example builds so when `TERMINALUI_MAPS_LOCATION_PLIST=1` is
+/// set; see `design/maps.md`.
 ///
 /// `CLLocationManager` delivers to the run loop of the thread that made
 /// it. The runtime's main thread runs no run loop, so the manager lives on
