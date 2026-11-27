@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>org.terminalui.maps</string>
+	<string>com.dbrasdasilva.terminalui.maps</string>
 	<key>CFBundleName</key>
 	<string>Maps</string>
 	<key>CFBundleExecutable</key>
