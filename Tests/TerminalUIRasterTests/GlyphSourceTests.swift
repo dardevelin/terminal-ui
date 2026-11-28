@@ -1,5 +1,20 @@
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 import Testing
 @testable import TerminalUIRaster
+
+/// The processor time this thread has used: what a piece of work costs,
+/// whatever else shares the machine. A wall clock also counts the time the
+/// thread waited for a core, and on three cores under Thread Sanitizer,
+/// beside every other test, that was 50 times the work.
+private func threadCPUTime() -> Duration {
+    var time = timespec()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+    return .seconds(time.tv_sec) + .nanoseconds(time.tv_nsec)
+}
 
 @Suite("Builtin glyph source")
 struct BuiltinGlyphSourceTests {
@@ -116,21 +131,21 @@ struct BuiltinGlyphSourceTests {
 
     // The budget the plan states is well under a second for the printable
     // ASCII set in a debug build; this holds it to that, and prints the
-    // time so a slowdown shows before it fails.
+    // time so a slowdown shows before it fails. Measured in this thread's
+    // processor time: about 11 ms here, 55 ms under Thread Sanitizer.
     @Test("drawing printable ASCII at 15 px takes well under a second")
     func speed() throws {
         let fonts = try BundledFont.fontSet()
-        let clock = ContinuousClock()
         var drawn = 0
-        let elapsed = clock.measure {
-            for style in [FontStyle.regular, .bold] {
-                let source = BuiltinGlyphSource(fonts: fonts, size: GlyphSize(pixelsPerEm: 15))
-                for code in UInt8(0x20)...0x7E where source.glyph(Character(Unicode.Scalar(code)), style: style) != nil {
-                    drawn += 1
-                }
+        let start = threadCPUTime()
+        for style in [FontStyle.regular, .bold] {
+            let source = BuiltinGlyphSource(fonts: fonts, size: GlyphSize(pixelsPerEm: 15))
+            for code in UInt8(0x20)...0x7E where source.glyph(Character(Unicode.Scalar(code)), style: style) != nil {
+                drawn += 1
             }
         }
-        print("drew \(drawn) glyphs (printable ASCII, regular and bold) at 15 px in \(elapsed)")
+        let elapsed = threadCPUTime() - start
+        print("drew \(drawn) glyphs (printable ASCII, regular and bold) at 15 px in \(elapsed) of processor time")
         #expect(drawn == 2 * 95)
         #expect(elapsed < .seconds(1))
     }

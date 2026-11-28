@@ -148,7 +148,8 @@ final class TimelineScheduler: Sendable {
             state.sleeper?.cancel()
             state.sleeperDeadline = deadline
             let delay = deadline.timeIntervalSince(current)
-            state.sleeper = Task {
+            // At the loop's priority whoever arms it, as the named timers are.
+            state.sleeper = Task(priority: FrameLoopPriority.value) {
                 try? await Task.sleep(for: .seconds(delay))
                 if !Task.isCancelled { wake.wake() }
             }

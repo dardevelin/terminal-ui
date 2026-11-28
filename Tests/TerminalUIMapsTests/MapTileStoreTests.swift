@@ -10,20 +10,25 @@ import Testing
 // time to pass.
 
 /// How long a wait for something that happens in its own time may take
-/// before it is called a regression: only a regression waits this long. Set
-/// for CI's three-core runner under Thread Sanitizer, as TerminalUITests'
-/// `eventualLimit` is.
+/// before it is called a regression, counted in looks: TerminalUITests'
+/// `eventualLimit` (Support/Finishes.swift) says why. A target's tests
+/// cannot share another's sources, so these are its own.
 let eventualLimit: Duration = .seconds(60)
+let eventualPollInterval: Duration = .milliseconds(10)
+let eventualLooks = Int(eventualLimit / eventualPollInterval)
 
-/// Yield until `condition` holds, or `eventualLimit` passes; whether it held.
+/// Looks until `condition` holds, or ``eventualLooks`` run out; whether it
+/// held. A yield first, so what is ready on the main actor lands without a
+/// sleep.
 @MainActor
 func waitUntil(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now.advanced(by: eventualLimit)
-    while !condition() {
-        if ContinuousClock.now > deadline { return false }
+    for _ in 0..<eventualLooks {
+        if condition() { return true }
         await Task.yield()
+        if condition() { return true }
+        try? await Task.sleep(for: eventualPollInterval)
     }
-    return true
+    return condition()
 }
 
 /// A tile source whose answers wait until the test releases them, and which
@@ -92,6 +97,22 @@ private func park() -> MapTile {
     ])]))
 }
 
+/// A source that notes the priority it is asked for a tile at.
+private final class PriorityRecordingSource: MapTileSource {
+    private let recorded = Mutex<TaskPriority?>(nil)
+    var priority: TaskPriority? { recorded.withLock { $0 } }
+
+    func info() async throws -> TileSourceInfo {
+        TileSourceInfo(name: "Recording", attribution: "Test data", zoomRange: 0...14)
+    }
+
+    func tile(_ id: TileID) async throws -> MapTile? {
+        let current = Task.currentPriority
+        recorded.withLock { $0 = current }
+        return nil
+    }
+}
+
 private let home = GeoCoordinate(latitude: 38.5, longitude: -8.2)
 private let tileA = TileID(containing: home, zoom: 14)
 private let tileB = TileID(zoom: 14, x: tileA.x + 5, y: tileA.y)
@@ -114,6 +135,17 @@ struct MapTileStoreTests {
         #expect(await waitUntil { store.loadingCount == 0 })
         store.load([tileA])
         #expect(source.requested == [tileA], "a tile held is not fetched again")
+    }
+
+    // A load the frame starts would inherit the loop's priority, and a pool
+    // full of decoding at it holds the loop back as the default once did.
+    @Test func aTileIsFetchedBelowTheFrameLoopsPriority() async throws {
+        let source = PriorityRecordingSource()
+        let store = MapTileStore(source: source)
+        try await FrameLoopPriority.run { store.load([tileA]) }
+        #expect(await waitUntil { source.priority != nil })
+        #expect(source.priority == FrameLoopPriority.background)
+        #expect(FrameLoopPriority.background < FrameLoopPriority.value)
     }
 
     @Test func aTileLandingRedrawsWhatDrewFromTheStore() async {

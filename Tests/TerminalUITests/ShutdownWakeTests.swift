@@ -65,8 +65,8 @@ struct ShutdownWakeTests {
 
         // Only a hang waits this long; that the terminate, not the paste's
         // 3 s limit, ended the read is what the next expectation checks.
-        #expect(await finishes(within: eventualLimit) { await terminator.value })
-        #expect(await finishes(within: eventualLimit) { _ = await reader.value })
+        #expect(await finishesEventually { await terminator.value })
+        #expect(await finishesEventually { _ = await reader.value })
         #expect(await reader.value, "the read should say it was cut short, and the next wait why")
     }
 

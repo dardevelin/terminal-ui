@@ -6,6 +6,19 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **An app's own work no longer holds back its frames.** A main-actor task
+  that suspends is resumed through the cooperative pool at its priority,
+  and the frame loop ran at the default an app's tasks start with: with
+  every pool thread busy on the app's decoding or meshing, the loop drew
+  one frame in the seconds the work took — on a two-core server, two busy
+  tasks froze the screen. The loop, and the named timers, now run at
+  user-initiated priority, and what the loop starts inherits it: a `.task`
+  as before, a handler's `Task`, a cursor flash. TerminalUIMaps decodes its
+  tiles at utility priority, below it; an app's own work meant for the
+  background is started lower too, or detached.
+
 ### Changed
 
 - **The Maps example's bundle identifier is

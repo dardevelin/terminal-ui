@@ -82,7 +82,11 @@ struct RecordingVerbTests {
 
         let started = send(dispatcher, "record_start", path: path)
         #expect(started.ok, "\(started.error ?? "")")
-        #expect(started.result?.recording == RecordingInfo(path: path, frames: 1, marks: 0, durationMs: 0, active: true))
+        // Its duration runs from the first frame on the clock, which a loaded
+        // machine takes past a millisecond before the reply: not asserted.
+        let recording = try #require(started.result?.recording)
+        #expect(recording == RecordingInfo(path: path, frames: 1, marks: 0, durationMs: recording.durationMs,
+                                           active: true))
         #expect(started.result?.frame == 7)
         #expect(send(dispatcher, "record_stop").ok)
 

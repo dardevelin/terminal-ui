@@ -211,8 +211,10 @@ public final class MapTileStore {
         loadingCount += 1
         // The task holds the store only once its fetch is back: a store
         // given up while tiles are on their way is freed, and its deinit
-        // cancels them.
-        let task = Task { [weak self] in
+        // cancels them. Below the frame loop, which starts it: a screenful
+        // of tiles decoding fills the pool, and at the loop's own priority
+        // it held the loop back (`FrameLoopPriority`).
+        let task = Task(priority: FrameLoopPriority.background) { [weak self] in
             let outcome: Result<RenderTile?, any Error>
             do {
                 outcome = .success(try await MapTileStore.fetch(id, from: source))

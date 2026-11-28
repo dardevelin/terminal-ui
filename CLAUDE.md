@@ -114,6 +114,9 @@ python3 tools/scripts/verify.py --always
 # held here and not on its three-core runner; a tag waits for this, and is
 # pushed once.
 python3 tools/scripts/verify.py --release
+# Its sanitized suite also runs in a Linux container held to CI's three
+# CPUs, where the cooperative pool has CI's three threads; it judges timing,
+# not races (verify.py says why).
 # Then CI itself, on the release branch, before the tag. The gate runs this
 # Mac's toolchain and SDK; CI's macOS runner selects its newest Xcode, which
 # can be older (2.6.0 shipped MapKit calls that compiled against the macOS 27
@@ -538,18 +541,36 @@ previews. A caption that promises new behaviour gets a stage there.
   the switch reaches SwiftPM, which deadlocks under it on the runner. There
   the three-core runner's own small pool, and each job's 60-minute limit,
   are what turn a block into a failure.
-- **A test does not race the clock on the cooperative pool.** CI's Thread
-  Sanitizer job runs every test at once on a three-core runner, where a task
-  can wait seconds for a pool thread: a cursor flash waited 8 s for the main
-  actor, and a terminate sent from a task arrived after the 3 s the paste
-  parser waits, so the paste ended on its own. A wait for something that
-  happens in its own time takes `eventualLimit` (Tests/…/Support/Finishes.swift),
-  which only a regression reaches; an action that must land inside a
-  deadline the code under test keeps is taken on a thread of its own
-  (`BlockingThread`), never a task; and a test waits for the condition it
-  means — bytes taken, a flag set — never a guessed sleep. None of this
-  shows on a fast Mac, so `verify.py --release` runs the sanitizer job
-  before a release and CI is the judge.
+- **The frame loop runs above the framework's own work.** A main-actor task
+  that suspends is resumed through the pool at its priority, so work at the
+  loop's priority that fills the pool holds the screen back: on two cores,
+  two busy tasks froze it. The loop and its timers run at
+  `FrameLoopPriority.value` (user-initiated), and what it starts inherits
+  that; work that decodes or computes across frames — a map's tiles — is
+  started at `FrameLoopPriority.background`. `LoopPriorityTests` fills the
+  pool and holds the loop to running through it.
+- **A test does not race the clock on the cooperative pool.** Swift Testing
+  starts every test at once, and a task that suspends — a sleep, a yield, a
+  continuation, even on the main actor — is resumed through the pool at its
+  priority. On CI's three-core runner under Thread Sanitizer each such turn
+  waits behind the rest of the suite, at times for tens of seconds, so a
+  clock-limited wait fails a correct test however long its limit (the
+  cursor-flash test failed at 5 s, then at 60). So:
+  - a wait for something that happens in its own time is counted in looks —
+    `finishesEventually`, `waitUntil` (Tests/…/Support/Finishes.swift) —
+    each a sleep that waits its turn as the work does;
+  - a test of the frame loop's timing runs it at the loop's priority,
+    `FrameLoopPriority.run`, as the runtime does;
+  - a speed budget is measured in the thread's processor time;
+  - an action that must land inside a deadline the code under test keeps is
+    taken on a thread of its own (`BlockingThread`), never a task;
+  - a value read off the clock is not asserted exactly;
+  - and a test waits for the condition it means — bytes taken, a flag set —
+    never a guessed sleep.
+
+  None of this shows on a fast Mac. `verify.py --release` runs the
+  sanitized suite in a Linux container held to CI's three CPUs, which
+  failed as CI did.
 - **Concurrency escape hatches are listed.** `@unchecked Sendable` and
   `nonisolated(unsafe)` switch the compiler's checking off, and every data race
   this framework shipped sat behind one. Prefer what the compiler checks:
