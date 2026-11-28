@@ -14,6 +14,11 @@ import Testing
 // (its `hasWork` made `@MainActor` to compile), its call hops off the main
 // actor, and that hop alone lets the job run: every test here then passes
 // with both of the pause's yields removed.
+//
+// And at the loop's priority, as the runtime runs them (`FrameLoopPriority`):
+// at the test's default, every resumption queued behind the rest of the
+// suite for a pool thread, and on CI's three-core sanitizer runner the flash
+// test made two passes in two minutes.
 
 @MainActor
 private final class Flag {
@@ -30,33 +35,39 @@ struct BusyLoopTests {
 
     @Test("A task started while every pass has work runs",
           arguments: [RenderMode.onDemand, .fps60, .uncapped])
-    func aTaskRunsWhileEveryPassHasWork(renderMode: RenderMode) async {
-        let pacing = FramePacing(renderMode: renderMode, wake: WakeSignal())
-        // A pass that began long ago, as one that outran its interval: a
-        // capped pause has none of it left to sleep.
-        let frameStart = ContinuousClock.now - .seconds(1)
-        let ran = Flag()
-        Task { @MainActor in ran.value = true }
-        var passes = 0
-        while !ran.value && passes < Self.passLimit {
-            await pacing.awaitNextPass(after: frameStart) { true }
-            passes += 1
+    func aTaskRunsWhileEveryPassHasWork(renderMode: RenderMode) async throws {
+        let taskRan = try await FrameLoopPriority.run {
+            let pacing = FramePacing(renderMode: renderMode, wake: WakeSignal())
+            // A pass that began long ago, as one that outran its interval: a
+            // capped pause has none of it left to sleep.
+            let frameStart = ContinuousClock.now - .seconds(1)
+            let ran = Flag()
+            Task { @MainActor in ran.value = true }
+            var passes = 0
+            while !ran.value && passes < Self.passLimit {
+                await pacing.awaitNextPass(after: frameStart) { true }
+                passes += 1
+            }
+            return ran.value
         }
-        #expect(ran.value, "a main-actor task never ran in \(passes) passes that each had work")
+        #expect(taskRan, "a main-actor task never ran in \(Self.passLimit) passes that each had work")
     }
 
     @Test("A cursor flash goes out while every pass has work")
-    func aCursorFlashGoesOutWhileEveryPassHasWork() async {
-        let pacing = FramePacing(renderMode: .onDemand, wake: WakeSignal())
-        let frameStart = ContinuousClock.now - .seconds(1)
-        let flash = CursorFlash(duration: .milliseconds(10))
-        flash.light()
-        flash.frameDrawn()
-        let deadline = ContinuousClock.now + eventualLimit
-        while flash.isLit && ContinuousClock.now < deadline {
-            await pacing.awaitNextPass(after: frameStart) { true }
+    func aCursorFlashGoesOutWhileEveryPassHasWork() async throws {
+        let wentOut = try await FrameLoopPriority.run {
+            let pacing = FramePacing(renderMode: .onDemand, wake: WakeSignal())
+            let frameStart = ContinuousClock.now - .seconds(1)
+            let flash = CursorFlash(duration: .milliseconds(10))
+            flash.light()
+            flash.frameDrawn()
+            let deadline = ContinuousClock.now + eventualLimit
+            while flash.isLit && ContinuousClock.now < deadline {
+                await pacing.awaitNextPass(after: frameStart) { true }
+            }
+            return !flash.isLit
         }
-        #expect(!flash.isLit, "the flash stayed lit through \(eventualLimit) of passes that each had work")
+        #expect(wentOut, "the flash stayed lit through \(eventualLimit) of passes that each had work")
     }
 
     @Test("With nothing to do, it waits for a wake")
@@ -78,7 +89,7 @@ struct BusyLoopTests {
         #expect(!returned.value, "the pause returned with nothing to do and no wake")
         hasWork.value = true
         wake.wake()
-        #expect(await finishes(within: eventualLimit) { await pace.value },
+        #expect(await finishesEventually { await pace.value },
                 "a wake with work waiting did not end the pause")
     }
 }

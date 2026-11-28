@@ -78,7 +78,22 @@ def linux_runs_natively_for_this_machine() -> None:
     commands = [" ".join(command) for _, command, _ in verify.release_steps()]
     docker = [command for command in commands if "docker" in command or "linux_harness" in command]
     assert docker and all(verify.LINUX_PLATFORM in command for command in docker), docker
-    assert all(verify.LINUX_SCRATCH_PATH in command for command in docker), docker
+    assert all(verify.LINUX_SCRATCH_PATH in command or verify.RUNNER_SCRATCH_PATH in command
+               for command in docker), docker
+
+
+def release_runs_the_sanitized_suite_on_a_runner_shaped_like_cis() -> None:
+    commands = [" ".join(command) for _, command, _ in verify.release_steps()]
+    runner = [index for index, command in enumerate(commands) if f"--cpuset-cpus={verify.RUNNER_CPU_SET}" in command]
+    assert len(runner) == 1, commands
+    command = commands[runner[0]]
+    assert "swift test --skip-build --sanitize=thread" in command, command
+    assert verify.RUNNER_SCRATCH_PATH in command, command
+    assert "TSAN_OPTIONS=report_bugs=0" in command, command
+    # Built beforehand on every core, so only the run is held to the runner's.
+    built = [index for index, command in enumerate(commands)
+             if "--build-tests --sanitize=thread" in command and verify.RUNNER_SCRATCH_PATH in command]
+    assert built and built[0] < runner[0], commands
 
 
 def an_everyday_gate_runs_none_of_it() -> None:
@@ -126,6 +141,8 @@ CASES: list[tuple[str, Callable[[], None]]] = [
      a_known_issue_does_not_fail_a_release_step_but_an_issue_does),
     ("main runs the release steps after the gate", main_runs_the_release_steps_after_the_gate),
     ("linux runs natively for this machine", linux_runs_natively_for_this_machine),
+    ("--release runs the sanitized suite on a runner shaped like CI's",
+     release_runs_the_sanitized_suite_on_a_runner_shaped_like_cis),
     ("--release runs the gate whatever the tree holds", release_runs_the_gate_whatever_the_tree_holds),
     ("--release runs what CI runs beyond the gate", release_runs_what_ci_runs_beyond_the_gate),
     ("an everyday gate runs none of it", an_everyday_gate_runs_none_of_it),

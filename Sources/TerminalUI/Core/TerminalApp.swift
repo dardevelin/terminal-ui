@@ -609,8 +609,12 @@ public final class TerminalRuntime<RootView: TerminalView> {
         // the engine. `@TaskLocal` requires writes to go through
         // `withValue`; the run-loop body runs inside this closure and
         // the binding restores on exit — no manual teardown needed.
+        // At the loop's priority, whatever the caller's: see
+        // `FrameLoopPriority`.
         try await GraphContext.$currentFocusEngine.withValue(focusEngine) {
-            try await runFrameLoop(wakePipes: wakePipes)
+            try await FrameLoopPriority.run {
+                try await self.runFrameLoop(wakePipes: wakePipes)
+            }
         }
     }
 
@@ -679,7 +683,9 @@ public final class TerminalRuntime<RootView: TerminalView> {
         // Named timers
         var timerTasks: [Task<Void, Never>] = []
         for timer in timers {
-            let task = Task.detached {
+            // Detached, so at no priority unless given one: at the default,
+            // a tick waits behind an app's own work as the loop did.
+            let task = Task.detached(priority: FrameLoopPriority.value) {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: timer.interval)
                     if !Task.isCancelled {

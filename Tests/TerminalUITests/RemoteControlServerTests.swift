@@ -74,13 +74,10 @@ struct RemoteControlBackpressureTests {
         await watchdog.value
         // The reply goes out as the client reads, in its own time: on CI's
         // three-core runner under Thread Sanitizer, beside every other test,
-        // ten seconds was not always enough for 2 MB. Only a regression
-        // reaches the eventual limit.
-        let deadline = ContinuousClock.now + eventualLimit
-        while !finished.flag.load(ordering: .acquiring), ContinuousClock.now < deadline {
-            server.pump()
-            try? await Task.sleep(for: .milliseconds(1))
-        }
+        // ten seconds and then sixty on the clock were not always enough for
+        // 2 MB. Counted in looks, which wait their turns as the reader does;
+        // only a regression runs out of them.
+        _ = await waitUntil({ finished.flag.load(ordering: .acquiring) }, eachLook: { server.pump() })
 
         // A reply that never finished leaves the reader blocked: end its read.
         shutdown(client, Int32(SHUT_RDWR))

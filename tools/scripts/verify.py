@@ -21,7 +21,8 @@ same bridge our smoke tests use. Steps:
 10. ``check_tutorial_steps.py`` — every tutorial step builds and does what
     its captions say.
 11. With ``--release``, what CI runs beyond this gate: the release build,
-    the Thread Sanitizer job (tests, examples, integration scripts, smoke)
+    the Thread Sanitizer job (tests, examples, integration scripts, smoke),
+    the sanitized tests again on a Linux container held to CI's three cores,
     and the Linux leg in Docker (build with its tests, test, smoke). Run it
     before tagging, so nothing reaches CI that has not passed here.
 
@@ -163,13 +164,29 @@ LINUX_IMAGE = "swift:6.2"
 # smoke suite crashes on purpose alive. CI's Linux leg is x86_64 on real
 # hardware, so between the two both architectures run natively. Each gets a
 # build directory of its own, as Linux and macOS do.
-LINUX_PLATFORM = "linux/arm64" if platform.machine() in ("arm64", "aarch64") else "linux/amd64"
-LINUX_SCRATCH_PATH = f".build-linux-{LINUX_PLATFORM.split('/')[1]}"
+LINUX_ARCH = "arm64" if platform.machine() in ("arm64", "aarch64") else "amd64"
+LINUX_PLATFORM = f"linux/{LINUX_ARCH}"
+LINUX_SCRATCH_PATH = f".build-linux-{LINUX_ARCH}"
+# CI's macOS runners have three cores, and its Thread Sanitizer job failed
+# releases this machine's thirty-two passed: a test whose wait held here
+# queued behind the rest of the suite there. A Linux container held to three
+# CPUs gives the cooperative pool CI's three threads, and the sanitized suite
+# run in it failed the way CI did. Built apart from the plain Linux leg.
+CI_RUNNER_CPUS = 3
+RUNNER_CPU_SET = f"0-{CI_RUNNER_CPUS - 1}"
+RUNNER_SCRATCH_PATH = f".build-linux-tsan-{LINUX_ARCH}"
 # A sanitized build and suite run several times slower than a plain one, and
 # the Linux leg builds everything from cold the first time.
 RELEASE_BUILD_TIMEOUT_SECONDS = 900
 SANITIZER_TIMEOUT_SECONDS = 1800
 LINUX_TIMEOUT_SECONDS = 2400
+
+
+def docker_run(*options: str) -> list[str]:
+    """`docker run` of the Linux image in this checkout, natively for this
+    machine, with `options` for the container."""
+    return ["docker", "run", "--rm", "--platform", LINUX_PLATFORM, *options, "-v", f"{REPO_ROOT}:/app",
+            "-w", "/app", "-e", "TUI_WARNINGS_AS_ERRORS=1", LINUX_IMAGE]
 
 
 def release_steps() -> list[tuple[str, list[str], int]]:
@@ -179,8 +196,7 @@ def release_steps() -> list[tuple[str, list[str], int]]:
     and not on CI's slower three-core runner; running these before a tag is
     pushed is what keeps a release's CI green."""
     sanitized = f"{TSAN_SCRATCH_PATH}/debug"
-    linux = ["docker", "run", "--rm", "--platform", LINUX_PLATFORM, "-v", f"{REPO_ROOT}:/app", "-w", "/app",
-             "-e", "TUI_WARNINGS_AS_ERRORS=1", LINUX_IMAGE]
+    linux = docker_run()
     return [
         # As CI builds it: with warnings as errors, stated here rather than
         # inherited from the gate, so the step means the same run on its own.
@@ -194,6 +210,18 @@ def release_steps() -> list[tuple[str, list[str], int]]:
          [sys.executable, "tools/scripts/integration_suite.py", sanitized], SANITIZER_TIMEOUT_SECONDS),
         ("storybook smoke, thread sanitizer",
          [sys.executable, "tools/scripts/storybook_smoke.py", sanitized], SANITIZER_TIMEOUT_SECONDS),
+        # Built on every core; only the run is held to the runner's.
+        ("linux build, thread sanitizer",
+         linux + ["swift", "build", "--build-tests", "--sanitize=thread", "--scratch-path", RUNNER_SCRATCH_PATH],
+         LINUX_TIMEOUT_SECONDS),
+        # Instrumented, for the slowdown CI's sanitizer job runs with, but not
+        # judged: Linux's Mutex is a futex Thread Sanitizer cannot see, and it
+        # reports two sections of one lock as a race. The macOS sanitizer
+        # steps above judge races.
+        ("swift test, thread sanitizer, on CI's three cores",
+         docker_run(f"--cpuset-cpus={RUNNER_CPU_SET}", "-e", "TSAN_OPTIONS=report_bugs=0")
+         + ["swift", "test", "--skip-build", "--sanitize=thread", "--scratch-path", RUNNER_SCRATCH_PATH],
+         LINUX_TIMEOUT_SECONDS),
         ("linux build", linux + ["swift", "build", "--build-tests", "--scratch-path", LINUX_SCRATCH_PATH],
          LINUX_TIMEOUT_SECONDS),
         ("linux test", linux + ["swift", "test", "--scratch-path", LINUX_SCRATCH_PATH], LINUX_TIMEOUT_SECONDS),
