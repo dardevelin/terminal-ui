@@ -191,35 +191,46 @@ import Testing
 
     // MARK: - Alignment
 
-    @Test func centredRowsCentreInTheWidthTheTextIsLaidOutAt() {
+    @Test func centredRowsCentreAmongThemselves() {
         let view = Text("alpha beta gamma").multilineTextAlignment(.center)
-        #expect(rows(view, width: 12, height: 2) == [" alpha beta", "   gamma"])
+        #expect(rows(view, width: 12, height: 2) == ["alpha beta", "  gamma"])
     }
 
-    @Test func trailingRowsEndAtTheRightEdge() {
+    @Test func trailingRowsEndWithTheWidestRow() {
         let view = Text("alpha beta gamma").multilineTextAlignment(.trailing)
-        #expect(rows(view, width: 12, height: 2) == ["  alpha beta", "       gamma"])
+        #expect(rows(view, width: 12, height: 2) == ["alpha beta", "     gamma"])
+    }
+
+    /// As in SwiftUI: a one-row label is its own widest row, so it stays at
+    /// the leading edge of the wide stack that filled it out.
+    @Test func aSingleRowStaysWhereItsStackPutsIt() {
+        let view = VStack {
+            Text("ab")
+            Text(spans: [TextSpan("cd", foreground: .red)])
+        }.multilineTextAlignment(.center).frame(width: 20)
+        #expect(rows(view, width: 20, height: 2) == ["ab", "cd"])
     }
 
     @Test func alignmentReachesTheTextsOfAStack() {
         let view = VStack {
+            Text("alpha beta gamma")
             Text("ab")
-            Text(spans: [TextSpan("cd", foreground: .red)])
-        }.multilineTextAlignment(.trailing).frame(width: 6)
-        #expect(rows(view, width: 6, height: 2) == ["    ab", "    cd"])
+        }.multilineTextAlignment(.trailing).frame(width: 12)
+        #expect(rows(view, width: 12, height: 3) == ["alpha beta", "     gamma", "ab"])
     }
 
     @Test func aWideCharacterIsAlignedByItsCells() {
-        let view = Text("日本").multilineTextAlignment(.trailing)
-        let buffer = renderedBuffer(view, width: 6, height: 1)
-        #expect(buffer[2, 0].character == "日")
-        #expect(buffer[4, 0].character == "本")
+        // "日本" is four cells and "語" two, so trailing leaves two before it.
+        let view = Text("日本 語").multilineTextAlignment(.trailing)
+        let buffer = renderedBuffer(view, width: 5, height: 2)
+        #expect(buffer[0, 0].character == "日")
+        #expect(buffer[2, 1].character == "語")
     }
 
     @Test func aTruncatedRowIsAlignedToo() {
         let view = Text("abcdefgh").lineLimit(2).multilineTextAlignment(.trailing)
         #expect(rows(view, width: 6, height: 2) == ["abcdef", "    gh"])
-        let cut = Text("abc\nd\ne").lineLimit(2).multilineTextAlignment(.center)
-        #expect(rows(cut, width: 6, height: 2) == [" abc", "  d…"])
+        let cut = Text("abcde\nf\ng").lineLimit(2).multilineTextAlignment(.center)
+        #expect(rows(cut, width: 8, height: 2) == ["abcde", " f…"])
     }
 }

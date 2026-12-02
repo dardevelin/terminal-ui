@@ -210,10 +210,14 @@ public enum GraphRenderer {
             let options = TextRowOptions(GraphContext.currentEnvironment)
             let lines = TextRows(spans, width: rect.width, options: options)
             clearRows(lines.height, of: context, in: &buffer)
+            // Rows align to the widest of them, as SwiftUI's do: a single
+            // row never moves, whatever width the stack handed the text.
+            let blockWidth = options.alignment == .leading
+                ? 0 : lines.rows.reduce(0) { max($0, lines.width(of: $1)) }
             for (offset, row) in lines.rows.enumerated() {
                 let y = rect.y + offset
                 guard y < rect.y + rect.height else { break }
-                let indent = options.alignment.indent(ofRowWidth: lines.width(of: row), in: rect.width)
+                let indent = options.alignment.indent(ofRowWidth: lines.width(of: row), in: blockWidth)
                 buffer.writeSpans(lines.spans(of: row), x: rect.x + indent, y: y,
                                   maxWidth: rect.width - indent, maxHeight: 1,
                                   baseStyle: context.style, wrap: false)

@@ -14,8 +14,9 @@ All notable changes to TerminalUI are documented here. Format based on
   true)` and the range forms (`2...4`, `2...`, `...4`) also hold rows the
   text does not need. `.truncationMode(.head | .middle | .tail)` says where
   the ellipsis goes — `.head` keeps the end and `.middle` both ends — and
-  `.multilineTextAlignment(.center | .trailing)` lines each row up within
-  the width the text is laid out at, which in a stack is the stack's. All
+  `.multilineTextAlignment(.center | .trailing)` lines each row up with
+  the text's widest, so a one-row label stays put and a paragraph's rows
+  centre among themselves. All
   three are environment values, so one on a stack reaches every `Text` in
   it. A limit counts rows however `.wrap(_:)` made them: wrapped, or one
   per line under `.wrap(.none)` and `.wrap(.truncate(_:))`, which keeps its

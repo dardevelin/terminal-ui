@@ -10,10 +10,12 @@
 // says. `TextRows` is the one implementation both the measurer and the
 // renderer go through.
 
-/// How the rows of wrapped text line up across the width it is laid out at.
+/// How the rows of wrapped text line up with one another.
 ///
-/// A `Text` inside a stack is offered the stack's whole width, so an aligned
-/// row is aligned within that width, not within the longest row.
+/// Rows are aligned to the text's widest row, as in SwiftUI: a single row
+/// stays where it is, and where the block sits is up to its stack's
+/// alignment. A paragraph that wraps to fill its width has a widest row
+/// close to that width, so its rows centre in it.
 public enum TextAlignment: Sendable, Hashable, CaseIterable {
     /// Each row starts at the leading edge. The default.
     case leading
@@ -22,9 +24,10 @@ public enum TextAlignment: Sendable, Hashable, CaseIterable {
     /// Each row ends at the trailing edge.
     case trailing
 
-    /// The cells to leave before a row `rowWidth` cells wide in `width`.
-    func indent(ofRowWidth rowWidth: Int, in width: Int) -> Int {
-        let slack = max(0, width - rowWidth)
+    /// The cells to leave before a row `rowWidth` cells wide in a block
+    /// whose widest row is `blockWidth`.
+    func indent(ofRowWidth rowWidth: Int, in blockWidth: Int) -> Int {
+        let slack = max(0, blockWidth - rowWidth)
         switch self {
         case .leading: return 0
         case .center: return slack / 2
@@ -138,9 +141,9 @@ extension TerminalView {
     }
 
     /// How every `Text` in this view lines its rows up, as SwiftUI's
-    /// `multilineTextAlignment(_:)`. Rows are aligned within the width the
-    /// text is laid out at — in a stack, the stack's width, which a `Text`
-    /// fills — so a single row moves too.
+    /// `multilineTextAlignment(_:)`. Rows are aligned to the text's widest
+    /// row, so a single-row label stays where its stack puts it, and a
+    /// paragraph's rows line up among themselves.
     ///
     /// ```swift
     /// Text("Nothing here yet.\nPress n to add a task.")
