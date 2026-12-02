@@ -32,7 +32,7 @@
 /// ```swift
 /// ScrollView(.vertical) {
 ///     VStack {
-///         ForEachWithID(Array(0..<20), id: \.self) { row in
+///         ForEach(0..<20) { row in
 ///             Text("row \(row)")
 ///         }
 ///     }

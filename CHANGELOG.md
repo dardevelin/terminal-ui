@@ -6,6 +6,24 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`ForEach` takes SwiftUI's forms.** `ForEach(names, id: \.self)` keys
+  rows by an id key path, `ForEach(0..<count)` draws a row per number, and
+  `ForEach($items) { $item in … }` hands each row a binding to its
+  `Identifiable` element (`ForEach($items, id:)` for any other key), so a
+  row edits its element in place. Each was a compile error: `ForEach` took
+  only `Identifiable` elements, and the key-path form was a type of its
+  own, `ForEachWithID`, which stays and is now the same view. Every form
+  keys its rows by the id, so a row's `@TerminalState` follows its element
+  as the data reorders or grows above it. A binding finds its element by
+  id, so one held after rows above it were removed still edits its own,
+  and one whose element was removed reads it as last seen and drops its
+  writes rather than reaching past the collection's end. The constraint
+  moved from the type to the initialiser that needs it: only an
+  unconstrained `extension ForEach` that relied on `Identifiable` elements
+  needs `where Data.Element: Identifiable` added.
+
 ### Fixed
 
 - **An app's own work no longer holds back its frames.** A main-actor task

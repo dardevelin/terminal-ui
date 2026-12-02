@@ -172,7 +172,7 @@ struct PreviewPane: TerminalView {
             }
         case .forEach:
             HStack {
-                ForEachWithID(Array(["red", "yellow", "green", "cyan", "magenta"]), id: \.self) { name in
+                ForEach(["red", "yellow", "green", "cyan", "magenta"], id: \.self) { name in
                     Text("[\(name)]").foreground(.cyan)
                     Text(" ")
                 }

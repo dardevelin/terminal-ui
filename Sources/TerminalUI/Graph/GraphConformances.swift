@@ -348,7 +348,7 @@ extension ForEach: _GraphForEach {
         // + measurement routing (`isStructural: true`).
         let node = AttributeNode(id: id, kind: .layout(LayoutInfo(kind: .vstack, isStructural: true)))
         for element in data {
-            let childID = id.appending(.explicit(AnyHashable(element.id)))
+            let childID = id.appending(.explicit(rowID(element)))
             let childView = graph.trackingRow(of: node) { content(element) }
             let childNode = graph.constructNode(for: childView, id: childID)
             childNode.parent = node
@@ -359,26 +359,16 @@ extension ForEach: _GraphForEach {
 
     func updateForEachNode(_ node: AttributeNode, graph: AttributeGraph) {
         guard case .layout = node.kind else { return }
-        graph.updateKeyedChildren(node, from: data, key: { AnyHashable($0.id) }, row: content)
+        graph.updateKeyedChildren(node, from: data, key: rowID, row: content)
     }
 }
 
 extension ForEachWithID: _GraphForEach {
     func constructForEachNode(id: NodeID, graph: AttributeGraph) -> AttributeNode {
-        let node = AttributeNode(id: id, kind: .layout(LayoutInfo(kind: .vstack, isStructural: true)))
-        for element in data {
-            let key = element[keyPath: idKeyPath]
-            let childID = id.appending(.explicit(AnyHashable(key)))
-            let childView = graph.trackingRow(of: node) { content(element) }
-            let childNode = graph.constructNode(for: childView, id: childID)
-            childNode.parent = node
-            node.children.append(childNode)
-        }
-        return node
+        forEach.constructForEachNode(id: id, graph: graph)
     }
 
     func updateForEachNode(_ node: AttributeNode, graph: AttributeGraph) {
-        guard case .layout = node.kind else { return }
-        graph.updateKeyedChildren(node, from: data, key: { AnyHashable($0[keyPath: idKeyPath]) }, row: content)
+        forEach.updateForEachNode(node, graph: graph)
     }
 }

@@ -208,13 +208,10 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                 }
                 """)
         case .forEach: return PageInfo(id: self, category: .primitives, name: "ForEach",
-            summary: "Render a view per element of a collection. Identifiable data uses ForEach; use ForEachWithID for non-Identifiable.",
+            summary: "Render a view per element of a collection: Identifiable elements, an id key path, a range of Int, or bindings to each element.",
             code: """
                 HStack {
-                    ForEachWithID(
-                        Array(["red","yellow","green","cyan","magenta"]),
-                        id: \\.self
-                    ) { name in
+                    ForEach(["red", "yellow", "green", "cyan", "magenta"], id: \\.self) { name in
                         Text("[\\(name)]").foreground(.cyan)
                         Text(" ")
                     }

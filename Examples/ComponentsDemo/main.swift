@@ -137,22 +137,16 @@ struct TabBar: TerminalView {
                 .bold()
             Text(" │ ")
                 .foreground(.gray)
-            ForEach(Array(tabs.enumerated().map { TabEntry(index: $0.offset, name: $0.element) })) { entry in
+            ForEach(tabs.indices, id: \.self) { index in
                 ClickableTab(
-                    label: entry.name,
-                    isSelected: selected == entry.index
-                ) { onSelect(entry.index) }
+                    label: tabs[index],
+                    isSelected: selected == index
+                ) { onSelect(index) }
                 Text(" ")
             }
             Spacer()
         }
     }
-}
-
-struct TabEntry: Identifiable {
-    let index: Int
-    let name: String
-    var id: Int { index }
 }
 
 // MARK: - Tab 1: Large Scrollable Process List

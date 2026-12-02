@@ -83,7 +83,7 @@ extension ForEach: _ViewTreeChildren {
 }
 
 extension ForEachWithID: _ViewTreeChildren {
-    func treeChildren() -> [Any] { data.map(content) }
+    func treeChildren() -> [Any] { forEach.treeChildren() }
 }
 
 /// Reads the content a modifier wraps, without knowing either generic

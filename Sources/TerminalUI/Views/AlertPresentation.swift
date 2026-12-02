@@ -133,7 +133,7 @@ struct AlertPresentation: TerminalView {
         switch layout {
         case .row:
             HStack {
-                ForEachWithID(Array(ordered.enumerated()), id: \.offset) { pair in
+                ForEach(Array(ordered.enumerated()), id: \.offset) { pair in
                     button(for: pair.element)
                     if pair.offset < ordered.count - 1 {
                         Text(String(repeating: " ", count: Metrics.actionGap))
@@ -142,7 +142,7 @@ struct AlertPresentation: TerminalView {
             }
         case .stack:
             VStack {
-                ForEachWithID(Array(ordered.enumerated()), id: \.offset) { pair in
+                ForEach(Array(ordered.enumerated()), id: \.offset) { pair in
                     button(for: pair.element)
                 }
             }
