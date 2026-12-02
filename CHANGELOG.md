@@ -53,6 +53,10 @@ All notable changes to TerminalUI are documented here. Format based on
 - **`@TerminalEnvironment` reads the view's environment in those closures**,
   where it read the defaults: a key handler that rings `\.bell` rings the
   one set for its subtree.
+- **The Maps example shows what it loads beside a notice.** The notice an
+  action leaves — `3`'s "3D view" — took the place of "loading N tiles…"
+  and "connecting…" until the next action replaced it, so the terrain the
+  3D view asks for loaded with nothing said. The status bar now shows both.
 
 ### Changed
 
