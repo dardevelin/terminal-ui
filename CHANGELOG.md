@@ -6,6 +6,27 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **Observable objects in the environment**, as SwiftUI passes them:
+  `.environment(model)` puts an `@Observable` object in for a subtree, keyed
+  by its type, and `@TerminalEnvironment(Model.self) var model` reads it —
+  stopping the app with a message naming the type where no view above put
+  one in, or reading nil when declared `Model?`. A body that read the object
+  runs again when another object takes its place, even an equal one, and
+  what it reads of the object is observed as for any model. `@Bindable`
+  makes bindings into an object's properties — `$model.name` — as a view's
+  property or in the body: `@Bindable var model = model`. The Settings
+  example reads its model this way.
+- **An app's own environment keys.** A type conforming to `EnvironmentKey`
+  names a value and its default, and a property on `EnvironmentValues` that
+  reads and writes `self[Key.self]` makes it an environment value like the
+  framework's: set with `.environment(\.key, value)`, read with
+  `@TerminalEnvironment(\.key)`, and re-running only the bodies that read it
+  when it changes. The value is `Sendable`, as the framework's own are.
+  SwiftUI's `@Entry` macro has no counterpart: a macro needs swift-syntax,
+  and TerminalUI depends on nothing.
+
 ### Fixed
 
 - **An app's own work no longer holds back its frames.** A main-actor task
