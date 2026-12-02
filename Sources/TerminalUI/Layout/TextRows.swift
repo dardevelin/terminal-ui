@@ -12,6 +12,18 @@
 // copies a character until the row is drawn, and a style survives the cut
 // because each range is drawn from the spans it covers.
 
+/// ASCII (ECMA-6) as the layout reads it from a byte, without a grapheme's
+/// decoding or Unicode's property tables.
+private enum ASCII {
+    /// The graphic characters, space through tilde: each one byte of UTF-8
+    /// and one cell (UAX #11 Narrow).
+    static let printable: ClosedRange<UInt8> = 0x20...0x7E
+    static let space: UInt8 = 0x20
+    /// HT, LF, VT, FF and CR: with space, the ASCII characters Unicode's
+    /// White_Space property holds, which `Character.isWhitespace` reads.
+    static let whitespaceControls: ClosedRange<UInt8> = 0x09...0x0D
+}
+
 /// How a `Text` lays out its rows, as its environment says.
 struct TextRowOptions: Sendable, Equatable {
     var wrap: TextWrapMode = .wrap
@@ -74,11 +86,24 @@ struct TextRows {
     private(set) var rows: [Row] = []
     /// The rows the text takes: its rows, held to the line limits.
     private(set) var height = 0
+    /// The text's width when it is one line that fits: its one row is drawn
+    /// from the spans as they are, never read character by character.
+    private var unbrokenWidth: Int?
 
     /// `spans` laid out in rows of at most `width` cells; a `width` of 0 or
     /// less leaves every line on one row, uncut.
     init(_ spans: [TextSpan], width: Int, options: TextRowOptions) {
         self.spans = spans
+        // Most text on a screen is a label that fits its row. Whatever the
+        // wrap mode and limits, that is one row holding all of it, so it
+        // skips the flattening, the breaking and the rebuilt runs, which
+        // otherwise cost a plain row a third more to draw.
+        if let whole = Self.widthOfOneLine(spans, within: width) {
+            unbrokenWidth = whole
+            rows = [Row(0..<0)]
+            height = options.limits.height(forRowCount: rows.count)
+            return
+        }
         flatten()
         guard !characters.isEmpty else {
             height = options.limits.reserved
@@ -102,6 +127,29 @@ struct TextRows {
         let all = 0..<characters.count
         rows = [elide(from: all, to: all, width: width, edge: edge)]
         height = 1
+    }
+
+    /// The cells `spans` take when they hold one line, not empty, at most
+    /// `width` cells wide (any width when `width` is 0 or less) — else nil.
+    /// A span of printable ASCII is one cell a byte, read without decoding
+    /// a grapheme.
+    private static func widthOfOneLine(_ spans: [TextSpan], within width: Int) -> Int? {
+        var total = 0
+        var isEmpty = true
+        for span in spans {
+            let bytes = span.text.utf8
+            if bytes.allSatisfy(ASCII.printable.contains) {
+                total += bytes.count
+            } else {
+                for character in span.text {
+                    if character == "\n" || character == "\r\n" { return nil }
+                    total += character.displayWidth
+                }
+            }
+            isEmpty = isEmpty && bytes.isEmpty
+            if width > 0 && total > width { return nil }
+        }
+        return isEmpty ? nil : total
     }
 
     private mutating func flatten() {
@@ -165,9 +213,9 @@ struct TextRows {
         var index = line.lowerBound
         while index < line.upperBound {
             let tokenStart = index
-            let isSpace = characters[index].isWhitespace
+            let isSpace = Self.isWhitespace(characters[index])
             var tokenWidth = 0
-            while index < line.upperBound && characters[index].isWhitespace == isSpace {
+            while index < line.upperBound && Self.isWhitespace(characters[index]) == isSpace {
                 tokenWidth += widths[index]
                 index += 1
             }
@@ -265,9 +313,9 @@ struct TextRows {
         // Whitespace against the ellipsis is dropped, as a wrap drops it at a
         // break: `ends in an…`, not `ends in an …`.
         var headEnd = prefixEnd(start, cells: room.start)
-        while headEnd > start.lowerBound && characters[headEnd - 1].isWhitespace { headEnd -= 1 }
+        while headEnd > start.lowerBound && Self.isWhitespace(characters[headEnd - 1]) { headEnd -= 1 }
         var tailStart = suffixStart(end, cells: room.end)
-        while tailStart < end.upperBound && characters[tailStart].isWhitespace { tailStart += 1 }
+        while tailStart < end.upperBound && Self.isWhitespace(characters[tailStart]) { tailStart += 1 }
         let head = start.lowerBound..<headEnd
         let tail = tailStart..<end.upperBound
         // The ellipsis wears the style of the run the cut passes through.
@@ -310,6 +358,13 @@ struct TextRows {
         return start
     }
 
+    /// `Character.isWhitespace`, answered for ASCII from its byte: the
+    /// property lookup was a measurable part of wrapping a screen of text.
+    private static func isWhitespace(_ character: Character) -> Bool {
+        guard let byte = character.asciiValue else { return character.isWhitespace }
+        return byte == ASCII.space || ASCII.whitespaceControls.contains(byte)
+    }
+
     private func cells(of range: Range<Int>) -> Int {
         widths[range].reduce(0, +)
     }
@@ -318,12 +373,14 @@ struct TextRows {
 
     /// The cells `row` takes.
     func width(of row: Row) -> Int {
-        cells(of: row.head) + (row.ellipsisStyle == nil ? 0 : Self.ellipsisWidth) + cells(of: row.tail)
+        if let unbrokenWidth { return unbrokenWidth }
+        return cells(of: row.head) + (row.ellipsisStyle == nil ? 0 : Self.ellipsisWidth) + cells(of: row.tail)
     }
 
     /// `row` as the runs it is drawn in, each in the style of the span its
     /// characters came from.
     func spans(of row: Row) -> [TextSpan] {
+        if unbrokenWidth != nil { return spans }
         var out: [TextSpan] = []
         appendRuns(row.head, to: &out)
         if let style = row.ellipsisStyle {

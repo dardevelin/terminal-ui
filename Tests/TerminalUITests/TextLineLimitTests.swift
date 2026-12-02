@@ -233,4 +233,15 @@ import Testing
         let cut = Text("abcde\nf\ng").lineLimit(2).multilineTextAlignment(.center)
         #expect(rows(cut, width: 8, height: 2) == ["abcde", " f…"])
     }
+
+    /// The cells beside an aligned row's glyphs, and reserved rows below the
+    /// text, are the text's own: drawn in its style, as the glyphs are.
+    @Test func theCellsBesideARowAreDrawnInTheTextsStyle() {
+        let view = Text("alpha beta gamma").lineLimit(3, reservesSpace: true).multilineTextAlignment(.trailing)
+            .foreground(.red).background(.blue)
+        let buffer = renderedBuffer(view, width: 12, height: 3)
+        for (x, y) in [(0, 1), (11, 0), (11, 1), (0, 2), (11, 2)] {
+            #expect(buffer[x, y].style.background == .blue, "cell (\(x), \(y))")
+        }
+    }
 }

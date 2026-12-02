@@ -182,16 +182,12 @@ public enum GraphRenderer {
 
     // MARK: - Primitives (enum switch = jump table)
 
-    /// Blank the first `count` rows of the context's rect in its inherited
-    /// style — the cells a line of text owns past its last glyph.
-    private static func clearRows(_ count: Int, of context: RenderContext, in buffer: inout CellBuffer) {
-        let rect = context.rect
-        let blank = Cell(character: " ", style: context.style)
-        for y in rect.y..<min(rect.y + count, rect.y + rect.height) {
-            for x in rect.x..<(rect.x + rect.width) {
-                buffer[x, y] = blank
-            }
-        }
+    /// Blank `columns` of row `y` in `style` — the cells a row of text owns
+    /// beside its glyphs.
+    private static func blank(_ columns: Range<Int>, row y: Int, style: Style, in buffer: inout CellBuffer) {
+        guard !columns.isEmpty else { return }
+        let blank = Cell(character: " ", style: style)
+        for x in columns { buffer[x, y] = blank }
     }
 
     static func renderPrimitive(_ content: PrimitiveContent, into buffer: inout CellBuffer, context: RenderContext) {
@@ -202,22 +198,35 @@ public enum GraphRenderer {
             // Truncation works on the run list rather than a joined string,
             // so each surviving run keeps its own colour.
             //
-            // Every row the text takes is first cleared across the full rect
-            // in the inherited style — reserved rows too — so a `.background`
-            // fills the frame rather than stopping where the glyphs do, and a
-            // line that shrank since the last frame leaves nothing behind.
+            // Every cell of every row the text takes — reserved rows too — is
+            // drawn in the inherited style where no glyph is, so a
+            // `.background` fills the frame rather than stopping where the
+            // glyphs do, and a line that shrank since the last frame leaves
+            // nothing behind. Only the cells beside a row's glyphs are
+            // blanked: blanking the whole row first wrote each cell twice.
             let rect = context.rect
+            guard rect.width > 0 && rect.height > 0 else { break }
             let options = TextRowOptions(GraphContext.currentEnvironment)
             let lines = TextRows(spans, width: rect.width, options: options)
-            clearRows(lines.height, of: context, in: &buffer)
             // Rows align to the widest of them, as SwiftUI's do: a single
             // row never moves, whatever width the stack handed the text.
             let blockWidth = options.alignment == .leading
                 ? 0 : lines.rows.reduce(0) { max($0, lines.width(of: $1)) }
-            for (offset, row) in lines.rows.enumerated() {
+            for offset in 0..<min(lines.height, rect.height) {
                 let y = rect.y + offset
-                guard y < rect.y + rect.height else { break }
-                let indent = options.alignment.indent(ofRowWidth: lines.width(of: row), in: blockWidth)
+                guard offset < lines.rows.count else {
+                    blank(rect.x..<(rect.x + rect.width), row: y, style: context.style, in: &buffer)
+                    continue
+                }
+                let row = lines.rows[offset]
+                let rowWidth = lines.width(of: row)
+                let indent = options.alignment.indent(ofRowWidth: rowWidth, in: blockWidth)
+                // A glyph wider than the whole rect is clipped, not drawn, so
+                // its cells are blanked like the rest.
+                let glyphs = indent + rowWidth <= rect.width
+                    ? (rect.x + indent)..<(rect.x + indent + rowWidth) : rect.x..<rect.x
+                blank(rect.x..<glyphs.lowerBound, row: y, style: context.style, in: &buffer)
+                blank(glyphs.upperBound..<(rect.x + rect.width), row: y, style: context.style, in: &buffer)
                 buffer.writeSpans(lines.spans(of: row), x: rect.x + indent, y: y,
                                   maxWidth: rect.width - indent, maxHeight: 1,
                                   baseStyle: context.style, wrap: false)
