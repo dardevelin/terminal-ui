@@ -8,19 +8,20 @@
 // three. `AlertAction` is therefore a plain inspectable value, collected by a
 // result builder so the call site still reads like SwiftUI's.
 
-/// The semantic weight of an alert action, mirroring SwiftUI's `ButtonRole`.
+/// The semantic weight of a button or alert action.
 ///
-/// Role drives three behaviours, not just colour: `.default` is activated by
+/// In alerts, role drives three behaviours, not just colour: `.default` is activated by
 /// Return and takes initial focus, `.cancel` is what Escape fires, and
 /// `.destructive` renders in the theme's error colour and is never focused
 /// first (Apple HIG, Alerts: keep the destructive button away from the one
-/// people are most likely to press by reflex).
+/// people are most likely to press by reflex). Standalone ``Button`` uses
+/// the destructive colour but leaves focus order and Escape unchanged.
 public enum ButtonRole: Sendable, Equatable {
-    /// The affirmative action — takes initial focus, fired by Return.
+    /// The affirmative action — in alerts, takes initial focus and fires on Return.
     case `default`
-    /// The dismissing action — fired by Escape.
+    /// The dismissing action — fired by Escape in alerts.
     case cancel
-    /// An irreversible action — error-colored, never focused first.
+    /// An irreversible action — error-colored, never focused first in alerts.
     case destructive
 }
 

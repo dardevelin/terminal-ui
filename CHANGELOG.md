@@ -6,6 +6,14 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **Buttons accept view labels and semantic roles.** `Button(action:) { ... }`
+  draws its label inside the familiar brackets; multiline labels keep their
+  height, with the brackets on the top row. Both text and view labels accept
+  the existing `ButtonRole`, and destructive buttons use the theme's error
+  colour. A standalone cancel button leaves Escape to its presentation.
+
 ### Fixed
 
 - **An app's own work no longer holds back its frames.** A main-actor task

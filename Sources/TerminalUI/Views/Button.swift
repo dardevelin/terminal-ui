@@ -26,10 +26,18 @@
 /// }
 /// ```
 public struct Button: TerminalView {
-    /// The text drawn inside the `[ ]` chrome.
+    /// The text drawn inside the `[ ]` chrome; empty for a view label.
     public let label: String
     /// Runs on Enter, Space, or a click while the button is focused.
     public let action: () -> Void
+
+    /// The button's semantic role, or `nil` for an ordinary action.
+    ///
+    /// Destructive buttons use the theme's error colour. Cancel buttons do
+    /// not bind Escape; that key belongs to the enclosing presentation.
+    public let role: ButtonRole?
+
+    private let labelView: (any TerminalView)?
 
     /// Read at body-eval time. When false (a `.disabled()` ancestor
     /// has run), the label paints in `.gray` so users see the button
@@ -46,12 +54,54 @@ public struct Button: TerminalView {
     public init(_ label: String, action: @escaping () -> Void) {
         self.label = label
         self.action = action
+        self.role = nil
+        self.labelView = nil
+    }
+
+    /// Creates a text button with a semantic role.
+    ///
+    /// Destructive actions use the theme's error colour while enabled.
+    /// A cancel role does not install an Escape shortcut.
+    public init(_ label: String, role: ButtonRole?, action: @escaping () -> Void) {
+        self.label = label
+        self.action = action
+        self.role = role
+        self.labelView = nil
+    }
+
+    /// Creates a button with a view label inside `[ ... ]` brackets.
+    ///
+    /// A multiline label keeps its natural height, with both brackets on
+    /// the top row. The text-only ``label`` property is empty.
+    public init<Label: TerminalView>(
+        action: @escaping () -> Void,
+        @TerminalViewBuilder label: () -> Label
+    ) {
+        self.init(role: nil, action: action, label: label)
+    }
+
+    /// Creates a view-label button with a semantic role.
+    ///
+    /// Multiline labels keep their natural height, with brackets on the top
+    /// row. Destructive actions use the theme's error colour while enabled;
+    /// cancel actions do not bind Escape. The text-only ``label`` is empty.
+    public init<Label: TerminalView>(
+        role: ButtonRole?,
+        action: @escaping () -> Void,
+        @TerminalViewBuilder label: () -> Label
+    ) {
+        self.label = ""
+        self.action = action
+        self.role = role
+        self.labelView = label()
     }
 
     @_documentation(visibility: internal)
     public var body: some TerminalView {
-        Text("[ \(label) ]")
-            .labelForeground(enabled: isEnabled, theme: theme)
+        let theme = theme
+        return bracketedLabel
+            .labelForeground(enabled: isEnabled, theme: theme,
+                             accent: role == .destructive ? theme.error : nil)
             .focusable()
             .onKeyPress { event in
                 // `.activate` is synthesized by FocusEngine when the
@@ -68,5 +118,18 @@ public struct Button: TerminalView {
                 }
                 return .ignored
             }
+    }
+
+    @TerminalViewBuilder
+    private var bracketedLabel: some TerminalView {
+        if let labelView {
+            HStack(alignment: .top, spacing: 0) {
+                Text("[ ")
+                _TabContentRelay(view: labelView)
+                Text(" ]")
+            }
+        } else {
+            Text("[ \(label) ]")
+        }
     }
 }
