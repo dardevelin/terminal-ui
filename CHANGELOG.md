@@ -6,6 +6,17 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.10.0] — 2026-12-02 — State in every closure
+
+A minor release over 2.9.0: an app written for 2.9 compiles unchanged.
+`@TerminalState` and `@TerminalEnvironment` now work in every closure a
+body makes — an action, a key handler, `onAppear`, `onChange`, `.task` —
+where a write went nowhere and a read gave the initial value. A
+`.navigationDestination` written inside a `NavigationStack` reaches it, a
+list without a selection scrolls from the keyboard, and the frame loop
+runs above the work an app starts, so a busy pool no longer holds back its
+frames.
+
 ### Fixed
 
 - **An app's own work no longer holds back its frames.** A main-actor task
@@ -1880,7 +1891,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/dardevelin/terminal-ui/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/dardevelin/terminal-ui/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/dardevelin/terminal-ui/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/dardevelin/terminal-ui/compare/v2.6.1...v2.7.0
