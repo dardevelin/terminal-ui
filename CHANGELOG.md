@@ -23,6 +23,23 @@ All notable changes to TerminalUI are documented here. Format based on
   window, and pass on to what encloses it when there is nothing to scroll.
   With a selection binding whose value is nil, Down selects the first row
   and Up the last — Down used to select the second — in a table too.
+- **`.navigationDestination(for:)` works inside a `NavigationStack`.** Its
+  documentation said a registration reached the stack written inside the
+  stack's content or on the stack, but the environment flows only down,
+  and the stack saw only one written on it or above it: SwiftUI's idiom,
+  the destination on the root content, pushed a screen saying there was
+  no destination. A registration anywhere inside the stack now reaches it
+  — on the root content, deeper in it, or on a pushed screen for the
+  pushes made from there — and shadows one on the stack for the same
+  type. A deep link at launch through such destinations shows each level
+  it has not yet seen for a frame, so its registrations are made, then
+  the screen it names.
+- **A bound path of `AnyHashable` resolves its destinations.** The stack
+  looked a destination up by the element's type, which for every element
+  of a `Binding<[AnyHashable]>` was `AnyHashable`; it now reads the value
+  inside, so one path can hold values of several types.
+- The `NavigationStack` example in its documentation compiles: `List` has
+  no initialiser that takes only rows.
 
 ### Changed
 

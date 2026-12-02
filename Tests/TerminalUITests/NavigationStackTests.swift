@@ -361,3 +361,208 @@ extension NavigationStackNoFocusableContentTests {
         #expect(engine.keyboardFocusID == originatingLink)
     }
 }
+
+// SwiftUI's idiom writes `.navigationDestination(for:)` inside the stack —
+// on its root content, on a view deeper in it, or on a pushed screen for the
+// level below — and the stack collects every registration in its subtree.
+// The environment flows down from the stack, so none of these can reach it
+// that way; they register with the stack instead.
+private struct Leaf: Hashable { let id: Int }
+
+@MainActor
+private func registeredOnRootView(_ path: Path) -> some TerminalView {
+    NavigationStack(path: path.binding) {
+        VStack {
+            NavigationLink(value: Item(id: 1)) { Text("Row 1") }
+        }
+        .navigationDestination(for: Item.self) { item in Text("Detail of \(item.name)") }
+    }
+}
+
+@MainActor
+private func registeredDeepView(_ path: Path) -> some TerminalView {
+    NavigationStack(path: path.binding) {
+        VStack {
+            Text("Header")
+            HStack {
+                NavigationLink(value: Item(id: 1)) { Text("Row 1") }
+                    .navigationDestination(for: Item.self) { item in Text("Detail of \(item.name)") }
+            }
+        }
+    }
+}
+
+@MainActor
+private final class NestedPath {
+    var elements: [AnyHashable] = []
+    var binding: Binding<[AnyHashable]> {
+        Binding(get: { self.elements }, set: { self.elements = $0 })
+    }
+}
+
+@MainActor
+private func nestedRegistrationView(_ path: NestedPath) -> some TerminalView {
+    NavigationStack(path: path.binding) {
+        NavigationLink(value: Item(id: 1)) { Text("Row 1") }
+            .navigationDestination(for: Item.self) { item in
+                VStack {
+                    Text("Detail of \(item.name)")
+                    NavigationLink(value: Leaf(id: item.id * 10)) { Text("Leaf link") }
+                }
+                .navigationDestination(for: Leaf.self) { leaf in Text("Leaf \(leaf.id)") }
+            }
+    }
+}
+
+@MainActor
+private func shadowingView(_ path: Path) -> some TerminalView {
+    NavigationStack(path: path.binding) {
+        NavigationLink(value: Item(id: 1)) { Text("Row 1") }
+            .navigationDestination(for: Item.self) { item in Text("Inner \(item.name)") }
+    }
+    .navigationDestination(for: Item.self) { item in Text("Outer \(item.name)") }
+}
+
+@MainActor
+private func conditionalRegistrationView(_ path: Path, registers: Bool) -> some TerminalView {
+    NavigationStack(path: path.binding) {
+        VStack {
+            NavigationLink(value: Item(id: 1)) { Text("Row 1") }
+            if registers {
+                Text("Registers").navigationDestination(for: Item.self) { item in
+                    Text("Detail of \(item.name)")
+                }
+            }
+        }
+    }
+}
+
+/// The frame the runtime draws next with no new input: what observation
+/// invalidated since the last one, re-evaluated.
+@MainActor
+private func nextFrame(_ engine: FocusEngine, _ graph: AttributeGraph) -> String {
+    GraphContext.$currentFocusEngine.withValue(engine) {
+        graph.drain()
+        let text = renderedText(render(graph))
+        engine.rebuildIndex(root: graph.root!)
+        return text
+    }
+}
+
+@MainActor
+private func activateFocusedLink(_ engine: FocusEngine, _ graph: AttributeGraph) {
+    engine.focusNext()
+    _ = engine.routeKeyEvent(KeyEvent(key: .enter), root: graph.root!)
+}
+
+@Suite("NavigationStack — destinations registered inside the stack")
+@MainActor
+struct NavigationStackInnerDestinationTests {
+
+    @Test("a destination on the stack's root content resolves a push")
+    func destinationOnRootContent() {
+        let path = Path()
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+        _ = frame(engine, graph, registeredOnRootView(path))
+
+        activateFocusedLink(engine, graph)
+        #expect(path.elements == [Item(id: 1)])
+        let text = frame(engine, graph, registeredOnRootView(path))
+        #expect(text.contains("Detail of Item 1"))
+        #expect(!text.contains("no destination"))
+    }
+
+    @Test("a destination deep in the root content resolves a push")
+    func destinationDeepInContent() {
+        let path = Path()
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+        _ = frame(engine, graph, registeredDeepView(path))
+
+        activateFocusedLink(engine, graph)
+        #expect(path.elements == [Item(id: 1)])
+        #expect(frame(engine, graph, registeredDeepView(path)).contains("Detail of Item 1"))
+    }
+
+    @Test("a pushed screen's own destination resolves the next push, and outlives a pop to the root")
+    func nestedRegistrationInPushedScreen() {
+        let path = NestedPath()
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+        _ = frame(engine, graph, nestedRegistrationView(path))
+
+        activateFocusedLink(engine, graph)
+        #expect(frame(engine, graph, nestedRegistrationView(path)).contains("Detail of Item 1"))
+
+        activateFocusedLink(engine, graph)
+        let leaf = frame(engine, graph, nestedRegistrationView(path))
+        #expect(leaf.contains("Leaf 10"))
+        #expect(!leaf.contains("no destination"))
+
+        _ = engine.routeKeyEvent(KeyEvent(key: .escape), root: graph.root!)
+        #expect(frame(engine, graph, nestedRegistrationView(path)).contains("Detail of Item 1"))
+        _ = engine.routeKeyEvent(KeyEvent(key: .escape), root: graph.root!)
+        #expect(path.elements.isEmpty)
+        #expect(frame(engine, graph, nestedRegistrationView(path)).contains("Row 1"))
+
+        activateFocusedLink(engine, graph)
+        #expect(frame(engine, graph, nestedRegistrationView(path)).contains("Detail of Item 1"))
+    }
+
+    @Test("a registration inside the stack shadows one on it for the same type")
+    func innerShadowsOuter() {
+        let path = Path()
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+        _ = frame(engine, graph, shadowingView(path))
+
+        activateFocusedLink(engine, graph)
+        #expect(frame(engine, graph, shadowingView(path)).contains("Inner Item 1"))
+    }
+
+    // A deep link at launch names screens whose registrations no frame has
+    // built yet. The stack shows each unbuilt level once, so its
+    // registrations are made, and the runtime's next frame moves on with no
+    // further input.
+    @Test("a deep link through destinations registered inside the stack reaches its screen")
+    func deepLinkLearnsEachLevel() {
+        let path = NestedPath()
+        path.elements = [Item(id: 1), Leaf(id: 10)]
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+
+        #expect(frame(engine, graph, nestedRegistrationView(path)).contains("Row 1"))
+        #expect(graph.hasDirtyNodes)
+        #expect(nextFrame(engine, graph).contains("Detail of Item 1"))
+        #expect(graph.hasDirtyNodes)
+        let text = nextFrame(engine, graph)
+        #expect(text.contains("Leaf 10"))
+        #expect(!text.contains("no destination"))
+        #expect(!graph.hasDirtyNodes)
+    }
+
+    @Test("a deep link through a destination on the stack shows its screen at once")
+    func deepLinkThroughOuterIsImmediate() {
+        let path = Path()
+        path.elements = [Item(id: 1)]
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+        #expect(frame(engine, graph, drillView(path)).contains("Detail of Item 1"))
+        #expect(!graph.hasDirtyNodes)
+    }
+
+    @Test("a registering view that leaves the tree withdraws its destination")
+    func removedRegistrationWithdraws() {
+        let path = Path()
+        let engine = FocusEngine()
+        let graph = AttributeGraph()
+        _ = frame(engine, graph, conditionalRegistrationView(path, registers: true))
+        _ = frame(engine, graph, conditionalRegistrationView(path, registers: false))
+
+        activateFocusedLink(engine, graph)
+        #expect(path.elements == [Item(id: 1)])
+        #expect(frame(engine, graph, conditionalRegistrationView(path, registers: false))
+            .contains("no destination"))
+    }
+}

@@ -6,16 +6,22 @@ import Observation
 ///
 /// ```swift
 /// NavigationStack(path: $path) {
-///     List { NavigationLink(value: item) { Text(item.name) } }
-/// }
-/// .navigationDestination(for: Item.self) { item in
-///     DetailScreen(item)
+///     VStack {
+///         ForEach(items) { item in
+///             NavigationLink(value: item) { Text(item.name) }
+///         }
+///     }
+///     .navigationDestination(for: Item.self) { item in
+///         DetailScreen(item: item)
+///     }
 /// }
 /// ```
 ///
 /// A `NavigationLink` (or a programmatic `path.append`) pushes a value; the
 /// stack resolves it to a screen through a matching
-/// `.navigationDestination(for:)`. **Esc pops** — the terminal-native
+/// `.navigationDestination(for:)`, written anywhere inside the stack — on its
+/// root content, deeper in it, or on a pushed screen for the level below —
+/// or on the stack itself. **Esc pops** — the terminal-native
 /// counterpart to Enter pushing — and popping restores focus to the link that
 /// pushed, so a long list does not lose the user's place.
 ///
@@ -32,11 +38,12 @@ import Observation
 /// stack own its path (a ``NavigationPathStore``) when no outside code
 /// needs to steer.
 ///
-/// **Mount policy: the root and the top screen are mounted; intermediate
-/// levels are not.** SwiftUI keeps every level mounted. Since only the top
-/// screen is ever visible, the difference is invisible except that an
-/// intermediate screen's `@Observable` state is reconstructed when the user
-/// drills back into it rather than preserved.
+/// **Mount policy: only the level shown is mounted** — the root while
+/// nothing is pushed, else the top screen. SwiftUI keeps every level
+/// mounted. Since only the top screen is ever visible, the difference is
+/// invisible except that a covered level's `@Observable` state is
+/// reconstructed when the user returns to it rather than preserved; the
+/// destinations it registered are kept for it.
 ///
 /// A pushed screen confines focus the same way a presented modal does — the
 /// covered parent is unreachable while a child is up — reusing the modal
@@ -47,6 +54,9 @@ public struct NavigationStack<Root: TerminalView>: TerminalView {
     let boundPath: NavigationPathBinding?
 
     @TerminalState private var internalStore = NavigationPathStore()
+    /// What the views inside this stack register.
+    @TerminalState private var registry = NavigationDestinationRegistry()
+    /// What is registered on the stack itself, or above it.
     @TerminalEnvironment(\.navigationDestinations) private var destinations
 
     /// Path-bound: display follows the caller's array and Esc updates it.
@@ -65,25 +75,34 @@ public struct NavigationStack<Root: TerminalView>: TerminalView {
     @_documentation(visibility: internal)
     public var body: some TerminalView {
         let destinations = self.destinations
+        let registry = self.registry
         let path = boundPath ?? NavigationPathBinding(store: internalStore)
         let pushAction = NavigationPushAction { value in path.append(value) }
+        let elements = path.elements
+        let level = registry.levelToShow(for: elements, outer: destinations)
 
-        // The top element resolves to the visible screen. An unresolved element
-        // renders a warning rather than a blank screen — a consumer bug, not an
-        // empty state.
-        let topScreen: (any TerminalView)? = path.top.map { top in
-            destinations.screen(for: top) ?? Self.unresolved(top)
-        }
+        // The level shown is the screen of the element below it. A
+        // registration inside the stack shadows one on it. An unresolved
+        // element renders a warning rather than a blank screen — a consumer
+        // bug, not an empty state.
+        let topScreen: (any TerminalView)? = level == 0 ? nil : {
+            let value = elements[level - 1]
+            return registry.screen(for: value, pushedFrom: level - 1)
+                ?? destinations.screen(for: value)
+                ?? Self.unresolved(value)
+        }()
         let title = topScreen.map { NavigationTitle.firstTitle(in: $0) }
             ?? NavigationTitle.firstTitle(in: root)
 
-        return _NavigationHost(
+        let host = _NavigationHost(
             root: _TabContentRelay(view: root),
             topScreen: topScreen,
             title: title,
             pop: { path.removeLast() }
         )
-        .environment(\.navigationPush, pushAction)
+        let registrar = NavigationRegistrar(registry: registry, level: level)
+        return ModifiedView(content: host, modifier: NavigationLevelModifier(registrar: registrar))
+            .environment(\.navigationPush, pushAction)
     }
 
     #if DEBUG
@@ -125,7 +144,12 @@ struct NavigationPathBinding {
     private let doRemoveLast: () -> Void
 
     init<D: Hashable>(_ binding: Binding<[D]>) {
-        readElements = { binding.get() }
+        // A path of `AnyHashable` is how a bound stack holds values of
+        // several types. Destinations are keyed by the value's own type, so
+        // each element is read out of its box.
+        readElements = D.self == AnyHashable.self
+            ? { binding.get().map { element in (element as AnyHashable).base as! any Hashable } }
+            : { binding.get() }
         doAppend = { value in
             guard let typed = value as? D else { return }
             binding.set(binding.get() + [typed])
@@ -144,7 +168,7 @@ struct NavigationPathBinding {
         doRemoveLast = { store.removeLast() }
     }
 
-    var top: (any Hashable)? { readElements().last }
+    var elements: [any Hashable] { readElements() }
     func append(_ value: any Hashable) { doAppend(value) }
     func removeLast() { doRemoveLast() }
 }
@@ -245,12 +269,19 @@ extension NavigationTitleView: _NavigationTitleSource {
     var navigationTitle: String { title }
 }
 
-/// Modifier that registers one navigation destination into the environment.
+/// Modifier that registers one navigation destination, by one of two routes.
 ///
-/// It **merges** rather than replaces: `apply(to:)` reads the registry an
-/// ancestor already published and adds this type's builder, so several
-/// `.navigationDestination` calls on the same stack accumulate. A plain
-/// `.environment(_:_:)` set would let the outermost win and drop the rest.
+/// Written on a stack or above it, the environment carries the registration
+/// down to the stack. `apply(to:)` **merges** rather than replaces: it adds
+/// this type's builder to the registry an ancestor already published, so
+/// several `.navigationDestination` calls on the same stack accumulate,
+/// where a plain `.environment(_:_:)` set would let the outermost win and
+/// drop the rest.
+///
+/// Written inside a stack, it is below the stack, which the environment
+/// never reaches back up to. There it registers with the registry the stack
+/// published, each time its node is built or updated, and withdraws when
+/// the node leaves the tree.
 public struct NavigationDestinationModifier<Data: Hashable, Destination: TerminalView>: ViewModifier, _AnyEnvironmentModifier {
     @_documentation(visibility: internal)
     public typealias ModifierType = Void
@@ -259,8 +290,34 @@ public struct NavigationDestinationModifier<Data: Hashable, Destination: Termina
     /// Merges this modifier's builder into the inherited destination
     /// registry — accumulating with, not replacing, ancestors' entries.
     public func apply(to env: inout EnvironmentValues) {
-        env.navigationDestinations = env.navigationDestinations.adding(Data.self) { value in
-            (value as? Data).map(build)
+        env.navigationDestinations = env.navigationDestinations.adding(Data.self, screen(for:))
+    }
+}
+
+/// A registration as a stack's registry keeps it: the modifier itself, whose
+/// one closure fits an existential's inline buffer, so keeping it allocates
+/// nothing.
+protocol NavigationDestinationBuilding {
+    func screen(for value: any Hashable) -> (any TerminalView)?
+}
+
+extension NavigationDestinationModifier: NavigationDestinationBuilding {
+    func screen(for value: any Hashable) -> (any TerminalView)? {
+        (value as? Data).map(build)
+    }
+}
+
+extension NavigationDestinationModifier: _LifecycleModifier {
+    func onConstructOrUpdate(node: AttributeNode) {
+        guard let registrar = GraphContext.currentEnvironment?.navigationRegistrar else { return }
+        let type = ObjectIdentifier(Data.self)
+        registrar.registry.register(self, for: type, owner: node.id, level: registrar.level)
+        // Set once: a node's identity and type never change, and a fresh
+        // closure on every update would allocate on every frame.
+        if node.onDisappearAction == nil {
+            let registry = registrar.registry
+            let owner = node.id
+            node.onDisappearAction = { registry.withdraw(type, owner: owner) }
         }
     }
 }
@@ -270,10 +327,11 @@ extension TerminalView {
     /// `NavigationStack`. Mirrors SwiftUI: the stack looks the builder up by
     /// the pushed value's type.
     ///
-    /// The registration is published into the environment, so it reaches the
-    /// stack whether written inside the stack's content or, as is idiom, on the
-    /// stack itself. Registrations accumulate, and an inner one shadows an
-    /// outer one for the same type.
+    /// Write it inside the stack — on its root content, deeper in it, or on a
+    /// pushed screen for the pushes made from there — or on the stack itself.
+    /// Registrations accumulate, and for the same type an inner one shadows
+    /// an outer: one on a pushed screen shadows one on the root content,
+    /// which shadows one on the stack.
     public func navigationDestination<D: Hashable, V: TerminalView>(
         for data: D.Type,
         @TerminalViewBuilder destination: @escaping (D) -> V
@@ -327,9 +385,164 @@ public struct NavigationDestinations: @unchecked Sendable {
         builders[ObjectIdentifier(type)] != nil
     }
 
+    /// Whether a screen is registered for `value`'s type.
+    func hasDestination(for value: any Hashable) -> Bool {
+        builders[ObjectIdentifier(type(of: value))] != nil
+    }
+
     /// The screen for `value`, or nil when its type has no registration.
     public func screen(for value: any Hashable) -> (any TerminalView)? {
         builders[ObjectIdentifier(type(of: value))]?(value)
+    }
+}
+
+/// The destinations registered inside one `NavigationStack`, by the level
+/// of the stack whose view registered them: 0 for the root content, `n` for
+/// the screen of the path's `n`th element.
+///
+/// SwiftUI's stack collects every `.navigationDestination` in its subtree,
+/// with every level mounted. Here only the level shown is, so a level's
+/// registrations are kept while a screen covers it — that screen was pushed
+/// through them, and the next may be — and dropped once the element the
+/// level belongs to leaves the path. A registering view that leaves the
+/// tree while its level shows withdraws.
+///
+/// A level's registrations are known only once it has been built. When an
+/// element on the path resolves through nothing the stack knows while a
+/// level below it is unbuilt — a deep link at launch, several values
+/// appended at once, destinations registered inside — the stack shows the
+/// lowest unbuilt level for a frame so its registrations are made, and goes
+/// on from there. A path that resolves through what is known shows its top
+/// at once.
+///
+/// Touched only on its stack's graph thread, while the graph updates;
+/// `@unchecked` only so it can ride in the environment.
+@Observable
+final class NavigationDestinationRegistry: @unchecked Sendable {
+    /// Moves once a level shown only to learn its registrations has been
+    /// built. The stack's body reads it, so the stack runs again and moves
+    /// on.
+    private var revision = 0
+
+    private struct Registration {
+        let owner: NodeID
+        let builder: any NavigationDestinationBuilding
+    }
+
+    private struct Level {
+        /// The path element whose screen this level is; nil for the root.
+        let element: (any Hashable)?
+        var registrations: [ObjectIdentifier: Registration] = [:]
+    }
+
+    /// Indexed by level; nil for one not built since its element joined
+    /// the path.
+    @ObservationIgnored private var levels: [Level?] = []
+    @ObservationIgnored private var shownLevel = 0
+    /// The level shown only so it is built, until it has been.
+    @ObservationIgnored private var levelBeingLearned: Int?
+
+    /// The level the stack shows for `path`: the top, unless an element
+    /// resolves through nothing known while a level is unbuilt — then the
+    /// lowest unbuilt one. Forgets the levels whose element has left the
+    /// path or been replaced. `outer` is what is registered on the stack.
+    func levelToShow(for path: [any Hashable], outer: NavigationDestinations) -> Int {
+        _ = revision
+        // A level is kept while the element it is the screen of is still
+        // at its place on the path.
+        var kept = min(levels.count, path.count + 1)
+        for level in 1..<max(kept, 1) {
+            if let element = levels[level]?.element, !Self.same(element, path[level - 1]) {
+                kept = level
+                break
+            }
+        }
+        levels.removeSubrange(kept...)
+        levels.append(contentsOf: repeatElement(nil, count: path.count + 1 - levels.count))
+
+        // Building a level can resolve only the elements pushed from it or
+        // above it.
+        var level = path.count
+        if let unbuilt = levels.firstIndex(where: { $0 == nil }), unbuilt < path.count,
+           (unbuilt..<path.count).contains(where: { index in
+               registration(for: path[index], pushedFrom: index) == nil && !outer.hasDestination(for: path[index])
+           }) {
+            level = unbuilt
+        }
+        if levels[level] == nil {
+            levels[level] = Level(element: level == 0 ? nil : path[level - 1])
+        }
+        shownLevel = level
+        levelBeingLearned = level < path.count ? level : nil
+        return level
+    }
+
+    /// The shown level's content has been built.
+    func levelBuilt(_ level: Int) {
+        guard levelBeingLearned == level else { return }
+        levelBeingLearned = nil
+        revision &+= 1
+    }
+
+    func register(_ builder: any NavigationDestinationBuilding, for type: ObjectIdentifier,
+                  owner: NodeID, level: Int) {
+        guard levels.indices.contains(level) else { return }
+        levels[level]?.registrations[type] = Registration(owner: owner, builder: builder)
+    }
+
+    /// A registering view left the tree. Its registration stays when a
+    /// screen now covers its level — that is how a covered level leaves —
+    /// and goes when its level is the one shown, or was popped.
+    func withdraw(_ type: ObjectIdentifier, owner: NodeID) {
+        for level in levels.indices where level >= shownLevel
+            && levels[level]?.registrations[type]?.owner == owner {
+            levels[level]?.registrations[type] = nil
+        }
+    }
+
+    /// The screen for `value` pushed from `level`, or nil when nothing
+    /// inside the stack registers its type.
+    func screen(for value: any Hashable, pushedFrom level: Int) -> (any TerminalView)? {
+        registration(for: value, pushedFrom: level)?.builder.screen(for: value)
+    }
+
+    /// The registration at `level` or the nearest built level below it, so
+    /// an inner one shadows an outer.
+    private func registration(for value: any Hashable, pushedFrom level: Int) -> Registration? {
+        let type = ObjectIdentifier(Swift.type(of: value))
+        for candidate in stride(from: min(level, levels.count - 1), through: 0, by: -1) {
+            if let registration = levels[candidate]?.registrations[type] { return registration }
+        }
+        return nil
+    }
+
+    /// Compares two path elements without boxing either in `AnyHashable`.
+    private static func same(_ lhs: any Hashable, _ rhs: any Hashable) -> Bool {
+        func compare<Element: Hashable>(_ lhs: Element) -> Bool { (rhs as? Element) == lhs }
+        return compare(lhs)
+    }
+}
+
+/// Where a view inside a `NavigationStack` registers its destinations: the
+/// stack's registry, at the level shown.
+struct NavigationRegistrar: Sendable {
+    let registry: NavigationDestinationRegistry
+    let level: Int
+}
+
+/// Publishes the stack's registrar to the level shown, and tells the
+/// registry once that level is built: the graph runs a modifier's lifecycle
+/// hook after the subtree beneath it.
+struct NavigationLevelModifier: ViewModifier, _AnyEnvironmentModifier, _LifecycleModifier {
+    typealias ModifierType = Void
+    let registrar: NavigationRegistrar
+
+    func apply(to env: inout EnvironmentValues) {
+        env.navigationRegistrar = registrar
+    }
+
+    func onConstructOrUpdate(node: AttributeNode) {
+        registrar.registry.levelBuilt(registrar.level)
     }
 }
 

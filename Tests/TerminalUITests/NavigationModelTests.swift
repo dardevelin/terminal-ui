@@ -4,12 +4,12 @@ import Testing
 
 // NavigationStack resolves each element of its path to a screen through
 // `.navigationDestination(for:)`, keyed by the element's *type* — the SwiftUI
-// spelling. The registry is recovered from the root's content with the same
-// `ViewTree` walk that finds picker options and form labels, so a destination
-// declared behind a `ForEach` or an `if` is still found.
+// spelling. A registration on the stack reaches it through the environment;
+// one inside the stack registers with the stack's own registry.
 //
 // These tests pin the model layer: the path, the type-keyed registry, and the
-// lookup. Push/pop behaviour and focus are covered in NavigationStackTests.
+// lookup. Push/pop behaviour, focus and registrations inside the stack are
+// covered in NavigationStackTests.
 
 private struct Item: Hashable { let id: Int }
 private struct Category: Hashable { let name: String }

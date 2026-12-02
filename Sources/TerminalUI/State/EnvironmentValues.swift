@@ -297,6 +297,11 @@ public struct EnvironmentValues: Sendable {
     /// registration written on the stack itself reaches it.
     public var navigationDestinations = NavigationDestinations()
 
+    /// Where `.navigationDestination(for:)` inside a `NavigationStack`
+    /// registers. The environment flows down from the stack, never back up
+    /// to it, so a registration inside reaches the stack through this.
+    var navigationRegistrar: NavigationRegistrar? = nil
+
     /// Creates the default environment — every value at its documented
     /// default, as seen by a view with no `.environment` ancestors.
     public init() {}

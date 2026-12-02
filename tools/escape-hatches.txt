@@ -11,6 +11,7 @@
 Sources/TerminalUI/Focus/FocusEngine.swift FocusEngine Mutated only by the @MainActor runtime and @MainActor tests.
 Sources/TerminalUI/Graph/AttributeGraph.swift AttributeGraph One thread per graph: the runtime's on the main actor, a TerminalApp.print graph on its caller's. Observation's onChange, which runs on the changing thread, captures only the checked-Sendable InvalidationInbox, never the graph.
 Sources/TerminalUI/Graph/AttributeNode.swift AttributeNode Belongs to its graph's thread; a change on another thread only posts it to the InvalidationInbox, which holds it without touching it, and the graph's thread marks it.
+Sources/TerminalUI/Views/Navigation.swift NavigationDestinationRegistry Belongs to its stack's graph thread: written only by the stack's body and its nodes' lifecycle and disappear hooks, all run by that graph's update; Observation's onChange for its revision posts only to the InvalidationInbox.
 Sources/TerminalUI/DevTools/RemoteControl.swift RemoteControlServer pump() and everything it reaches is @MainActor; created and released by the @MainActor runtime.
 
 # Immutable after init; unchecked only because a stored value is not Sendable.
