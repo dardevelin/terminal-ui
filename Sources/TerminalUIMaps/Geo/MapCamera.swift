@@ -48,7 +48,7 @@ enum BrailleCell {
 /// resizes.
 ///
 /// ```swift
-/// @State var camera = MapCamera(center: SampleTown.origin, zoom: 15)
+/// @TerminalState var camera = MapCamera(center: SampleTown.origin, zoom: 15)
 /// let region = camera.visibleRegion(in: store.viewSize)
 /// ```
 public struct MapCamera: Sendable, Equatable {

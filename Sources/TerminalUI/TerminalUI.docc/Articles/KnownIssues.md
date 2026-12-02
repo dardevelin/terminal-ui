@@ -45,11 +45,14 @@ scrolls sideways, until ``MouseEventKind`` can grow cases of its own in 3.0.
 
 ## Colour depth
 
-Output is truecolor. A theme's named ANSI colours follow the user's terminal
-palette on any terminal, but an `.rgb` colour reaches a terminal that has
-only 256 or 16 colours as whatever that terminal makes of a 24-bit sequence.
-Downconversion is planned; until then, a theme that must look right
-everywhere states named colours.
+The renderer emits named colours as ANSI palette escapes, `.ansi256` as
+indexed escapes, and `.rgb` as 24-bit truecolor escapes. It does not downgrade
+colours for the terminal. `EnvironmentValues.colorSupport` is advisory and
+defaults to `.trueColor`; the runtime neither detects nor updates it.
+An `.rgb` colour reaches a terminal with only 256 or 16 colours as whatever
+that terminal makes of a 24-bit sequence. Use named colours to follow the
+terminal's palette. TerminalInk's separate `ColorCapability` downgrade path
+applies to styled-string output, not the view renderer.
 
 ## The inspector draws over the frame
 

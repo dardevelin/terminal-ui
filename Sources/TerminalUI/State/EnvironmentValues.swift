@@ -33,9 +33,10 @@ public struct EnvironmentValues: Sendable {
     public var theme: any Theme = DefaultTheme()
     /// Terminal dimensions in cells, restamped by the runtime on resize.
     public var terminalSize: TerminalSize = .default
-    /// Color depth output is encoded at. Defaults to `.trueColor`; the
-    /// runtime lowers it to what the terminal reports so styles degrade
-    /// instead of emitting unsupported SGR sequences.
+    /// Advisory color depth, defaulting to `.trueColor`. The runtime neither
+    /// detects it nor adapts output to it: named colors use ANSI palette
+    /// escapes, `.ansi256` uses indexed escapes, and `.rgb` uses truecolor.
+    /// Apps may set this value and read it to choose their own colors.
     public var colorSupport: ColorSupport = .trueColor
     /// Whether the nearest focusable view above this one holds keyboard
     /// focus — as SwiftUI's `isFocused`. Put `.focusable()` on a view and its
@@ -382,7 +383,7 @@ public struct TransformEnvironmentModifier<Value>: ViewModifier, _AnyEnvironment
 
 extension TerminalView {
     /// Set an ``EnvironmentValues`` entry for this view and every
-    /// descendant. Descendants read it via `@Environment(\.keyPath)`; a
+    /// descendant. Descendants read it via `@TerminalEnvironment(\.keyPath)`; a
     /// nested `.environment` for the same key path shadows this one for its
     /// own subtree (innermost wins), exactly like SwiftUI.
     public func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> ModifiedView<Self, EnvironmentModifier<V>> {

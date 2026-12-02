@@ -60,7 +60,7 @@ public struct StreetImageNeighbours: Sendable, Equatable {
 /// along its street, and the photo itself.
 ///
 /// ```swift
-/// let imagery: any StreetImagery = PanoramaxImagery()
+/// let imagery: any StreetImagery = PanoramaxImagery(userAgent: "MyMaps/1.0 (me@example.com)")
 /// if let nearest = try await imagery.images(near: place, within: 50).first {
 ///     let photo = try await imagery.photo(of: nearest)
 /// }

@@ -913,9 +913,9 @@ public final class AttributeGraph: @unchecked Sendable {
     /// pair we cannot prove equal returns false (the body re-runs).
     ///
     /// Parity ceiling — closures (`() -> Void`) and reference types
-    /// without `Equatable` defeat the compare. SwiftUI has the same
-    /// limitation; mitigation is the `.equatable()` opt-in or hoisting
-    /// closures to `@State` storage.
+    /// without `Equatable` defeat the compare. Use `.equatable()` with a
+    /// custom equality implementation when the view can define which
+    /// changes require its body to run again.
     static func reflectiveEqual(_ lhs: Any, _ rhs: Any) -> Bool {
         // Different concrete types — never equal.
         guard type(of: lhs) == type(of: rhs) else { return false }
