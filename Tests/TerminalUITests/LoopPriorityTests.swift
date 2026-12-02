@@ -13,6 +13,12 @@ import Testing
 
 /// Work that keeps cooperative threads busy without suspending, as an app's
 /// decoding or meshing does, until told to stop or its limit runs out.
+///
+/// The test stops it as soon as the loop has made its passes, so the limit
+/// bounds only a loop that waits behind it. It is not a budget the loop
+/// races: with the machine shared — every other test, Thread Sanitizer,
+/// other builds — a loop at the right priority took more than five seconds
+/// for its passes, and a deadline that short failed it.
 private final class PoolLoad: Sendable {
     private let running = Atomic<Int>(0)
     private let stopped = Atomic<Bool>(false)
@@ -20,8 +26,8 @@ private final class PoolLoad: Sendable {
     private let threads = ProcessInfo.processInfo.activeProcessorCount
 
     /// How long the load holds the pool when nothing stops it: what a loop
-    /// that waits behind it waits.
-    static let limit: Duration = .seconds(5)
+    /// that waits behind it waits, and so how long a failing run takes.
+    static let limit = eventualLimit
     /// How long the load must go without taking another thread before it
     /// has all it will get. A pool narrower than the processor count (a
     /// Linux container's CPU set) never runs every task of it.
