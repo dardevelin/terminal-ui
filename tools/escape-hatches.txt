@@ -14,6 +14,9 @@ Sources/TerminalUI/Graph/AttributeNode.swift AttributeNode Belongs to its graph'
 Sources/TerminalUI/Views/Navigation.swift NavigationDestinationRegistry Belongs to its stack's graph thread: written only by the stack's body and its nodes' lifecycle and disappear hooks, all run by that graph's update; Observation's onChange for its revision posts only to the InvalidationInbox.
 Sources/TerminalUI/DevTools/RemoteControl.swift RemoteControlServer pump() and everything it reaches is @MainActor; created and released by the @MainActor runtime.
 
+# Guarded by a lock; unchecked only because the value it hands out need not be Sendable.
+Sources/TerminalUI/State/State.swift StateLocation Its slot reference, and every read and write of the value through it, are behind its Mutex; only TerminalState reaches it, and that is Sendable only when its Value is.
+
 # Immutable after init; unchecked only because a stored value is not Sendable.
 Sources/TerminalUI/Graph/NodeID.swift PathComponent Immutable enum; the AnyHashable payload is the only non-Sendable part.
 Sources/TerminalUI/Views/TreeView.swift AnyHashableID Immutable; its init requires ID: Sendable, so the AnyHashable it wraps is Sendable.

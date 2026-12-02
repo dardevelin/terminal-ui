@@ -40,6 +40,19 @@ All notable changes to TerminalUI are documented here. Format based on
   inside, so one path can hold values of several types.
 - The `NavigationStack` example in its documentation compiles: `List` has
   no initialiser that takes only rows.
+- **`@TerminalState` works in the closures a body makes.** A read in a
+  button's action, a key handler, `onAppear`, `onChange` or `.task` gave the
+  initial value, and a write there went nowhere: the wrapper found its slot
+  only while the body ran. Each wrapper now holds a reference the graph
+  points at the view's slot before the body runs, so every closure that
+  captured the view reaches the slot whenever it runs, as with SwiftUI's
+  `@State` — state only a handler reads included. `$state` projected
+  outside `body`, in a `GeometryReader` closure, reaches the slot too.
+  `TerminalState` is `Sendable` when its value is, so a view holding only
+  such state can be captured by `.task`.
+- **`@TerminalEnvironment` reads the view's environment in those closures**,
+  where it read the defaults: a key handler that rings `\.bell` rings the
+  one set for its subtree.
 
 ### Changed
 

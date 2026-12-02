@@ -5,6 +5,24 @@ import Glibc
 #endif
 import Observation
 
+/// Where a view type keeps its `@TerminalState` and `@TerminalEnvironment`
+/// wrappers, for `AttributeGraph.bindProperties`.
+enum BoundPropertyLayout {
+    /// The type holds none.
+    case none
+    /// Each wrapper's location reference, at its offset in the value.
+    case offsets([BoundPropertyField])
+    /// Found by `Mirror` on every body.
+    case reflected
+}
+
+/// One wrapper of a view type: the offset of its location reference in a
+/// value of the type, and the wrapper's type, which knows the location's.
+struct BoundPropertyField {
+    let offset: Int
+    let type: any GraphBoundProperty.Type
+}
+
 /// Persistent DAG of typed nodes — the core data structure.
 ///
 /// First frame: builds the full tree from the view hierarchy.
@@ -77,6 +95,11 @@ public final class AttributeGraph: @unchecked Sendable {
     /// never drawn at. Kept here, every pass reads the same state, the last —
     /// the one drawn — is what is kept, and the next update writes it.
     private var windowCommits: [ObjectIdentifier: () -> Void] = [:]
+
+    /// Where each view type keeps its `@TerminalState` and
+    /// `@TerminalEnvironment` wrappers, learned from the first value of it
+    /// `bindProperties` sees.
+    private var boundPropertyLayouts: [ObjectIdentifier: BoundPropertyLayout] = [:]
 
     /// Advances as each frame's update or drain begins, drain-only frames
     /// included, so the passes that lay a list out between two of them know
@@ -342,6 +365,7 @@ public final class AttributeGraph: @unchecked Sendable {
         // throw) and isolates it to this task — `Task.detached` callers
         // cannot observe these values.
         node.environmentReads.removeAll(keepingCapacity: true)
+        bindProperties(of: view, to: node)
         let body: V.Body = GraphContext.$currentNode.withValue(node) {
             GraphContext.$currentGraph.withValue(self) {
                 withObservationTracking {
@@ -360,6 +384,72 @@ public final class AttributeGraph: @unchecked Sendable {
             graph.evaluateBody(node: target, view: stored)
         }
         return body
+    }
+
+    /// Points every `@TerminalState` and `@TerminalEnvironment` that `view`
+    /// holds at `node`, before its body runs, so the closures the body
+    /// makes reach the node whenever they run — the wrappers are what they
+    /// capture, with `self`.
+    ///
+    /// SwiftUI finds a view's dynamic properties at its type's field
+    /// offsets. Swift has no public way to those, and `Mirror`, which finds
+    /// the wrappers, costs microseconds a body — more than many bodies cost.
+    /// So it is asked once per type (`learnLayout`), and each body after
+    /// reads the wrappers' location references straight out of the value.
+    private func bindProperties<V: TerminalView>(of view: V, to node: AttributeNode) {
+        switch boundPropertyLayouts[ObjectIdentifier(V.self)] ?? learnLayout(of: view) {
+        case .none:
+            return
+        case .offsets(let fields):
+            withUnsafeBytes(of: view) { bytes in
+                for field in fields {
+                    let object = bytes.loadUnaligned(fromByteOffset: field.offset, as: UnsafeRawPointer.self)
+                    field.type.bind(locationAt: object, to: node, in: self)
+                }
+            }
+        case .reflected:
+            for case let property as any GraphBoundProperty in Mirror(reflecting: view).children.map(\.value) {
+                property.bind(to: node, in: self)
+            }
+        }
+    }
+
+    /// Finds the wrappers `view` holds with `Mirror`, and then where in a
+    /// value of its type their location references lie: the one word of the
+    /// value's bytes holding each reference's address. A struct's stored
+    /// properties are at the same offsets in every value of its type, so
+    /// those offsets serve every later value. A layout this cannot read for
+    /// certain — a class or enum view, or an address that is not in exactly
+    /// one word — is reflected on every body instead.
+    private func learnLayout<V: TerminalView>(of view: V) -> BoundPropertyLayout {
+        let mirror = Mirror(reflecting: view)
+        let properties = mirror.children.compactMap { $0.value as? any GraphBoundProperty }
+        let layout: BoundPropertyLayout
+        if properties.isEmpty {
+            layout = .none
+        } else if mirror.displayStyle == .struct, let fields = Self.fields(of: properties, in: view) {
+            layout = .offsets(fields)
+        } else {
+            layout = .reflected
+        }
+        boundPropertyLayouts[ObjectIdentifier(V.self)] = layout
+        return layout
+    }
+
+    private static func fields<V>(of properties: [any GraphBoundProperty], in view: V) -> [BoundPropertyField]? {
+        withUnsafeBytes(of: view) { bytes in
+            let wordSize = MemoryLayout<UInt>.size
+            guard bytes.count >= wordSize else { return nil }
+            let wordOffsets = stride(from: 0, through: bytes.count - wordSize, by: MemoryLayout<UInt>.alignment)
+            var fields: [BoundPropertyField] = []
+            for property in properties {
+                let address = UInt(bitPattern: ObjectIdentifier(property.location))
+                let matches = wordOffsets.filter { bytes.loadUnaligned(fromByteOffset: $0, as: UInt.self) == address }
+                guard matches.count == 1, let offset = matches.first else { return nil }
+                fields.append(BoundPropertyField(offset: offset, type: type(of: property)))
+            }
+            return fields
+        }
     }
 
     /// Builds one of a ForEach's rows from its closure, tracking what the
@@ -929,6 +1019,15 @@ public final class AttributeGraph: @unchecked Sendable {
         // class-reference branch below.)
         if let lhsEq = a as? any Equatable {
             return _isEqualByWitness(lhsEq, b)
+        }
+
+        // A view's `@TerminalState` and `@TerminalEnvironment` say nothing
+        // about whether its body would draw differently: the value it reads
+        // is the node's, and the body tracks what it reads. Each new view
+        // value holds its own location for them, which would otherwise
+        // count as a difference every update.
+        if a is any GraphBoundProperty {
+            return true
         }
 
         // Reference type WITHOUT Equatable conformance — e.g. an

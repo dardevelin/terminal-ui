@@ -317,25 +317,34 @@ public struct EnvironmentValues: Sendable {
 /// @TerminalEnvironment(\.theme) var theme
 /// ```
 ///
-/// Outside body evaluation — event handlers, or any read before the first
-/// render — no environment is bound and reads fall back to the defaults of
-/// ``EnvironmentValues``. Read the wrapper in `body` and capture the result
-/// into a closure when a handler needs the resolved value.
+/// A closure the body makes — an action, a key handler, `onAppear`, `.task` —
+/// reads the environment where the view is now, as in SwiftUI:
+///
+/// ```swift
+/// @TerminalEnvironment(\.bell) private var bell
+/// // in a key handler:
+/// bell()
+/// ```
+///
+/// A view value the graph has never evaluated reads the defaults of
+/// ``EnvironmentValues``.
 @propertyWrapper
 public struct TerminalEnvironment<Value> {
     private let keyPath: KeyPath<EnvironmentValues, Value>
+    let location = EnvironmentLocation()
 
     /// Creates a reader for the single environment value at `keyPath`.
     public init(_ keyPath: KeyPath<EnvironmentValues, Value>) {
         self.keyPath = keyPath
     }
 
-    /// The value at the key path, resolved from the environment bound to the
-    /// current body evaluation — or from a default ``EnvironmentValues`` when
-    /// none is bound (handlers, pre-render reads).
+    /// The value at the key path: from the environment the graph is
+    /// evaluating in, or else the one at the view's place in the graph.
     public var wrappedValue: Value {
-        let env = GraphContext.currentEnvironment ?? EnvironmentValues()
-        let value = env[keyPath: keyPath]
+        guard let environment = GraphContext.currentEnvironment else {
+            return location.environment[keyPath: keyPath]
+        }
+        let value = environment[keyPath: keyPath]
         if let node = GraphContext.currentNode {
             let keyPath = keyPath
             node.environmentReads[keyPath] = { environment in
@@ -343,6 +352,30 @@ public struct TerminalEnvironment<Value> {
             }
         }
         return value
+    }
+}
+
+extension TerminalEnvironment: GraphBoundProperty {
+    static func bind(_ location: EnvironmentLocation, to node: AttributeNode, in graph: AttributeGraph) {
+        location.node = node
+        location.graph = graph
+    }
+}
+
+/// The node a `@TerminalEnvironment` wrapper's view was last evaluated at,
+/// whose environment the closures its body made read once it has returned.
+/// A class, so every copy of the view value shares it; weak, so a closure
+/// that outlives the view keeps neither its node nor its graph alive.
+final class EnvironmentLocation {
+    weak var node: AttributeNode?
+    weak var graph: AttributeGraph?
+
+    /// The environment at the node, worked out when asked: a closure runs
+    /// after the frame, and the environment it should see is the one the
+    /// view sits in then.
+    var environment: EnvironmentValues {
+        guard let node, let graph else { return EnvironmentValues() }
+        return graph.environment(at: node)
     }
 }
 

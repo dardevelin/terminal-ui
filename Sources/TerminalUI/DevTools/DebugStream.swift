@@ -61,14 +61,11 @@ public enum FrameworkWarningCode: String, Sendable, Hashable, Codable {
     /// `DebugStream.shared.suppressWarning(.onHoverWithHoverFollows)`
     /// if the duplication is intentional.
     case onHoverWithHoverFollows
-    /// `@TerminalState`'s `$projectedValue` was read at a moment when
-    /// `GraphContext.currentNode` was nil. The binding falls back to
-    /// the initial value and writes will silently no-op. Almost always
-    /// means the user projected `$state` inside a deferred closure
-    /// (e.g. inside `GeometryReader { ... }`) — project in `body`
-    /// outside the closure and capture the binding instead. The
-    /// canary case was TreeView before its body bindings were lifted
-    /// out of its `GeometryReader` closure.
+    /// `@TerminalState`'s `$projectedValue` was read from a view value no
+    /// body has bound to a node, outside any body: one built and used
+    /// outside the graph, or a wrapper nested in another value that no
+    /// body has read yet. The binding reads the initial value and drops
+    /// writes until a body binds the wrapper.
     case bindingProjectedWithoutNode
     /// A child node tried to write cells outside its assigned rect.
     /// The framework silently dropped them (clip enforcement) but
