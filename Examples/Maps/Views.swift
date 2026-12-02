@@ -97,22 +97,28 @@ struct MapsStatusBar: TerminalView {
                          + (camera.pitch > 0 ? String(format: "tilt %.0f°  ", camera.pitch) : ""),
                          foreground: theme.foregroundEmphasis),
                 TextSpan(MapsModel.describe(camera.center), foreground: theme.foregroundSubtle),
-                MapsStatusBar.state(status, notice: model.notice, theme: theme),
-            ] + tripStatus(model.trip, theme: theme))
+            ] + MapsStatusBar.state(status, notice: model.notice, theme: theme) + tripStatus(model.trip, theme: theme))
             StatusBarSection(.right, spans: MapsStatusBar.hints(model.panel, navigating: navigating, theme: theme))
         }
     }
 
+    /// The notice the last action left, then what the stores are doing. A
+    /// notice stays until the next action replaces it, and the tiles it
+    /// asked for load behind it: `3` says "3D view" and loads the terrain,
+    /// so the loading is shown beside the notice, never under it.
     private static func state(_ status: (loading: Int, waiting: Bool, error: String?), notice: String?,
-                              theme: any Theme) -> TextSpan {
-        if let notice { return TextSpan("  \(notice)", foreground: theme.warning) }
-        if let error = status.error { return TextSpan("  \(error)", foreground: theme.error) }
-        if status.loading > 0 {
-            return TextSpan("  loading \(status.loading) tile\(status.loading == 1 ? "" : "s")…",
-                            foreground: theme.busy)
+                              theme: any Theme) -> [TextSpan] {
+        let notice = notice.map { TextSpan("  \($0)", foreground: theme.warning) }
+        let activity: TextSpan? = if let error = status.error {
+            TextSpan("  \(error)", foreground: theme.error)
+        } else if status.loading > 0 {
+            TextSpan("  loading \(status.loading) tile\(status.loading == 1 ? "" : "s")…", foreground: theme.busy)
+        } else if status.waiting {
+            TextSpan("  connecting…", foreground: theme.busy)
+        } else {
+            nil
         }
-        if status.waiting { return TextSpan("  connecting…", foreground: theme.busy) }
-        return TextSpan("")
+        return [notice, activity].compactMap { $0 }
     }
 
     private static func hints(_ panel: Panel?, navigating: Bool, theme: any Theme) -> [TextSpan] {
