@@ -14,7 +14,10 @@ import Observation
 /// afresh, as in SwiftUI. A row keeps its state and its running work when
 /// rows are inserted above it. Arrows, PageUp/PageDown (by the rows
 /// drawn), Home/End move the selection; clicking any line of a row selects
-/// it.
+/// it. With a selection binding whose value is `nil`, Down selects the first
+/// row and Up the last. Without a selection binding these keys scroll the
+/// window instead. Either way the list is one Tab stop, as SwiftUI's is.
+/// Modified navigation keys are left to enclosing handlers.
 ///
 /// Sizing: with an explicit `visibleCount` the list takes at most that many
 /// lines (the budget includes the indicator lines) and composes cheaply in
@@ -60,7 +63,7 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
     ///
     /// - Parameters:
     ///   - data: Rows, identified by `Element.ID`.
-    ///   - selection: Selected-element ID binding; `nil` for a display-only list.
+    ///   - selection: Selected-element ID binding; `nil` scrolls without selection.
     ///   - scroll: First-visible-row binding; `nil` for internal management.
     ///   - visibleCount: Total height budget in lines, including the
     ///     `▲`/`▼` indicator lines; `nil` fits to the container.
@@ -175,6 +178,16 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
         // starts from where the rows are drawn instead.
         let drawnFrom = scroll.get()
         let wheel = WheelStart()
+        func startOffset() -> Int {
+            !wheel.moved && scroll.get() == drawnFrom ? window.offset : scroll.get()
+        }
+        /// Moves the window's first row to `next`, if that moves it.
+        func scrollWindow(to next: Int) -> Bool {
+            guard next != startOffset() else { return false }
+            wheel.moved = true
+            scroll.set(next)
+            return true
+        }
 
         return VStack {
             if window.showsUp {
@@ -202,62 +215,72 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
         }
         .focusable()
         // The wheel scrolls the window and leaves the selection alone, as a
-        // list under a trackpad does; the arrows move the selection.
+        // list under a trackpad does; the arrows move the selection, or the
+        // window when there is none.
         .onScrollWheel { step in
-            let key = step.key
-            let current = !wheel.moved && scroll.get() == drawnFrom ? window.offset : scroll.get()
-            let next: Int
-            switch key {
-            case .up: next = max(0, current - 1)
-            case .down: next = max(current, min(window.wheelLimit, current + 1))
+            let current = startOffset()
+            switch step.key {
+            case .up: return scrollWindow(to: max(0, current - 1))
+            case .down: return scrollWindow(to: max(current, min(window.wheelLimit, current + 1)))
             default: return false
             }
-            guard next != current else { return false }
-            wheel.moved = true
-            scroll.set(next)
-            return true
         }
         .onKeyPress { [selection, data] event in
-            guard let sel = selection else { return .ignored }
+            guard !event.isModifiedNavigation else { return .ignored }
+            guard let selection else {
+                let current = startOffset()
+                let page = max(1, window.shown)
+                let next: Int
+                switch event.key {
+                case .up: next = max(0, current - 1)
+                case .down: next = max(current, min(window.wheelLimit, current + 1))
+                case .pageUp: next = max(0, current - page)
+                case .pageDown: next = max(current, min(window.wheelLimit, current + page))
+                case .home: next = 0
+                // Row heights beyond the window are unknown; layout clamps
+                // this to the first row of the final full window.
+                case .end: next = window.reachesEnd ? current : data.count - 1
+                default: return .ignored
+                }
+                return scrollWindow(to: next) ? .handled : .ignored
+            }
             let total = data.count
-            guard total > 0 else { return .ignored }
 
             // firstIndex(where:) walks until match — short-circuits on
             // first hit; bounded by total only when the selection is
             // at the end. No full materialization.
-            let currentIdx = sel.get().flatMap { id in data.firstIndex { $0.id == id } }
-                .map { data.distance(from: data.startIndex, to: $0) } ?? 0
+            let currentIndex = selection.get().flatMap { id in data.firstIndex { $0.id == id } }
+                .map { data.distance(from: data.startIndex, to: $0) }
 
             func element(at absoluteIndex: Int) -> Data.Element {
                 data[data.index(data.startIndex, offsetBy: absoluteIndex)]
             }
 
-            guard !event.isModifiedNavigation else { return .ignored }
             switch event.key {
             case .up:
-                sel.set(element(at: max(0, currentIdx - 1)).id)
+                selection.set(element(at: currentIndex.map { max(0, $0 - 1) } ?? (total - 1)).id)
                 return .handled
 
             case .down:
-                sel.set(element(at: min(total - 1, currentIdx + 1)).id)
+                selection.set(element(at: currentIndex.map { min(total - 1, $0 + 1) } ?? 0).id)
                 return .handled
 
             // A page is the rows the window drew, however many lines each
             // took — a line count would skip rows taller than one unseen.
             case .pageUp:
-                sel.set(element(at: max(0, currentIdx - max(1, window.shown))).id)
+                selection.set(element(at: max(0, (currentIndex ?? 0) - max(1, window.shown))).id)
                 return .handled
 
             case .pageDown:
-                sel.set(element(at: min(total - 1, currentIdx + max(1, window.shown))).id)
+                selection.set(element(at: min(total - 1, (currentIndex ?? 0) + max(1, window.shown))).id)
                 return .handled
 
             case .home:
-                sel.set(data.first?.id)
+                selection.set(data.first?.id)
                 return .handled
 
             case .end:
-                sel.set(data.last?.id)
+                selection.set(data.last?.id)
                 return .handled
 
             default:

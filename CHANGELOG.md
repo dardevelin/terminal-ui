@@ -18,6 +18,11 @@ All notable changes to TerminalUI are documented here. Format based on
   as before, a handler's `Task`, a cursor flash. TerminalUIMaps decodes its
   tiles at utility priority, below it; an app's own work meant for the
   background is started lower too, or detached.
+- **A list without a selection scrolls from the keyboard.** Its Tab stop
+  ignored every key; now the arrows, PageUp/PageDown and Home/End move its
+  window, and pass on to what encloses it when there is nothing to scroll.
+  With a selection binding whose value is nil, Down selects the first row
+  and Up the last — Down used to select the second — in a table too.
 
 ### Changed
 
