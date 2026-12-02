@@ -4,15 +4,9 @@ import Testing
 // Text-primitive word-wrap (HIG: "wrap at character or word level"
 // — word level is the readable default for long content).
 //
-// Today the framework's Text rendering breaks mid-word — the fast
-// path (single unstyled span) clips with `prefix(maxWidth)` and the
-// styled path soft-wraps char-by-char. The measurer
-// (`GraphMeasurer.countWrappedLines`) splits at character boundaries.
-//
 // These tests pin the contract: a long sentence in a narrow Text rect
-// must NOT split words across rows. Failing on main; switch the
-// renderer + measurer to consult `TextLayout.wrapWords` to make them
-// pass.
+// must NOT split words across rows, and the measurer counts the rows the
+// renderer draws — both go through `TextRows`.
 
 @Suite("Text primitive — word-aware wrap")
 @MainActor
@@ -63,13 +57,15 @@ struct TextPrimitiveWrapTests {
         }
     }
 
-    @Test("countWrappedLines reports the same row count as TextLayout.wrapWords")
-    func measurerAgreesWithTextLayout() {
+    @Test("the measured height is the row count the renderer draws")
+    func measurerAgreesWithTheRenderer() {
         let s = "type a very long line and see if it will properly wrap"
         let width = 20
-        let measured = GraphMeasurer.countWrappedLines(s, width: width)
-        let wrapped = TextLayout.wrapWords(s, width: width).count
+        let graph = AttributeGraph()
+        graph.update(from: Text(s))
+        let measured = GraphMeasurer.measureHeight(graph.root!, proposedWidth: width)
+        let wrapped = TextLayout.wrap([TextSpan(s)], width: width).count
         #expect(measured == wrapped,
-                "measurer reported \(measured) rows but TextLayout produces \(wrapped) chunks")
+                "measurer reported \(measured) rows but the renderer draws \(wrapped)")
     }
 }

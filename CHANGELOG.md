@@ -6,8 +6,35 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`Text` takes SwiftUI's `lineLimit`, `truncationMode` and
+  `multilineTextAlignment`.** `.lineLimit(2)` caps the rows a text takes,
+  and the last row shown ends in an ellipsis; `.lineLimit(3, reservesSpace:
+  true)` and the range forms (`2...4`, `2...`, `...4`) also hold rows the
+  text does not need. `.truncationMode(.head | .middle | .tail)` says where
+  the ellipsis goes — `.head` keeps the end and `.middle` both ends — and
+  `.multilineTextAlignment(.center | .trailing)` lines each row up within
+  the width the text is laid out at, which in a stack is the stack's. All
+  three are environment values, so one on a stack reaches every `Text` in
+  it. A limit counts rows however `.wrap(_:)` made them: wrapped, or one
+  per line under `.wrap(.none)` and `.wrap(.truncate(_:))`, which keeps its
+  own edge for each line it shortens. A cut never splits a wide character
+  or leaves a combining mark on the ellipsis, and each run of styled text
+  keeps its style across it. Editors — `TextInput`, `TextArea`,
+  `PromptInput` — lay out their own rows and are unchanged.
+
 ### Fixed
 
+- **A `Text` is measured at the rows it is drawn in.** The measurer
+  wrapped the joined string at spaces and the renderer wrapped styled
+  text at any whitespace, each with code of its own; now both take their
+  rows from one layout. A CRLF ended a row when drawn but not when
+  measured, a run of spaces too wide for the row glued the next word onto
+  the one before it, an indent before a long word drew a blank row, and
+  `.wrap(.truncate(_:))` cut styled text as one line, dropping the lines
+  after the first. A row ends at its last word, the whitespace it broke at
+  drawn on neither row.
 - **An app's own work no longer holds back its frames.** A main-actor task
   that suspends is resumed through the cooperative pool at its priority,
   and the frame loop ran at the default an app's tasks start with: with

@@ -96,4 +96,36 @@ import Testing
         let spans = [TextSpan("anything")]
         #expect(TextLayout.wrap(spans, width: 0).count == 1)
     }
+
+    /// A run of spaces too wide for the row is the break; the word after it
+    /// used to be glued onto the word before when it was narrow enough.
+    @Test func whitespaceThatDoesNotFitBreaksTheRow() {
+        let wrapped = TextLayout.wrap([TextSpan("abc   d")], width: 5)
+        #expect(wrapped.map { $0.map(\.text).joined() } == ["abc", "d"])
+    }
+
+    /// The whitespace a row breaks at is drawn on neither row, so an aligned
+    /// row is aligned by its words.
+    @Test func aRowEndsAtItsLastWord() {
+        let wrapped = TextLayout.wrap([TextSpan("alpha beta gamma")], width: 11)
+        #expect(wrapped.map { $0.map(\.text).joined() } == ["alpha beta", "gamma"])
+    }
+
+    /// An indent followed by a word too long for the row keeps the indent on
+    /// the row the word starts on, rather than drawing a blank row.
+    @Test func anIndentStaysWithTheLongWordAfterIt() {
+        let wrapped = TextLayout.wrap([TextSpan("  abcdefgh")], width: 6)
+        #expect(wrapped.map { $0.map(\.text).joined() } == ["  abcd", "efgh"])
+    }
+
+    /// A CRLF is one character, and ends a row for the measurer as it does
+    /// for the writer.
+    @Test func aCRLFEndsARowWhenMeasuredToo() {
+        let graph = AttributeGraph()
+        GraphContext.$currentEnvironment.withValue(EnvironmentValues()) {
+            graph.update(from: Text("one\r\ntwo"))
+        }
+        #expect(GraphMeasurer.measureHeight(graph.root!, proposedWidth: 20) == 2)
+        #expect(renderedBuffer(Text("one\r\ntwo"), width: 20, height: 2).rowTexts == ["one", "two"])
+    }
 }

@@ -19,6 +19,12 @@
 /// file paths, a status row's trailing detail, a header's metadata — wants
 /// this: wrapping would push the layout around as content changes, and
 /// clipping leaves the reader unable to tell a full value from a cut one.
+///
+/// The mode decides how each line becomes rows; `lineLimit(_:)` then caps
+/// the rows the whole text takes, whichever mode made them, and marks its
+/// cut where ``TerminalView/truncationMode(_:)`` says. `.truncate(.tail)`
+/// on one line of text is `.lineLimit(1)`; on several, it keeps every line
+/// and shortens each.
 public enum TextWrapMode: Sendable, Hashable {
     /// Overflowing lines continue on the next row; measurement counts the
     /// extra rows. The default.
@@ -36,6 +42,9 @@ public enum TextWrapMode: Sendable, Hashable {
 /// (labels, sentences), `.head` the end (file paths, where the basename
 /// identifies the item), `.middle` both ends (identifiers with a meaningful
 /// prefix *and* suffix).
+///
+/// SwiftUI spells it `Text.TruncationMode`, an alias of this type, and
+/// ``TerminalView/truncationMode(_:)`` takes it for a line limit's cut.
 public enum TextTruncationEdge: Sendable, Hashable, CaseIterable {
     /// Drop the start, keep the end: `…/Rendering/Compositor.swift`.
     case head
@@ -43,17 +52,6 @@ public enum TextTruncationEdge: Sendable, Hashable, CaseIterable {
     case middle
     /// Drop the end, keep the start: `Sources/TerminalUI/Rende…`.
     case tail
-
-    /// The equivalent single-line ``LineBreakMode``, so string truncation
-    /// runs through the one display-width-aware implementation rather than
-    /// a second copy of the same cell arithmetic.
-    var lineBreakMode: LineBreakMode {
-        switch self {
-        case .head: .byTruncatingHead
-        case .middle: .byTruncatingMiddle
-        case .tail: .byTruncatingTail
-        }
-    }
 }
 
 extension TerminalView {

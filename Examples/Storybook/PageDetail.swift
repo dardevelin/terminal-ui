@@ -160,7 +160,13 @@ struct PreviewPane: TerminalView {
                 Text("colored").foreground(.green)
                 Text("both").bold().foreground(.red)
                 Text("wide 中文 · emoji 🙂 ⭐ · combining cafe\u{301}").foreground(.cyan)
+                Text("Wraps at words by default; lineLimit(2) caps it at two rows, and the cut row ends in an ellipsis.")
+                    .lineLimit(2)
+                Text("Sources/TerminalUI/Rendering/Compositor.swift")
+                    .lineLimit(1).truncationMode(.head)
+                Text("multilineTextAlignment(.center)\naligns every row").multilineTextAlignment(.center)
             }
+            .frame(width: 44)
         case .gradient:
             VStack {
                 Text.gradient("TERMINAL UI", from: .rgb(124, 92, 255), to: .rgb(61, 219, 217)).bold()

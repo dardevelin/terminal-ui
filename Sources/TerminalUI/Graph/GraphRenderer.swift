@@ -194,94 +194,29 @@ public enum GraphRenderer {
         }
     }
 
-    /// Rows a run list fills when its embedded newlines are the only breaks.
-    private static func logicalLineCount(of spans: [TextSpan]) -> Int {
-        1 + spans.reduce(0) { $0 + $1.text.reduce(0) { $1 == "\n" ? $0 + 1 : $0 } }
-    }
-
     static func renderPrimitive(_ content: PrimitiveContent, into buffer: inout CellBuffer, context: RenderContext) {
         switch content {
         case .text(let spans):
-            // Fast path: single unstyled span — use simple write
-            if spans.count == 1 && !spans[0].hasOverrides {
-                let string = spans[0].text
-                let logicalLines = string.split(separator: "\n", omittingEmptySubsequences: false)
-                let maxWidth = context.rect.width
-                let mode = GraphContext.currentEnvironment?.textWrap ?? .wrap
-                // Word-aware soft-wrap matches SwiftUI's
-                // kCTLineBreakByWordWrapping default and HIG's text-
-                // view prescription. `.none` keeps the legacy clip-
-                // and-pad behaviour for fixed-geometry views (DotMatrix,
-                // MorseTicker) that compose their own glyph rows.
-                var rowOffset = 0
-                for line in logicalLines {
-                    let chunks: [String]
-                    switch mode {
-                    case .wrap:
-                        chunks = TextLayout.wrapWords(String(line), width: maxWidth)
-                    case .none:
-                        // Legacy: clip to rect width, no wrapping.
-                        let clipped = maxWidth > 0 ? LineBreakMode.byClipping.apply(to: String(line), width: maxWidth) : ""
-                        chunks = [clipped]
-                    case .truncate(let edge):
-                        // One row, elision marked. Runs through
-                        // `LineBreakMode` so the cell arithmetic that already
-                        // handles wide graphemes is not reimplemented here.
-                        chunks = [edge.lineBreakMode.apply(to: String(line), width: maxWidth)]
-                    }
-                    for chunk in chunks {
-                        let y = context.rect.y + rowOffset
-                        rowOffset += 1
-                        guard y < context.rect.y + context.rect.height else { return }
-                        // Pad to rect width with spaces so the trailing
-                        // region is cleared when content shrank from a
-                        // longer previous frame ("epsilone" →
-                        // "epsilon" stale-cell bug).
-                        let padCount = max(0, maxWidth - chunk.displayWidth)
-                        let padded = chunk + String(repeating: " ", count: padCount)
-                        buffer.write(padded, x: context.rect.x, y: y, style: context.style)
-                    }
-                }
-            } else {
-                // Styled path: write each span with its own resolved style.
-                // Truncation happens on the run list rather than the joined
-                // string so each surviving run keeps its own color — a status
-                // row's icon, name and detail are three styles on one line.
-                //
-                // Every row the text occupies is first cleared across the full
-                // rect in the inherited style, as the unstyled path does by
-                // padding each line it writes. Without it a `.background`
-                // behind styled text stopped where the glyphs did, while the
-                // same background behind plain text filled its frame.
-                let mode = GraphContext.currentEnvironment?.textWrap ?? .wrap
-                switch mode {
-                case .truncate(let edge):
-                    let truncated = TextLayout.truncate(spans, width: context.rect.width, edge: edge)
-                    clearRows(logicalLineCount(of: truncated), of: context, in: &buffer)
-                    buffer.writeSpans(
-                        truncated,
-                        x: context.rect.x, y: context.rect.y,
-                        maxWidth: context.rect.width, maxHeight: context.rect.height,
-                        baseStyle: context.style, wrap: false)
-                case .none:
-                    clearRows(logicalLineCount(of: spans), of: context, in: &buffer)
-                    buffer.writeSpans(spans, x: context.rect.x, y: context.rect.y,
-                                      maxWidth: context.rect.width, maxHeight: context.rect.height,
-                                      baseStyle: context.style, wrap: false)
-                case .wrap:
-                    // Wrapping is decided on the run list, not cell by cell, so
-                    // a styled sentence breaks at the same words an unstyled one
-                    // does — and at the same places the measurer counted.
-                    let rows = TextLayout.wrap(spans, width: context.rect.width)
-                    clearRows(rows.count, of: context, in: &buffer)
-                    for (offset, row) in rows.enumerated() {
-                        let y = context.rect.y + offset
-                        guard y < context.rect.y + context.rect.height else { break }
-                        buffer.writeSpans(row, x: context.rect.x, y: y,
-                                          maxWidth: context.rect.width, maxHeight: 1,
-                                          baseStyle: context.style, wrap: false)
-                    }
-                }
+            // Rows come from `TextRows`, as the measurer's height does, so
+            // the two cannot disagree on where a line breaks or is cut.
+            // Truncation works on the run list rather than a joined string,
+            // so each surviving run keeps its own colour.
+            //
+            // Every row the text takes is first cleared across the full rect
+            // in the inherited style — reserved rows too — so a `.background`
+            // fills the frame rather than stopping where the glyphs do, and a
+            // line that shrank since the last frame leaves nothing behind.
+            let rect = context.rect
+            let options = TextRowOptions(GraphContext.currentEnvironment)
+            let lines = TextRows(spans, width: rect.width, options: options)
+            clearRows(lines.height, of: context, in: &buffer)
+            for (offset, row) in lines.rows.enumerated() {
+                let y = rect.y + offset
+                guard y < rect.y + rect.height else { break }
+                let indent = options.alignment.indent(ofRowWidth: lines.width(of: row), in: rect.width)
+                buffer.writeSpans(lines.spans(of: row), x: rect.x + indent, y: y,
+                                  maxWidth: rect.width - indent, maxHeight: 1,
+                                  baseStyle: context.style, wrap: false)
             }
 
         case .spacer:

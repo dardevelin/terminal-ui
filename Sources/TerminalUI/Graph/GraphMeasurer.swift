@@ -218,20 +218,12 @@ public enum GraphMeasurer {
         case .primitive(let content):
             switch content {
             case .text(let spans):
-                let text = spans.count == 1 ? spans[0].text : spans.map(\.text).joined()
-                // Under `.none` wrap mode (set by DotMatrixText, MorseTicker,
-                // and other fixed-geometry views), count only newline-separated
-                // rows so measurement doesn't inflate when a logical row
-                // exceeds proposedWidth. Overflow is clipped at render time
-                // by rect enforcement. See `TextWrapMode`.
-                let mode = GraphContext.currentEnvironment?.textWrap ?? .wrap
-                switch mode {
-                case .wrap: return countWrappedLines(text, width: proposedWidth)
-                // Truncation shortens a logical line rather than spilling it,
-                // so like `.none` the row count is the newline count — the
-                // whole point is that the height cannot inflate.
-                case .none, .truncate: return countLines(text)
-                }
+                // The rows the renderer draws, from the same `TextRows`: under
+                // `.wrap(.none)` and `.wrap(.truncate)` one per line whatever
+                // the width, so fixed-geometry views (DotMatrixText,
+                // MorseTicker) never inflate at narrow widths.
+                return TextRows(spans, width: proposedWidth,
+                                 options: TextRowOptions(GraphContext.currentEnvironment)).height
             case .spacer: return 1
             // One cell whichever way it rules: along its length the stack
             // hands it the cross axis, so a rule down an HStack never makes
@@ -416,36 +408,5 @@ public enum GraphMeasurer {
             }
         }
         return max(maxW, current)
-    }
-
-    /// Count number of lines without allocating an intermediate array.
-    static func countLines(_ s: String) -> Int {
-        if s.isEmpty { return 0 }
-        var count = 1
-        for ch in s {
-            if ch == "\n" { count += 1 }
-        }
-        return count
-    }
-
-    /// Count lines accounting for word-aware wrapping at the given
-    /// width. Each logical line (`\n`-separated) is wrapped by
-    /// `TextLayout.wrapWords` and contributes that many rows. Uses
-    /// display-width per grapheme so a 2-cell character is treated as
-    /// occupying 2 columns when deciding whether to wrap.
-    ///
-    /// Aligned with the renderer's word-aware soft-wrap path so the
-    /// measurer's predicted row count matches what the renderer
-    /// actually paints — preventing HEIGHT/RENDER drift that surfaces
-    /// as stale cells or truncated content.
-    static func countWrappedLines(_ s: String, width: Int) -> Int {
-        if s.isEmpty { return 0 }
-        guard width > 0 else { return countLines(s) }
-        var rows = 0
-        for line in s.split(separator: "\n", omittingEmptySubsequences: false) {
-            let chunks = TextLayout.wrapWords(String(line), width: width)
-            rows += max(1, chunks.count)
-        }
-        return rows
     }
 }
