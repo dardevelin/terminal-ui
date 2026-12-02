@@ -21,7 +21,7 @@
 /// var preview = CellBuffer(width: 80, height: 24)
 /// // … populate preview from PTY bytes …
 /// BufferView(preview)
-///     .border(.single)
+///     .border(.rounded)
 ///     .frame(width: 80, height: 24)
 /// ```
 public struct BufferView: TerminalView {

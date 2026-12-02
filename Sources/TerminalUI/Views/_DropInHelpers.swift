@@ -58,10 +58,10 @@ func padToWidth(_ text: String, width: Int, displayWidth: Int? = nil) -> String 
 
 /// Shared empty-state view for core collection components.
 ///
-/// Consumed by `List([])`, `Table(rows: [])`, and other views that render zero
-/// items by default. Uniform look means users don't need to wire their own
-/// "nothing here" branch for the common case. Components can still swap it
-/// for a custom view — this is the default fallback only.
+/// Used by `List` and `Table` when their data is empty. Uniform look means
+/// users don't need to wire their own "nothing here" branch for the common
+/// case. Components can still swap it for a custom view — this is the
+/// default fallback only.
 public struct _EmptyPlaceholder: TerminalView {
     public let text: String
 

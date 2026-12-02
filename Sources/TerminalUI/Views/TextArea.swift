@@ -135,21 +135,15 @@ public struct TextAreaSelection: Equatable, Sendable {
 
 /// Arrow-key behaviour for TextArea.
 ///
-/// Mirrors `PromptArrowMode` and SwiftUI's TextEditor convention.
-/// `.logical` is the simpler model — Up/Down move between LOGICAL
-/// lines, skipping wrapped chunks. `.display` walks through wrapped
-/// chunks of the current logical line before crossing to the next
-/// (matches SwiftUI's TextEditor).
+/// `.logical`, the default, moves Up/Down between newline-delimited lines.
+/// `.display` moves through the rows a line wraps into before crossing to
+/// the next logical line.
 public enum TextAreaArrowMode: Sendable, Equatable {
-    /// Up/Down move between logical lines. Wrapped chunks of a long
-    /// line are skipped over — pressing Down on a 3-chunk wrapped
-    /// line jumps to the NEXT logical line directly. Default for
-    /// backward compatibility with the original logical-row cursor
-    /// model.
+    /// Up/Down move directly between newline-delimited lines, without
+    /// stepping through wrapped rows. The default.
     case logical
-    /// Up/Down walk display rows. Long wrapped lines step through
-    /// each chunk before moving to the next logical line. Matches
-    /// SwiftUI's TextEditor behaviour.
+    /// Up/Down walk display rows, stepping through each wrapped row
+    /// before moving to the next logical line.
     case display
 }
 
@@ -199,9 +193,8 @@ public struct TextArea: TerminalView {
     /// Old int-default (10) preserved as the fallback when no container
     /// height is known.
     public let visibleHeight: Int?
-    /// arrow-key navigation mode. `.logical`
-    /// (default) preserves backward-compat; `.display` enables
-    /// SwiftUI-style display-row navigation through wrapped chunks.
+    /// Arrow-key navigation mode. Defaults to `.logical` for movement
+    /// between newline-delimited lines; `.display` steps through wrapped rows.
     public let arrowMode: TextAreaArrowMode
     /// Optional syntax highlighter. When non-nil, each rendered line
     /// is tokenised through this highlighter and the matching
@@ -240,7 +233,8 @@ public struct TextArea: TerminalView {
     /// Creates an editor bound to its document and state.
     ///
     /// `text` is the document; `state` (cursor/scroll/selection/undo) must
-    /// outlive re-evaluations. `lineNumbers` adds a gutter;
+    /// outlive re-evaluations. `arrowMode` defaults to `.logical`; use
+    /// `.display` to navigate wrapped rows. `lineNumbers` adds a gutter;
     /// `visibleHeight` caps the viewport in rows (`nil` sizes to content);
     /// `highlighter` `nil` renders plain text; `theme` colours its spans,
     /// and `nil` takes the colours from the app ``Theme``.

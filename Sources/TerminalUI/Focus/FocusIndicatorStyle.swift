@@ -47,7 +47,7 @@ extension TerminalView {
     ///     .focusIndicator(.bar)     // app-wide
     ///
     /// // Or per-view:
-    /// List(items).focusIndicator(.prefix)
+    /// List(items) { Text($0.name) }.focusIndicator(.prefix)
     /// ```
     public func focusIndicator(_ style: FocusIndicatorStyle)
         -> ModifiedView<Self, EnvironmentModifier<FocusIndicatorStyle>> {

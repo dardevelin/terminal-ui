@@ -337,7 +337,8 @@ public final class TerminalRuntime<RootView: TerminalView> {
     /// The runtime's focus engine — one per runtime, alive for the whole run.
     /// Public so tooling and tests can inspect or drive focus (focused node,
     /// Tab order, directional moves); apps normally interact with it through
-    /// `.focusable` and the `@FocusState`-style modifiers instead.
+    /// `.focusable()`, read `\.isFocused` with `@TerminalEnvironment`, and
+    /// request initial focus with `.prefersDefaultFocus()`.
     public let focusEngine = FocusEngine()
 
     /// Set to `true` by the framework's default `app.quit` action when
