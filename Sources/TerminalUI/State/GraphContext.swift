@@ -39,9 +39,10 @@
 /// is how an environment override reaches exactly its subtree. Read the
 /// plain property for the value.
 public enum GraphContext {
-    /// The node whose body is currently being evaluated (or rendered); nil
-    /// outside the runtime's `withValue` chain — notably in event handlers,
-    /// which is why `@TerminalState` cannot resolve its slot there.
+    /// The node whose body is currently being evaluated; nil outside the
+    /// runtime's `withValue` chain — in event handlers among others, where
+    /// `@TerminalState` reaches its slot through the location the graph
+    /// bound it to before the body ran.
     @TaskLocal public static var currentNode: AttributeNode?
     /// The graph owning the current evaluation, so wrappers and modifiers
     /// can reach reconciliation services without threading a parameter.

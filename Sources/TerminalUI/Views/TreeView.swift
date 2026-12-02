@@ -184,12 +184,6 @@ public struct TreeView<Data: RandomAccessCollection, Content: TerminalView>: Ter
 
     @_documentation(visibility: internal)
     public var body: some TerminalView {
-        // Capture bindings here — `body` is evaluated with this view's
-        // node set as `GraphContext.currentNode`, so `$expandedIDs` etc.
-        // resolve to slots on the TreeView's own node. Projected inside the
-        // window's closures, which run in the layout pass with a different
-        // `currentNode`, the slots would be created on whatever node happened
-        // to be current and state would not persist across frames.
         let expandedBinding = $expandedIDs
         let selectedIdxBinding = $selectedIndex
         let scrollBinding = $scrollOffset

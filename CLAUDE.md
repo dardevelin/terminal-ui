@@ -348,13 +348,21 @@ The public entry is `@main struct X: TerminalAppProtocol` with static
 `TerminalApp` is an enum namespace whose `.print` etc. serve non-render contexts.
 See `TerminalAppProtocol` in `Sources/TerminalUI/Core/TerminalApp.swift`.
 
-### State in handler closures (a known footgun)
+### State in closures
 
-`@TerminalState` fails inside handler closures (`GraphContext.currentNode` is nil
-there). Use an `@Observable` class + `Binding`; the `$binding` projected value
-eagerly captures `currentNode` to fix this. Project `$state` in `body`, never
-inside a `GeometryReader { … }` or `WidthReader { … }` closure (it captures the
-wrong node).
+`@TerminalState` and `@TerminalEnvironment` work in every closure a body makes
+— actions, key handlers, `onAppear`, `onChange`, `.task` — as SwiftUI's do.
+Each wrapper holds a reference-typed location (`StateLocation`,
+`EnvironmentLocation`); before a body runs, `AttributeGraph.bindProperties`
+points the view value's locations at its node, and the closures capture them
+with `self`. It finds them at offsets learned once per view type (`Mirror`
+once, then the reference's word in the value's bytes): `Mirror` on every body
+cost microseconds a row. A wrapper nested in another value is bound by the
+first body that reads it. `GraphContext.currentNode` is still bound only while a
+body runs: nothing that runs later can find its view through it. A view whose stored properties
+are all `Sendable` (`TerminalState` is when its value is) can be captured by
+`.task`; `@TerminalEnvironment` is not `Sendable`, so a view reading one
+cannot yet.
 
 ### Canvas and TimelineView
 
