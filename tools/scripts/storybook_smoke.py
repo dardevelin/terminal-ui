@@ -1513,6 +1513,24 @@ def storybook_padding_wraps_text(app: Client) -> None:
     assert_true("┃ rail, then room" in preview, "the rail has no column of room before its text")
 
 
+def storybook_custom_modifier_keeps_state_per_site(app: Client) -> None:
+    """`.modifier(_:)` page: an app's own modifier draws its card, and the
+    collapsible one applied twice keeps its `@TerminalState` at each site —
+    folding the first heading leaves the second open."""
+    app.goto_page(".modifier(_:)")
+    preview = app.preview_text()
+    assert_true("│ │ Saved to disk" in preview, f"the card modifier should frame its text: {preview!r}")
+    assert_true("▾ Summary" in preview and "▾ Stats" in preview and "12 files changed" in preview,
+                f"both headings should open unfolded: {preview!r}")
+    app.send_key("tab")
+    app.send_key("enter")
+    folded = app.preview_text()
+    assert_true("▸ Summary" in folded and "▾ Stats" in folded,
+                f"only the heading pressed should fold: {folded!r}")
+    assert_true("12 files changed" not in folded and "+340 −12" in folded,
+                f"the folded site should hide its content and the other keep it: {folded!r}")
+
+
 def storybook_frame_sizes_bordered_box(app: Client) -> None:
     """`.frame(width:10, height:3).border()` page: 'x' centered in a
     bordered 10-wide, 3-tall box. Corners + 'x' must both show."""
@@ -4088,6 +4106,8 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.bold_distinguishes_styles", "Storybook", storybook_bold_distinguishes_styles),
     SmokeCase("storybook.border_wraps_text", "Storybook", storybook_border_wraps_text),
     SmokeCase("storybook.padding_wraps_text", "Storybook", storybook_padding_wraps_text),
+    SmokeCase("storybook.custom_modifier_keeps_state_per_site", "Storybook",
+              storybook_custom_modifier_keeps_state_per_site),
     SmokeCase("storybook.frame_sizes_bordered_box", "Storybook", storybook_frame_sizes_bordered_box),
     SmokeCase("storybook.flexible_distributes_remainder", "Storybook", storybook_flexible_distributes_remainder),
     SmokeCase("storybook.focusable_joins_tab_order", "Storybook", storybook_focusable_joins_tab_order),

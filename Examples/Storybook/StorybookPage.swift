@@ -47,7 +47,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // Charts
     case barChart, sparkline, heatMap, brailleCanvas, canvas, dotMatrixText, morseTicker
     // Modifiers
-    case foreground, bold, theme, border, borderEdges, padding, truncate, scrollbarStyle, defaultScrollAnchor, scrollPosition, scrollTargetVisibility, syntaxHighlighter, markdownStyle, promptPrefix, focusable, frame, flexible, onHover, onTapGesture, dragGesture, mouseFocusPolicy, actions, actionContext, keyChord, disabled, boundaryFeedback, textKeymap, modal, inspector, contextMenu, alert, confirmationDialog
+    case foreground, bold, theme, border, borderEdges, padding, customModifier, truncate, scrollbarStyle, defaultScrollAnchor, scrollPosition, scrollTargetVisibility, syntaxHighlighter, markdownStyle, promptPrefix, focusable, frame, flexible, onHover, onTapGesture, dragGesture, mouseFocusPolicy, actions, actionContext, keyChord, disabled, boundaryFeedback, textKeymap, modal, inspector, contextMenu, alert, confirmationDialog
     // 3D
     case torus3D, text3D, terrain3D
 
@@ -676,6 +676,31 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                     .border(.heavy, color: .magenta, edges: .leading)
                 Text("insets").padding(EdgeInsets(top: 0, leading: 3,
                                                   bottom: 0, trailing: 1)).border()
+                """)
+        case .customModifier: return PageInfo(id: self, category: .modifiers, name: ".modifier(_:)",
+            summary: "Write your own modifier, as SwiftUI's ViewModifier: body(content:) places the view it is applied to wherever it belongs. A modifier may hold @TerminalState, and each place it is applied keeps its own — press Enter on either heading and only that one folds.",
+            code: """
+                struct Card: ViewModifier {
+                    func body(content: Content) -> some TerminalView {
+                        content.padding(.horizontal, 1).border(.rounded)
+                    }
+                }
+
+                struct Collapsible: ViewModifier {
+                    let title: String
+                    @TerminalState private var isOpen = true
+
+                    func body(content: Content) -> some TerminalView {
+                        VStack {
+                            Button((isOpen ? "▾ " : "▸ ") + title) { isOpen.toggle() }
+                            if isOpen { content.padding(.leading, 2) }
+                        }
+                    }
+                }
+
+                Text("Saved to disk").modifier(Card())
+                Text("12 files changed").modifier(Collapsible(title: "Summary"))
+                Text("+340 −12").modifier(Collapsible(title: "Stats"))
                 """)
         case .truncate: return PageInfo(id: self, category: .modifiers, name: ".wrap(.truncate)",
             summary: "Keep an over-long line to one row and mark the elision with an ellipsis. .tail keeps the start, .head the end, .middle both. Works across styled spans, so each surviving run keeps its own color.",

@@ -73,6 +73,13 @@ In-depth: how the framework works, for when you need to reason about it.
 - ``EnvironmentValues``
 - ``EnvironmentKey``
 
+### Modifiers
+
+Write a modifier of your own, with its own state, as in SwiftUI.
+
+- ``ViewModifier``
+- ``ModifiedView``
+
 ### Layout
 
 - ``VStack``

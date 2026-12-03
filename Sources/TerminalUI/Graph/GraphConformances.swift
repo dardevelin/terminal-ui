@@ -152,7 +152,11 @@ extension WidthReader: _GraphGeometryReader {
 
 // MARK: - ModifiedView
 
-extension ModifiedView: _GraphModified {
+// Only the framework's own modifiers, which have no body, are modifier
+// nodes. One with a body is a composite view like any other: the graph
+// runs `body`, the modifier's `body(content:)`, and finds the modifier's
+// wrappers through `_BoundPropertyHolder`.
+extension ModifiedView: _GraphModified where Modifier.Body == Never {
     func graphEffect() -> GraphModifier {
         switch modifier {
         case let foreground as ForegroundModifier:
@@ -249,6 +253,22 @@ extension ModifiedView: _GraphModified {
             modal.updateModalNode(child, graph: graph)
         }
     }
+}
+
+extension ModifiedView: _BoundPropertyHolder {
+    var boundPropertyHolder: Any { modifier }
+}
+
+// MARK: - A modifier's content
+
+// A structural group of the one view, as a builder's tuple is: what the
+// graph already makes transparent to the stack it stands in, and reconciles
+// in place by the view's type, so the content keeps its node and state
+// while the modifier's body runs again.
+extension _ViewModifier_Content: _GraphVStack {
+    var isStructuralVStack: Bool { true }
+
+    func graphChildren() -> [Any] { [content] }
 }
 
 // MARK: - ConditionalView

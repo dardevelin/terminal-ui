@@ -408,10 +408,17 @@ public final class AttributeGraph: @unchecked Sendable {
                 }
             }
         case .reflected:
-            for case let property as any GraphBoundProperty in Mirror(reflecting: view).children.map(\.value) {
+            for case let property as any GraphBoundProperty in Mirror(reflecting: Self.holder(of: view)).children.map(\.value) {
                 property.bind(to: node, in: self)
             }
         }
+    }
+
+    /// The value whose stored properties are `view`'s wrappers: the
+    /// modifier, for a modifier with a body — the view the graph evaluates
+    /// pairs it with its content, whose wrappers are the content's own.
+    private static func holder<V: TerminalView>(of view: V) -> Any {
+        (view as? any _BoundPropertyHolder)?.boundPropertyHolder ?? view
     }
 
     /// Finds the wrappers `view` holds with `Mirror`, and then where in a
@@ -420,14 +427,17 @@ public final class AttributeGraph: @unchecked Sendable {
     /// properties are at the same offsets in every value of its type, so
     /// those offsets serve every later value. A layout this cannot read for
     /// certain — a class or enum view, or an address that is not in exactly
-    /// one word — is reflected on every body instead.
+    /// one word — is reflected on every body instead. A holder held inline
+    /// in a struct view is searched for in the view's own bytes, which hold
+    /// its stored properties.
     private func learnLayout<V: TerminalView>(of view: V) -> BoundPropertyLayout {
-        let mirror = Mirror(reflecting: view)
+        let mirror = Mirror(reflecting: Self.holder(of: view))
         let properties = mirror.children.compactMap { $0.value as? any GraphBoundProperty }
         let layout: BoundPropertyLayout
         if properties.isEmpty {
             layout = .none
-        } else if mirror.displayStyle == .struct, let fields = Self.fields(of: properties, in: view) {
+        } else if mirror.displayStyle == .struct, Mirror(reflecting: view).displayStyle == .struct,
+                  let fields = Self.fields(of: properties, in: view) {
             layout = .offsets(fields)
         } else {
             layout = .reflected
@@ -1998,6 +2008,13 @@ enum PresentationPlacement: Equatable {
     case centered
     case trailing
     case anchored(Point)
+}
+
+/// A view whose `@TerminalState` and `@TerminalEnvironment` wrappers are
+/// another value's stored properties, not its own: a modifier with a body,
+/// whose wrappers bind to the node its body runs at.
+protocol _BoundPropertyHolder {
+    var boundPropertyHolder: Any { get }
 }
 
 protocol _GraphModified {
