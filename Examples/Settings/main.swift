@@ -9,10 +9,9 @@ import TerminalUI
 // driven by a binding into the same `@Observable` model. If any of those needed
 // a special case to work next to the others, this is where it would show.
 //
-// State lives in an `@Observable` class rather than `@TerminalState` because
-// the controls' handlers capture bindings, and `@TerminalState` does not
-// survive a handler closure — the projected `$binding` must be taken during
-// body evaluation.
+// The model reaches the screen as SwiftUI passes one: the app puts it in the
+// environment with `.environment(settings)`, the screen reads it by its type,
+// and `@Bindable` makes the controls' bindings into its properties.
 
 enum Theme: String, CaseIterable, Hashable, Identifiable {
     case light, dark, auto
@@ -37,21 +36,20 @@ final class SettingsModel {
 
 /// Top-level singleton — Storybook / Demo / GitClient pattern. Safe because
 /// all reads happen on @MainActor at body-eval time.
-nonisolated(unsafe) let model = SettingsModel()
+nonisolated(unsafe) let settings = SettingsModel()
 
 struct SettingsScreen: TerminalView {
-    let model: SettingsModel
+    @TerminalEnvironment(SettingsModel.self) private var model
 
     var body: some TerminalView {
+        @Bindable var model = model
         VStack {
             Text(" Settings ").bold()
             Divider()
 
             // Segmented reads as a row of mutually exclusive choices — the
             // right shape for a short, flat option set.
-            Picker("Theme   ", selection: Binding(
-                get: { model.theme }, set: { model.theme = $0 }
-            )) {
+            Picker("Theme   ", selection: $model.theme) {
                 ForEach(Theme.allCases) { theme in
                     Text(theme.title).tag(theme)
                 }
@@ -60,9 +58,7 @@ struct SettingsScreen: TerminalView {
 
             // The same option set, collapsed. Dropdown suits a settings row
             // where the current value matters more than the alternatives.
-            Picker("Density ", selection: Binding(
-                get: { model.density }, set: { model.density = $0 }
-            )) {
+            Picker("Density ", selection: $model.density) {
                 ForEach(Density.allCases) { density in
                     Text(density.title).tag(density)
                 }
@@ -71,20 +67,14 @@ struct SettingsScreen: TerminalView {
 
             Divider()
 
-            Toggle("Telemetry", isOn: Binding(
-                get: { model.telemetry }, set: { model.telemetry = $0 }
-            ))
-            Toggle("Autosave ", isOn: Binding(
-                get: { model.autosave }, set: { model.autosave = $0 }
-            ))
+            Toggle("Telemetry", isOn: $model.telemetry)
+            Toggle("Autosave ", isOn: $model.autosave)
 
             Divider()
 
             HStack {
                 Text("Editor   ")
-                TextInput(text: Binding(
-                    get: { model.editor }, set: { model.editor = $0 }
-                ))
+                TextInput(text: $model.editor)
             }
 
             Divider()
@@ -114,7 +104,7 @@ struct SettingsApp: TerminalAppProtocol {
     static var renderMode: RenderMode { .onDemand }
 
     static func content() -> some TerminalView {
-        SettingsScreen(model: model)
+        SettingsScreen().environment(settings)
     }
 
     static func onEvent(_ event: TerminalEvent) -> Bool {

@@ -1,3 +1,5 @@
+import Observation
+
 /// Environment values propagated down the view tree.
 /// Views read values with @TerminalEnvironment, parents set them with .environment().
 ///
@@ -302,6 +304,12 @@ public struct EnvironmentValues: Sendable {
     /// to it, so a registration inside reaches the stack through this.
     var navigationRegistrar: NavigationRegistrar? = nil
 
+    /// The values of an app's own keys and the observable objects put in
+    /// with `.environment(_:)`, by key type: only those a subtree set, the
+    /// rest reading their defaults. Kept apart from the stored properties
+    /// above, which the framework reads directly on every frame.
+    var entries: [ObjectIdentifier: any Sendable] = [:]
+
     /// Creates the default environment — every value at its documented
     /// default, as seen by a view with no `.environment` ancestors.
     public init() {}
@@ -317,6 +325,14 @@ public struct EnvironmentValues: Sendable {
 /// @TerminalEnvironment(\.theme) var theme
 /// ```
 ///
+/// An `@Observable` object put in with ``TerminalView/environment(_:)`` is
+/// read by its type, as SwiftUI's `@Environment(Model.self)` reads it:
+///
+/// ```swift
+/// @TerminalEnvironment(Library.self) var library
+/// @TerminalEnvironment(Library.self) var maybeLibrary: Library?
+/// ```
+///
 /// A closure the body makes — an action, a key handler, `onAppear`, `.task` —
 /// reads the environment where the view is now, as in SwiftUI:
 ///
@@ -327,31 +343,66 @@ public struct EnvironmentValues: Sendable {
 /// ```
 ///
 /// A view value the graph has never evaluated reads the defaults of
-/// ``EnvironmentValues``.
+/// ``EnvironmentValues``, which hold no object.
 @propertyWrapper
 public struct TerminalEnvironment<Value> {
-    private let keyPath: KeyPath<EnvironmentValues, Value>
+    private let source: Source
     let location = EnvironmentLocation()
+
+    private enum Source {
+        case value(KeyPath<EnvironmentValues, Value>)
+        /// An object's entry, and what a read makes of what it finds there,
+        /// nothing included.
+        case object(KeyPath<EnvironmentValues, AnyObject?>, resolve: (AnyObject?) -> Value)
+    }
 
     /// Creates a reader for the single environment value at `keyPath`.
     public init(_ keyPath: KeyPath<EnvironmentValues, Value>) {
-        self.keyPath = keyPath
+        source = .value(keyPath)
     }
 
-    /// The value at the key path: from the environment the graph is
-    /// evaluating in, or else the one at the view's place in the graph.
+    /// Creates a reader for the observable object of type `objectType` that
+    /// a view above put in with ``TerminalView/environment(_:)``. Reading it
+    /// where no view put one stops the app with a message naming the type;
+    /// declare the property optional to read nil there instead.
+    public init(_ objectType: Value.Type) where Value: AnyObject & Observable {
+        source = .object(EnvironmentValues.objectKeyPath(for: objectType)) { object in
+            guard let object = object as? Value else { EnvironmentValues.missingObject(objectType) }
+            return object
+        }
+    }
+
+    /// Creates a reader for the observable object of type `objectType`, or
+    /// nil where no view above put one in.
+    public init<Object: AnyObject & Observable>(_ objectType: Object.Type) where Value == Object? {
+        source = .object(EnvironmentValues.objectKeyPath(for: objectType)) { $0 as? Object }
+    }
+
+    /// The value at the key path, or the object: from the environment the
+    /// graph is evaluating in, or else the one at the view's place in the
+    /// graph.
     public var wrappedValue: Value {
-        guard let environment = GraphContext.currentEnvironment else {
-            return location.environment[keyPath: keyPath]
-        }
-        let value = environment[keyPath: keyPath]
-        if let node = GraphContext.currentNode {
-            let keyPath = keyPath
-            node.environmentReads[keyPath] = { environment in
-                AttributeGraph.sameEnvironmentValue(environment[keyPath: keyPath], value)
+        switch source {
+        case .value(let keyPath):
+            guard let environment = GraphContext.currentEnvironment else {
+                return location.environment[keyPath: keyPath]
             }
+            let value = environment[keyPath: keyPath]
+            GraphContext.currentNode?.environmentReads[keyPath] = {
+                AttributeGraph.sameEnvironmentValue($0[keyPath: keyPath], value)
+            }
+            return value
+        case .object(let keyPath, let resolve):
+            guard let environment = GraphContext.currentEnvironment else {
+                return resolve(location.environment[keyPath: keyPath])
+            }
+            let object = environment[keyPath: keyPath]
+            // The very object, not an equal one: the body watches the one it
+            // read, and what that object holds reaches the body through
+            // observation, not through this.
+            GraphContext.currentNode?.environmentReads[keyPath] = { $0[keyPath: keyPath] === object }
+            return resolve(object)
         }
-        return value
     }
 }
 

@@ -27,6 +27,7 @@ Sources/TerminalUI/Views/AlertPresentation.swift AlertDismissal Immutable; every
 Sources/TerminalUI/Views/Navigation.swift NavigationPopBox Immutable; run() goes through MainActor.assumeIsolated, which traps off main.
 Sources/TerminalUI/Views/Navigation.swift NavigationPushAction Immutable closure called from key and click handlers on main; nothing enforces it.
 Sources/TerminalUI/Views/Navigation.swift NavigationDestinations Immutable builder closures, called during body evaluation on main.
+Sources/TerminalUI/State/EnvironmentKey.swift EnvironmentObjectReference Immutable reference to an app's observable object; handed out only through @TerminalEnvironment, which is not Sendable, to the bodies and closures of the views beneath it, on their graph's thread — no thread a view holding the object as a property would not reach.
 Sources/TerminalUI/Core/TerminalCapabilities.swift TerminalCapabilities Written only in its initialisers; `var` only because it is @Observable.
 
 # Signal-handler state.
