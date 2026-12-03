@@ -6,6 +6,18 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
+
+A minor release over 2.11.0. An app writes its own modifiers as SwiftUI's
+`ViewModifier`, moves focus from code with `@TerminalFocusState` and
+`.focused`, runs `.onSubmit` when Return submits a field, presses a control
+from anywhere with `.keyboardShortcut`, filters `onKeyPress` to the keys it
+wants, and writes a `List`'s rows out in a builder with one row selected or
+a set of them. A new article, Coming from SwiftUI, lists every default that
+differs on purpose. An app written for 2.11 compiles unchanged, unless it
+is generic over any `ViewModifier` and relied on `ModifiedView`'s body
+being `Never`: such code adds `where Modifier.Body == Never`.
+
 ### Added
 
 - **Apps write their own modifiers, as SwiftUI's `ViewModifier`.** A type
@@ -2086,7 +2098,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/dardevelin/terminal-ui/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/dardevelin/terminal-ui/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/dardevelin/terminal-ui/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/dardevelin/terminal-ui/compare/v2.8.0...v2.9.0
