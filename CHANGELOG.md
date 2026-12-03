@@ -30,6 +30,21 @@ elements: such an extension adds `where Data.Element: Identifiable`.
 
 ### Added
 
+- **Apps write their own modifiers, as SwiftUI's `ViewModifier`.** A type
+  conforming to `ViewModifier` implements `body(content:)`, places
+  `content` — the view it is applied to — wherever that view belongs, and
+  is applied with `.modifier(_:)`; `.modifier(A()).modifier(B())` composes.
+  `ViewModifier` was a marker the framework's own modifiers carried, so a
+  reusable look could only be an `extension TerminalView` function, which
+  holds no state. A modifier is now a view's equal: it may hold
+  `@TerminalState`, kept across frames and for each place it is applied,
+  and read `@TerminalEnvironment` as it stands where it is applied; its
+  body runs again only when its properties, its content or what it read
+  change, as a view's does. Placed in a stack beside other views, the
+  content lays out as if written there. Conformances written before
+  compile unchanged: `Body` defaults to `Never`, the framework's own
+  modifiers' — only a generic over an arbitrary modifier that relied on
+  `ModifiedView.Body` being `Never` needs `where Modifier.Body == Never`.
 - **`onChange` can run when a view first appears.** The zero-argument and
   old/new-value closures accept `initial: true`; the first call receives
   the initial value as both old and new. Unchanged updates stay silent.

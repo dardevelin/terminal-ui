@@ -1,11 +1,11 @@
-/// A view wrapped with a modifier — the value every chainable modifier
-/// method (`.padding()`, `.foreground(_:)`, `.onKeyPress { }`) returns.
+/// A view wrapped with a modifier — the value `.modifier(_:)` and every
+/// chainable modifier method (`.padding()`, `.foreground(_:)`,
+/// `.onKeyPress { }`) return, as SwiftUI's `ModifiedContent` is.
 ///
-/// Pure composition data: it pairs the wrapped content with the modifier
-/// value, and the graph layer turns the pair into a modifier node above the
-/// content's nodes. Its `body` is `Never` for the same reason as the layout
-/// primitives — the graph dispatches on the structure rather than
-/// evaluating a body.
+/// For the framework's own modifiers it is pure composition data: the graph
+/// turns the pair into a modifier node above the content's nodes, and its
+/// `body` is `Never`. For a modifier you write, its body is the modifier's
+/// ``ViewModifier/body(content:)``, run as any view's body is.
 public struct ModifiedView<Content: TerminalView, Modifier: ViewModifier>: TerminalView {
     /// The wrapped view.
     public let content: Content
@@ -13,16 +13,111 @@ public struct ModifiedView<Content: TerminalView, Modifier: ViewModifier>: Termi
     public let modifier: Modifier
 
     @_documentation(visibility: internal)
+    public var body: Modifier.Body {
+        modifier.body(content: _ViewModifier_Content(content: content))
+    }
+}
+
+/// A modifier you apply to a view to make a different version of it, as in
+/// SwiftUI: write ``body(content:)``, place `content` in it wherever the
+/// view the modifier is applied to belongs, and apply it with
+/// ``TerminalView/modifier(_:)``.
+///
+/// ```swift
+/// struct Card: ViewModifier {
+///     func body(content: Content) -> some TerminalView {
+///         content
+///             .padding(.horizontal, 1)
+///             .border(.rounded)
+///     }
+/// }
+///
+/// extension TerminalView {
+///     func card() -> some TerminalView { modifier(Card()) }
+/// }
+/// ```
+///
+/// A modifier is a view's equal in the graph. It may hold `@TerminalState`,
+/// kept for each place the modifier is applied and across frames, and read
+/// `@TerminalEnvironment`, which it sees as it stands where it is applied —
+/// a value set on the content reaches the content and not the modifier.
+/// Its body runs again when its stored properties or the content change,
+/// or what it read does, and not otherwise:
+///
+/// ```swift
+/// struct Collapsible: ViewModifier {
+///     let title: String
+///     @TerminalState private var isOpen = true
+///
+///     func body(content: Content) -> some TerminalView {
+///         VStack(alignment: .leading) {
+///             Button((isOpen ? "▾ " : "▸ ") + title) { isOpen.toggle() }
+///             if isOpen { content }
+///         }
+///     }
+/// }
+/// ```
+///
+/// The framework's own modifiers — `.padding()`, `.border(_:)` and the
+/// rest — conform with no body: the graph draws each of them itself.
+public protocol ViewModifier {
+    /// The payload type one of the framework's modifiers configures —
+    /// informational; the graph dispatches on the concrete modifier type,
+    /// not on this. A modifier you write leaves it out.
+    associatedtype ModifierType = Void
+
+    /// The type of view ``body(content:)`` returns, inferred from it; `Never`
+    /// for the framework's own modifiers, which the graph draws itself.
+    associatedtype Body: TerminalView = Never
+
+    /// The view the modifier is applied to, as ``body(content:)`` receives
+    /// it: place it in the body wherever that view belongs.
+    typealias Content = _ViewModifier_Content<Self>
+
+    /// The view the modifier makes of `content`, the view it is applied to.
+    @TerminalViewBuilder func body(content: Content) -> Body
+}
+
+extension ViewModifier where Body == Never {
+    /// The framework's own modifiers have no body to run: the graph draws
+    /// each of them itself, and never calls this.
+    public func body(content: Content) -> Never {
+        fatalError("\(Self.self) is drawn by the graph and has no body")
+    }
+}
+
+/// The view a ``ViewModifier`` is applied to, as its
+/// ``ViewModifier/body(content:)`` receives it. Name it as the modifier's
+/// `Content`; it is placed like any view, and modified like one.
+///
+/// In the graph it is a one-view group, transparent to the stack it stands
+/// in as a `@TerminalViewBuilder` group is: placed in an `HStack` beside
+/// other views, the content's own layout — a flexible frame, a spacer — is
+/// the stack's to distribute, as if written there.
+public struct _ViewModifier_Content<Modifier: ViewModifier>: TerminalView {
+    /// Erased: one modifier type is applied to views of every type, and
+    /// `Content` is named by the modifier alone, as SwiftUI's is.
+    let content: any TerminalView
+
+    @_documentation(visibility: internal)
     public var body: Never { fatalError() }
 }
 
-/// The marker every modifier value conforms to so ``ModifiedView`` can
-/// carry it. Modifiers are inert data — the graph layer interprets each
-/// concrete type; there is no `body(content:)` to implement.
-public protocol ViewModifier {
-    /// The payload type this modifier configures — informational; the
-    /// graph dispatches on the concrete modifier type, not on this.
-    associatedtype ModifierType
+extension TerminalView {
+    /// Applies a modifier to the view, and returns the view it makes: the
+    /// modifier's ``ViewModifier/body(content:)`` with this view as its
+    /// content.
+    ///
+    /// ```swift
+    /// Text("Saved").modifier(Card())
+    /// ```
+    ///
+    /// Each place a modifier is applied keeps its own `@TerminalState`.
+    /// Wrap the call in a method of your own on ``TerminalView`` to apply a
+    /// modifier the way the framework's are, as `.card()`.
+    public func modifier<Modifier: ViewModifier>(_ modifier: Modifier) -> ModifiedView<Self, Modifier> {
+        ModifiedView(content: self, modifier: modifier)
+    }
 }
 
 /// Payload of `.foreground(_:)` — text color for the subtree.

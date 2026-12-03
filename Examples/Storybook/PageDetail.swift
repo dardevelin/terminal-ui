@@ -613,6 +613,14 @@ struct PreviewPane: TerminalView {
                     .border(.heavy, color: .magenta, edges: .leading)
                 Text("insets").padding(EdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 1)).border()
             }
+        case .customModifier:
+            VStack(spacing: 1) {
+                Text("Saved to disk").modifier(StorybookCard())
+                VStack(spacing: 0) {
+                    Text("12 files changed").modifier(StorybookCollapsible(title: "Summary"))
+                    Text("+340 −12").modifier(StorybookCollapsible(title: "Stats"))
+                }
+            }
         case .truncate:
             VStack {
                 Text("Sources/Rendering/Compositor.swift").wrap(.truncate(.tail))
@@ -1444,6 +1452,27 @@ struct StorybookChoice: TerminalView {
     var body: some TerminalView {
         Text((isFocused ? "▸ " : "  ") + title)
             .foreground(isFocused ? .cyan : .gray)
+    }
+}
+
+/// The `.modifier(_:)` page's look, written once as a modifier.
+struct StorybookCard: ViewModifier {
+    func body(content: Content) -> some TerminalView {
+        content.padding(.horizontal, 1).border(.rounded)
+    }
+}
+
+/// The `.modifier(_:)` page's modifier with state of its own: each place it
+/// is applied folds on its own.
+struct StorybookCollapsible: ViewModifier {
+    let title: String
+    @TerminalState private var isOpen = true
+
+    func body(content: Content) -> some TerminalView {
+        VStack {
+            Button((isOpen ? "▾ " : "▸ ") + title) { isOpen.toggle() }
+            if isOpen { content.padding(.leading, 2) }
+        }
     }
 }
 
