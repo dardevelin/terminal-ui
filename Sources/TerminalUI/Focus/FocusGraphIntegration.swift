@@ -101,9 +101,8 @@ extension OnAppearModifier: _LifecycleModifier {
 
 extension OnChangeModifier: _LifecycleModifier {
     /// Compares the current `value` against the value previously stored on
-    /// the node and fires the action if it changed. The first observation
-    /// records the value but does not fire (SwiftUI parity — onChange only
-    /// reacts to *changes*, not the initial render).
+    /// the node. Keeping the observation on the persistent node makes initial
+    /// delivery happen once per appearance, even as view values are rebuilt.
     func onConstructOrUpdate(node: AttributeNode) {
         node.lastObservedValue = compareAndFire(previous: node.lastObservedValue)
     }

@@ -6,6 +6,14 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`onChange` can run when a view first appears.** The zero-argument and
+  old/new-value closures accept `initial: true`; the first call receives
+  the initial value as both old and new. Unchanged updates stay silent.
+  The one-argument closure receives the new value on changes, and the
+  existing two-argument `perform:` form keeps working.
+
 ## [2.10.0] — 2026-12-02 — State in every closure
 
 A minor release over 2.9.0: an app written for 2.9 compiles unchanged.

@@ -5,9 +5,8 @@
 public protocol _OnChangeModifierProtocol {
     /// If the previously stored value differs from the current value, fire
     /// the action and return the new value to store. If they match, return
-    /// `current` unchanged. `previous == nil` means "never observed before"
-    /// — by SwiftUI convention, that does NOT fire the action; only changes
-    /// after the initial render do.
+    /// `current` unchanged. `previous == nil` means "never observed before";
+    /// the modifier's initial-observation policy decides whether to fire.
     func compareAndFire(previous: Any?) -> Any
 }
 
@@ -21,18 +20,26 @@ public struct OnChangeModifier<Value: Equatable>: ViewModifier, _OnChangeModifie
     /// previous frame's.
     public let action: (Value, Value) -> Void
 
+    let initial: Bool
+
+    init(value: Value, action: @escaping (Value, Value) -> Void, initial: Bool = false) {
+        self.value = value
+        self.action = action
+        self.initial = initial
+    }
+
     /// Compares the graph-stored previous value against ``value``, firing
     /// ``action`` on a change; returns the value to store for next frame.
-    /// `previous == nil` (first observation) records without firing.
+    /// On first observation, an initial action receives ``value`` as both arguments.
     public func compareAndFire(previous: Any?) -> Any {
-        guard let prev = previous as? Value else {
-            // First observation — record the value but do not fire. Mirrors
-            // SwiftUI's `onChange(of:)` semantics: only mutations from this
-            // initial value trigger the action.
+        guard let previous, let previousValue = previous as? Value else {
+            if initial {
+                action(value, value)
+            }
             return value
         }
-        if prev != value {
-            action(prev, value)
+        if previousValue != value {
+            action(previousValue, value)
         }
         return value
     }
@@ -60,6 +67,38 @@ extension TerminalView {
     /// subsequent changes do, matching SwiftUI's `onChange(of:)`.
     public func onChange<V: Equatable>(of value: V, perform action: @escaping (V, V) -> Void) -> ModifiedView<Self, OnChangeModifier<V>> {
         ModifiedView(content: self, modifier: OnChangeModifier(value: value, action: action))
+    }
+
+    /// Call `action(oldValue, newValue)` when `value` changes. With `initial`
+    /// set to `true`, also call it when the view first appears, with both
+    /// arguments equal to the initial value. Unchanged updates do not fire.
+    public func onChange<Value: Equatable>(
+        of value: Value,
+        initial: Bool = false,
+        _ action: @escaping (_ oldValue: Value, _ newValue: Value) -> Void
+    ) -> ModifiedView<Self, OnChangeModifier<Value>> {
+        ModifiedView(content: self, modifier: OnChangeModifier(value: value, action: action, initial: initial))
+    }
+
+    /// Call `action` when `value` changes. With `initial` set to `true`, also
+    /// call it once when the view first appears. The closure can capture the
+    /// current value without accepting old and new arguments.
+    public func onChange<Value: Equatable>(
+        of value: Value,
+        initial: Bool = false,
+        _ action: @escaping () -> Void
+    ) -> ModifiedView<Self, OnChangeModifier<Value>> {
+        onChange(of: value, initial: initial) { _, _ in action() }
+    }
+
+    /// Call `action` with the new value after a change, without firing on
+    /// appearance. Matches SwiftUI's legacy one-argument form; use
+    /// `onChange(of:initial:_:)` when initial delivery or the old value is needed.
+    public func onChange<Value: Equatable>(
+        of value: Value,
+        perform action: @escaping (Value) -> Void
+    ) -> ModifiedView<Self, OnChangeModifier<Value>> {
+        onChange(of: value, initial: false) { _, newValue in action(newValue) }
     }
 
     /// Call `action` once when the view enters the graph — first render,
