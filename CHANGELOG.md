@@ -6,6 +6,18 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.11.0] — 2026-12-03 — SwiftUI's forms
+
+A minor release over 2.10.0. Code written for SwiftUI now compiles in more
+places: `ForEach` takes an id key path, a range and bindings to its
+elements; `onChange` takes `initial:` and its one- and zero-argument
+closures; a `Button` takes a view label and a role; `Text` takes
+`lineLimit`, `truncationMode` and `multilineTextAlignment`; and observable
+objects and an app's own keys go in the environment, read back with
+`@TerminalEnvironment` and bound with `@Bindable`. An app written for 2.10
+compiles unchanged, unless it extends `ForEach` relying on `Identifiable`
+elements: such an extension adds `where Data.Element: Identifiable`.
+
 ### Added
 
 - **`onChange` can run when a view first appears.** The zero-argument and
@@ -1969,7 +1981,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.11.0...HEAD
+[2.11.0]: https://github.com/dardevelin/terminal-ui/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/dardevelin/terminal-ui/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/dardevelin/terminal-ui/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/dardevelin/terminal-ui/compare/v2.7.0...v2.8.0
