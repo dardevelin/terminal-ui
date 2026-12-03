@@ -37,6 +37,12 @@ These work as SwiftUI's do, under the same names:
   app's own keys through `EnvironmentKey` and `EnvironmentValues`.
 - `Binding`, `.constant`, and `$state` projections.
 - `.alert` and `.confirmationDialog`, bound to an `isPresented` flag.
+- `List` over data or with rows written out, `ForEach`es among them, with
+  one row selected or a `Set` of them.
+- Your own modifiers: a ``ViewModifier`` with `body(content:)`, applied
+  with `.modifier(_:)`, holding state of its own.
+- `.onSubmit`, `.keyboardShortcut`, and `onKeyPress` for one key, a set of
+  keys or a set of characters.
 
 ## Renamed
 
@@ -50,6 +56,7 @@ TerminalUI side by side without a clash:
 | `@ViewBuilder` | ``TerminalViewBuilder`` |
 | `@State` | ``TerminalState`` (`@TerminalState`) |
 | `@Environment` | ``TerminalEnvironment`` (`@TerminalEnvironment`) |
+| `@FocusState` | ``TerminalFocusState`` (`@TerminalFocusState`), with `.focused(_:)` |
 | `TextField` | ``TextInput`` |
 | `TextEditor` | ``TextArea`` |
 | `ProgressView` | ``ProgressBar`` |
@@ -167,6 +174,24 @@ mounted. Only the top screen is ever visible, so the difference shows in
 one place: a covered level's `@TerminalState` starts again when you return
 to it. Keep what must survive in a model above the stack.
 
+### Shortcuts hold Control
+
+`.keyboardShortcut("s")` is Ctrl+S. SwiftUI's default modifier is Command,
+which a terminal never reports. A few Control chords arrive as other keys:
+Ctrl+I is Tab, Ctrl+M is Return and Ctrl+H is Backspace, so choose others.
+
+A shortcut answers only a key the focused view and the `.actions` around
+it left alone, so a text field keeps the letters typed into it and a
+focused button keeps Return.
+
+### A key filter matches the key alone
+
+`.onKeyPress(.downArrow)` runs for ↓ and not for Shift-↓, and
+`.onKeyPress("c")` for `c` and `C` but not Ctrl-C. SwiftUI's filter
+matches the key whatever is held with it. Here a chord belongs to the
+app's own bindings, so to take one, use `onKeyPress` without a filter and
+read the event's modifiers.
+
 ### Alerts take actions, not buttons
 
 An alert's actions are ``AlertAction`` values, not `Button`s:
@@ -186,9 +211,9 @@ Return activates the `.default` action, Escape the `.cancel` one, and a
 
 ## Not here yet
 
-SwiftUI has some APIs that TerminalUI doesn't yet: `ViewModifier` with
-`body(content:)`, `@FocusState`, `.onSubmit` and `.keyboardShortcut`,
-`PreferenceKey`, `withAnimation` and transitions, and `AnyView`. SwiftUI's
+SwiftUI has some APIs that TerminalUI doesn't yet: `PreferenceKey`,
+`withAnimation` and transitions, `AnyView`, and a `List`'s sections of
+selectable rows. SwiftUI's
 `@Entry` macro has no counterpart, because a macro would make the package
 depend on swift-syntax and TerminalUI depends on nothing. Write the
 `EnvironmentKey` it would have written.

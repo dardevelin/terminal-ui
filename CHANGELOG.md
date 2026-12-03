@@ -8,6 +8,38 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Added
 
+- **Apps write their own modifiers, as SwiftUI's `ViewModifier`.** A type
+  conforming to `ViewModifier` implements `body(content:)`, places
+  `content` — the view it is applied to — wherever that view belongs, and
+  is applied with `.modifier(_:)`; `.modifier(A()).modifier(B())` composes.
+  `ViewModifier` was a marker the framework's own modifiers carried, so a
+  reusable look could only be an `extension TerminalView` function, which
+  holds no state. A modifier is now a view's equal: it may hold
+  `@TerminalState`, kept across frames and for each place it is applied,
+  and read `@TerminalEnvironment` as it stands where it is applied; its
+  body runs again only when its properties, its content or what it read
+  change, as a view's does. Placed in a stack beside other views, the
+  content lays out as if written there. Conformances written before
+  compile unchanged: `Body` defaults to `Never`, the framework's own
+  modifiers' — only a generic over an arbitrary modifier that relied on
+  `ModifiedView.Body` being `Never` needs `where Modifier.Body == Never`.
+- **`List` takes SwiftUI's forms: rows written out, and several selected.**
+  `List { Text("Staged"); ForEach(files) { … } }` makes each view a row and
+  each element of a `ForEach` a row, through `if`, `else` and `Group`, and
+  builds a `ForEach`'s rows only around the visible window, as a
+  collection's list does. `List(selection: $value) { … }` selects a row by
+  its `.tag(_:)`, or a `ForEach` row by its element's id unless it is
+  tagged; a row with no value of the selection's type, such as a heading,
+  is drawn and passed over. A row keeps its state when an `if` above it
+  shows another. `List(items, selection: $set)`, `List(selection: $set)
+  { … }` and `Table(items, selection: $set, columns:)` select several rows,
+  as macOS does: an arrow selects one row and Shift+arrow extends the
+  selection from where it started; a click selects one row, Ctrl+click adds
+  or removes one (Ctrl for ⌘, which terminals do not report) and
+  Shift+click extends. Ctrl+arrow moves the cursor alone and Space adds or
+  removes the row under it, as in a Windows or GTK list. The `▸` is the
+  cursor; selected rows are filled with the theme's `backgroundSelected`.
+  A list that selects one row behaves as before.
 - **`onSubmit` runs when Return submits a text field**, as SwiftUI's does.
   `.onSubmit { … }` on a `TextInput`, or on a form holding several, runs
   when the user presses Return in a field inside it; every `.onSubmit`
@@ -53,6 +85,22 @@ All notable changes to TerminalUI are documented here. Format based on
   file importing SwiftUI too can use it unqualified. `.focusable(false)`
   takes a view out of the Tab order, as SwiftUI's `focusable(_:)`.
 
+### Fixed
+
+- **A root view of another type is rebuilt.** `AttributeGraph.update(from:)`
+  updated its root in place whatever it was handed, so a root followed by
+  a view of another type — the same view with a modifier on it — kept
+  drawing the first tree. It is now replaced as a child of another type
+  is: the outgoing tree's `onDisappear` runs before the new one's
+  `onAppear`. An app's root keeps its type from frame to frame, so this
+  reached code driving a graph itself, as tests and `TerminalApp.print`
+  do.
+- **A `TextArea` scrolled by display rows draws and clicks from the row
+  scrolled to.** In `.display` arrow mode the scroll counts wrapped rows,
+  and the rows drawn and the line a click landed on read it as a line
+  number: a view scrolled into a long wrapped line drew lines further
+  down the text, and a click put the caret on one of them.
+
 ### Documentation
 
 - **Coming from SwiftUI**, an article for a SwiftUI developer to read
@@ -77,21 +125,6 @@ elements: such an extension adds `where Data.Element: Identifiable`.
 
 ### Added
 
-- **Apps write their own modifiers, as SwiftUI's `ViewModifier`.** A type
-  conforming to `ViewModifier` implements `body(content:)`, places
-  `content` — the view it is applied to — wherever that view belongs, and
-  is applied with `.modifier(_:)`; `.modifier(A()).modifier(B())` composes.
-  `ViewModifier` was a marker the framework's own modifiers carried, so a
-  reusable look could only be an `extension TerminalView` function, which
-  holds no state. A modifier is now a view's equal: it may hold
-  `@TerminalState`, kept across frames and for each place it is applied,
-  and read `@TerminalEnvironment` as it stands where it is applied; its
-  body runs again only when its properties, its content or what it read
-  change, as a view's does. Placed in a stack beside other views, the
-  content lays out as if written there. Conformances written before
-  compile unchanged: `Body` defaults to `Never`, the framework's own
-  modifiers' — only a generic over an arbitrary modifier that relied on
-  `ModifiedView.Body` being `Never` needs `where Modifier.Body == Never`.
 - **`onChange` can run when a view first appears.** The zero-argument and
   old/new-value closures accept `initial: true`; the first call receives
   the initial value as both old and new. Unchanged updates stay silent.
@@ -117,23 +150,6 @@ elements: such an extension adds `where Data.Element: Identifiable`.
   moved from the type to the initialiser that needs it: only an
   unconstrained `extension ForEach` that relied on `Identifiable` elements
   needs `where Data.Element: Identifiable` added.
-- **`List` takes SwiftUI's forms: rows written out, and several selected.**
-  `List { Text("Staged"); ForEach(files) { … } }` makes each view a row and
-  each element of a `ForEach` a row, through `if`, `else` and `Group`, and
-  builds a `ForEach`'s rows only around the visible window, as a
-  collection's list does. `List(selection: $value) { … }` selects a row by
-  its `.tag(_:)`, or a `ForEach` row by its element's id unless it is
-  tagged; a row with no value of the selection's type, such as a heading,
-  is drawn and passed over. A row keeps its state when an `if` above it
-  shows another. `List(items, selection: $set)`, `List(selection: $set)
-  { … }` and `Table(items, selection: $set, columns:)` select several rows,
-  as macOS does: an arrow selects one row and Shift+arrow extends the
-  selection from where it started; a click selects one row, Ctrl+click adds
-  or removes one (Ctrl for ⌘, which terminals do not report) and
-  Shift+click extends. Ctrl+arrow moves the cursor alone and Space adds or
-  removes the row under it, as in a Windows or GTK list. The `▸` is the
-  cursor; selected rows are filled with the theme's `backgroundSelected`.
-  A list that selects one row behaves as before.
 - **Observable objects in the environment**, as SwiftUI passes them:
   `.environment(model)` puts an `@Observable` object in for a subtree, keyed
   by its type, and `@TerminalEnvironment(Model.self) var model` reads it —
