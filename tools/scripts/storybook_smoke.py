@@ -548,6 +548,37 @@ def storybook_list_selection_advances(app: Client) -> None:
     )
 
 
+def storybook_list_rows_select_several(app: Client) -> None:
+    """List rows page: rows written in a builder under two untagged
+    headings, several to select. Down selects the first colour, passing its
+    heading over; Shift+Down extends; Ctrl+Down moves the cursor alone,
+    over the second heading, and Space adds its row; Ctrl+click adds a
+    season, and a click on a heading chooses nothing."""
+    app.goto_page("List rows")
+    app.send_key("tab")
+
+    def chosen() -> str:
+        row = next((row for row in app.preview_text().split("\n") if "chosen:" in row), "")
+        return row.strip("│ ")
+
+    assert_true(chosen() == "chosen: []", f"nothing chosen at first: {chosen()!r}")
+    app.send_key("down")
+    assert_true(chosen() == "chosen: [0]", f"Down should select alpha alone: {chosen()!r}")
+    app.send_key("down", "shift")
+    assert_true(chosen() == "chosen: [0, 1]", f"Shift+Down should extend to beta: {chosen()!r}")
+    app.press_many("down", 2, "ctrl")
+    assert_true(chosen() == "chosen: [0, 1]", f"Ctrl+Down moves only the cursor: {chosen()!r}")
+    assert_true("▸ spring" in app.preview_text(), f"the cursor should pass the heading:\n{app.preview_text()}")
+    app.send_key(" ")
+    assert_true(chosen() == "chosen: [0, 1, 100]", f"Space should add spring: {chosen()!r}")
+    x, y = _find(app, "summer")
+    app.mouse_click(x, y, "left", "ctrl")
+    assert_true(chosen() == "chosen: [0, 1, 100, 101]", f"Ctrl+click should add summer: {chosen()!r}")
+    x, y = _find(app, "Seasons")
+    app.mouse_click(x, y)
+    assert_true(chosen() == "chosen: [0, 1, 100, 101]", f"a heading cannot be chosen: {chosen()!r}")
+
+
 def storybook_tabview_cycles_tabs(app: Client) -> None:
     """TabView preview has three tabs: First/Second/Third. When the tab
     bar is focused, ← / → switch tabs, as does pressing a digit 1-9.
@@ -3998,6 +4029,7 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.promptinput_submit_clears", "Storybook", storybook_promptinput_submit_clears),
     SmokeCase("storybook.prompt_prefix_follows_focus", "Storybook", storybook_prompt_prefix_follows_focus),
     SmokeCase("storybook.list_selection_advances", "Storybook", storybook_list_selection_advances),
+    SmokeCase("storybook.list_rows_select_several", "Storybook", storybook_list_rows_select_several),
     SmokeCase("storybook.tabview_cycles_tabs", "Storybook", storybook_tabview_cycles_tabs),
     SmokeCase("storybook.treeview_expand_collapse", "Storybook", storybook_treeview_expand_collapse),
     SmokeCase("storybook.sidebar_autoscrolls_with_selection", "Storybook", storybook_sidebar_autoscrolls_with_selection),

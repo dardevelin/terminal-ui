@@ -19,6 +19,25 @@ import Observation
 /// window instead. Either way the list is one Tab stop, as SwiftUI's is.
 /// Modified navigation keys are left to enclosing handlers.
 ///
+/// The forms are SwiftUI's. Rows come from a collection, as above, or are
+/// written out in a view builder, static views and ``ForEach``es mixed —
+/// each view one row, each element of a `ForEach` one row, through `if`,
+/// `else` and ``Group``. A written-out row is selected by its `.tag(_:)`,
+/// and a `ForEach`'s row by its element's id unless it carries a tag of its
+/// own; a row with no value of the selection's type, such as a heading,
+/// is drawn but passed over by the arrows and the mouse.
+///
+/// A selection may be a `Set`, for a list whose reader picks several rows,
+/// as on macOS: an arrow, PageUp/PageDown or Home/End moves the cursor and
+/// selects that row alone, and with Shift extends the selection from the
+/// row it started at; a click selects one row, Ctrl+click adds or removes
+/// one — Ctrl standing in for ⌘, which terminals do not report — and
+/// Shift+click extends, where the terminal passes Shift+click on. For a
+/// reader at the keyboard, the cursor moves apart from the selection with
+/// Ctrl+arrow, and Space adds or removes the row under it, as in a Windows
+/// or GTK list. The cursor is the `▸`; selected rows are filled with the
+/// theme's `backgroundSelected`.
+///
 /// Sizing: with an explicit `visibleCount` the list takes at most that many
 /// lines (the budget includes the indicator lines) and composes cheaply in
 /// nested layouts. Without it, the list sizes to whatever height its
@@ -39,14 +58,22 @@ import Observation
 ///      visibleCount: 25) { proc in
 ///     Text(proc.name).foreground(proc.cpu > 80 ? .red : .default)
 /// }
+///
+/// // Rows written out, a heading among them, several to pick:
+/// List(selection: $chosenFiles) {
+///     Text("Staged").bold()
+///     ForEach(staged) { file in Text(file.path) }
+///     Text("README.md").tag(readme.id)
+/// }
 /// ```
 public struct List<Data: RandomAccessCollection, Content: TerminalView>: TerminalView
     where Data.Element: Identifiable
 {
     /// The collection driving the rows.
     public let data: Data
-    /// Two-way selected-element ID. `nil` disables selection entirely —
-    /// the list still scrolls but draws no cursor.
+    /// Two-way selected-element ID of a list that selects one row. `nil`
+    /// for a list that selects none — it still scrolls but draws no cursor —
+    /// and for one given a `Set` to select several rows into.
     public let selection: Binding<Data.Element.ID?>?
     /// Two-way scroll offset (index of the first visible row). Pass a
     /// binding to persist scroll position across parent rebuilds or to
@@ -58,6 +85,9 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
     public let visibleCount: Int?
     /// Builds the row view for one element.
     public let content: (Data.Element) -> Content
+    /// How rows are chosen — none, one or several — whichever form made
+    /// the list.
+    let choice: ListChoice<Data.Element>
 
     /// Creates a list over an `Identifiable` collection.
     ///
@@ -76,8 +106,53 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
         visibleCount: Int? = nil,
         @TerminalViewBuilder content: @escaping (Data.Element) -> Content
     ) {
+        self.init(data: data, selection: selection,
+                  choice: selection.map { ListChoice(one: $0, in: data) } ?? .none,
+                  scroll: scroll, visibleCount: visibleCount, content: content)
+    }
+
+    /// Creates a list over an `Identifiable` collection whose reader can
+    /// select several rows.
+    ///
+    /// An arrow moves the cursor and selects that row alone, Shift+arrow
+    /// extends the selection, Ctrl+arrow moves the cursor alone and Space
+    /// adds or removes the row under it; a click selects one row,
+    /// Ctrl+click adds or removes one and Shift+click extends.
+    ///
+    /// ```swift
+    /// List(files, selection: $chosen) { file in Text(file.path) }
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - data: Rows, identified by `Element.ID`.
+    ///   - selection: The IDs of the selected elements.
+    ///   - scroll: First-visible-row binding; `nil` for internal management.
+    ///   - visibleCount: Total height budget in lines, including the
+    ///     `▲`/`▼` indicator lines; `nil` fits to the container.
+    ///   - content: Row builder, called only for the rows in and beside the
+    ///     visible window.
+    public init(
+        _ data: Data,
+        selection: Binding<Set<Data.Element.ID>>,
+        scroll: Binding<Int>? = nil,
+        visibleCount: Int? = nil,
+        @TerminalViewBuilder content: @escaping (Data.Element) -> Content
+    ) {
+        self.init(data: data, selection: nil, choice: ListChoice(several: selection, in: data),
+                  scroll: scroll, visibleCount: visibleCount, content: content)
+    }
+
+    init(
+        data: Data,
+        selection: Binding<Data.Element.ID?>?,
+        choice: ListChoice<Data.Element>,
+        scroll: Binding<Int>?,
+        visibleCount: Int?,
+        content: @escaping (Data.Element) -> Content
+    ) {
         self.data = data
         self.selection = selection
+        self.choice = choice
         self.scroll = scroll
         self.visibleCount = visibleCount
         self.content = content
@@ -92,6 +167,17 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
     /// the selection only when it changes, so the wheel can scroll the list
     /// without the next frame pulling it back to where the selection is.
     @TerminalState private var followedSelection: Int? = nil
+    /// Where the keyboard is in a list that selects several rows, by the
+    /// value its row stands for, so it stays on its row as rows come and go
+    /// around it.
+    @TerminalState private var cursor: AnyHashable? = nil
+    /// The row a Shift-extended selection runs from: the last row an arrow,
+    /// a click or Space chose.
+    @TerminalState private var anchor: AnyHashable? = nil
+    /// What was selected apart from the anchor's row when it was chosen.
+    /// Shift keeps these and replaces only the range, so moving back toward
+    /// the anchor gives up the rows it leaves.
+    @TerminalState private var keptOutsideRange: Set<AnyHashable> = []
 
     @_documentation(visibility: internal)
     public var body: some TerminalView {
@@ -99,6 +185,7 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
         // capture whichever node the layout pass happened to be building.
         let scroll = self.scroll ?? $ownScroll
         let followed = $followedSelection
+        let keyboard = ListKeyboard(cursor: $cursor, anchor: $anchor, kept: $keptOutsideRange)
         // An explicit `visibleCount` is a declared size: the list is that
         // many lines and measures as such. Only a size-driven list is told
         // its height — which also makes it greedy in stack layout, the way a
@@ -114,19 +201,20 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
                 GeometryReader { _ in _EmptyPlaceholder().focusable() }
             }
         } else {
-            window(scroll: scroll, followed: followed, theme: theme)
+            window(scroll: scroll, followed: followed, keyboard: keyboard, theme: theme)
         }
     }
 
     /// The list's rows, chosen in the layout pass by how tall each is at the
     /// width the list is laid out at.
-    private func window(scroll: Binding<Int>, followed: Binding<Int?>, theme: any Theme) -> _ListWindow {
+    private func window(scroll: Binding<Int>, followed: Binding<Int?>, keyboard: ListKeyboard,
+                        theme: any Theme) -> _ListWindow {
         // `data` is a RandomAccessCollection, so `.count` and offset
         // indexing are O(1); finding the selection walks only as far as it.
         let total = data.count
-        let selectedID = selection?.get()
-        let selectedIndex = selectedID.flatMap { id in data.firstIndex { $0.id == id } }
-            .map { data.distance(from: data.startIndex, to: $0) } ?? 0
+        let selected = choice.read()
+        let cursorIndex = self.cursorIndex(keyboard: keyboard, selected: selected)
+        let focusIndex = cursorIndex ?? 0
         return _ListWindow(
             declaredLines: visibleCount,
             rowCount: total,
@@ -134,11 +222,12 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
                 // A selection that moved brings the window to it; one that
                 // did not leaves the window wherever the wheel put it.
                 RowWindowing.window(total: total, lines: lines, offset: scroll.get(),
-                                    following: followed.get() != selectedIndex ? selectedIndex : nil,
+                                    following: followed.get() != focusIndex ? focusIndex : nil,
                                     height: height)
             },
             draw: { window, rows in
-                renderList(window, rows: rows, selectedID: selectedID, scroll: scroll, theme: theme)
+                renderList(window, rows: rows, selected: selected, cursorIndex: cursorIndex,
+                           scroll: scroll, keyboard: keyboard, theme: theme)
             },
             relocate: { keys, earlier in
                 RowWindowing.rows(holding: keys, heldAt: earlier, total: total) { row in
@@ -152,11 +241,11 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
                 let readOffset = scroll.get()
                 let readFollowed = followed.get()
                 let offsetMoved = readOffset != window.offset
-                let followMoved = readFollowed != selectedIndex
+                let followMoved = readFollowed != focusIndex
                 guard offsetMoved || followMoved else { return nil }
                 return {
                     if offsetMoved, scroll.get() == readOffset { scroll.set(window.offset) }
-                    if followMoved, followed.get() == readFollowed { followed.set(selectedIndex) }
+                    if followMoved, followed.get() == readFollowed { followed.set(focusIndex) }
                 }
             })
     }
@@ -165,13 +254,77 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
         data[data.index(data.startIndex, offsetBy: absoluteIndex)]
     }
 
-    private func renderList(_ window: RowWindow, rows: [Int], selectedID: Data.Element.ID?,
-                            scroll: Binding<Int>, theme: any Theme) -> any TerminalView {
+    /// The value the row at `index` stands for in the selection, or nil for
+    /// a row that cannot be selected.
+    private func value(at index: Int) -> AnyHashable? {
+        choice.value(element(at: index))
+    }
+
+    /// The row the keyboard is on: the selected row of a list that selects
+    /// one, and the cursor of one that selects several — until a key or a
+    /// click places it, the first selected row.
+    private func cursorIndex(keyboard: ListKeyboard, selected: Set<AnyHashable>) -> Int? {
+        switch choice.mode {
+        case .none:
+            return nil
+        case .single:
+            return selected.first.flatMap(choice.index)
+        case .multiple:
+            if let placed = keyboard.cursor.get().flatMap(choice.index) { return placed }
+            guard !selected.isEmpty else { return nil }
+            return (0..<data.count).first { index in value(at: index).map(selected.contains) ?? false }
+        }
+    }
+
+    /// The first row from `start` on, by `step`, that can be selected.
+    private func selectableRow(from start: Int, step: Int) -> Int? {
+        var index = start
+        while index >= 0, index < data.count {
+            if choice.everyRowSelectable || value(at: index) != nil { return index }
+            index += step
+        }
+        return nil
+    }
+
+    /// Where `key` takes the keyboard from the row at `current`, a page
+    /// being `page` rows; nil for a key that moves nothing, or a list with
+    /// no row to move to. With no current row, Down starts at the first row
+    /// and Up at the last.
+    private func destination(of key: Key, from current: Int?, page: Int) -> Int? {
+        let last = data.count - 1
+        switch key {
+        case .up:
+            return current.map { selectableRow(from: $0 - 1, step: -1) ?? $0 }
+                ?? selectableRow(from: last, step: -1)
+        case .down:
+            return current.map { selectableRow(from: $0 + 1, step: 1) ?? $0 }
+                ?? selectableRow(from: 0, step: 1)
+        case .pageUp:
+            let start = max(0, (current ?? 0) - page)
+            return selectableRow(from: start, step: -1) ?? selectableRow(from: start, step: 1)
+        case .pageDown:
+            let start = min(last, (current ?? 0) + page)
+            return selectableRow(from: start, step: 1) ?? selectableRow(from: start, step: -1)
+        case .home:
+            return selectableRow(from: 0, step: 1)
+        case .end:
+            return selectableRow(from: last, step: -1)
+        default:
+            return nil
+        }
+    }
+
+    private func renderList(_ window: RowWindow, rows: [Int], selected: Set<AnyHashable>,
+                            cursorIndex: Int?, scroll: Binding<Int>, keyboard: ListKeyboard,
+                            theme: any Theme) -> any TerminalView {
         // Only the rows asked for are materialized — the window, and the
         // rows around it the graph measures — whatever the list's length.
+        let fillsSelected = choice.mode == .multiple
         let items = rows.map { index in
             let element = element(at: index)
-            return ListItem(index: index, element: element, isSelected: element.id == selectedID)
+            let isSelected = choice.value(element).map(selected.contains) ?? false
+            return ListItem(index: index, element: element, isCursor: index == cursorIndex,
+                            isFilled: fillsSelected && isSelected)
         }
         // The offset this window was drawn from. Until it is written back,
         // the binding still holds what it was worked out from, and the wheel
@@ -197,15 +350,17 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
 
             ForEach(items) { item in
                 HStack {
-                    Text(item.isSelected ? ListRowMarker.selected : ListRowMarker.unselected)
-                        .foreground(item.isSelected ? theme.accent : theme.foregroundMuted)
+                    Text(item.isCursor ? ListRowMarker.selected : ListRowMarker.unselected)
+                        .foreground(item.isCursor ? theme.accent : theme.foregroundMuted)
                     content(item.element)
                 }
-                .foreground(item.isSelected ? theme.foregroundEmphasis : theme.foreground)
+                .foreground(item.isCursor || item.isFilled ? theme.foregroundEmphasis : theme.foreground)
+                .background(orInherit: item.isFilled ? theme.backgroundSelected : nil)
                 // Each row takes its own clicks, so a row is found by where
                 // it is drawn rather than by counting lines from the top: a
-                // row may be several lines tall.
-                .onClick { [selection] _, _ in selection?.set(item.element.id) }
+                // row may be several lines tall. A tap rather than `onClick`
+                // for the modifiers held, which choose among several rows.
+                .gesture(rowTap { press in click(row: item.index, modifiers: press.modifiers, keyboard: keyboard) })
             }
 
             if window.showsDown {
@@ -225,11 +380,12 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
             default: return false
             }
         }
-        .onKeyPress { [selection, data] event in
-            guard !event.isModifiedNavigation else { return .ignored }
-            guard let selection else {
+        .onKeyPress { [data] event in
+            let page = max(1, window.shown)
+            switch choice.mode {
+            case .none:
+                guard !event.isModifiedNavigation else { return .ignored }
                 let current = startOffset()
-                let page = max(1, window.shown)
                 let next: Int
                 switch event.key {
                 case .up: next = max(0, current - 1)
@@ -243,49 +399,179 @@ public struct List<Data: RandomAccessCollection, Content: TerminalView>: Termina
                 default: return .ignored
                 }
                 return scrollWindow(to: next) ? .handled : .ignored
+            case .single:
+                // Read again, not taken from the frame: keys that arrive
+                // between frames each move from where the last one left it.
+                guard !event.isModifiedNavigation,
+                      let row = destination(of: event.key,
+                                            from: choice.read().first.flatMap(choice.index), page: page),
+                      let value = value(at: row)
+                else { return .ignored }
+                choice.write([value])
+                return .handled
+            case .multiple:
+                return press(event, page: page, keyboard: keyboard)
             }
-            let total = data.count
+        }
+    }
 
-            // firstIndex(where:) walks until match — short-circuits on
-            // first hit; bounded by total only when the selection is
-            // at the end. No full materialization.
-            let currentIndex = selection.get().flatMap { id in data.firstIndex { $0.id == id } }
-                .map { data.distance(from: data.startIndex, to: $0) }
+    /// A tap on a row, taking every left click whatever is held, and handing
+    /// `action` the press.
+    private func rowTap(_ action: @escaping (PointerPress) -> Void) -> TapGesture {
+        var tap = TapGesture()
+        tap.action = action
+        return tap
+    }
 
-            func element(at absoluteIndex: Int) -> Data.Element {
-                data[data.index(data.startIndex, offsetBy: absoluteIndex)]
+    /// A click on the row at `row`: it selects that row, or in a list that
+    /// selects several, Ctrl adds or removes it and Shift extends to it.
+    private func click(row: Int, modifiers: KeyModifiers, keyboard: ListKeyboard) {
+        guard let value = value(at: row) else { return }
+        switch choice.mode {
+        case .none:
+            return
+        case .single:
+            choice.write([value])
+        case .multiple:
+            if modifiers.contains(.shift) {
+                extend(to: row, keyboard: keyboard)
+            } else if modifiers.contains(.ctrl) {
+                toggle(row: row, keyboard: keyboard)
+            } else {
+                selectOnly(row: row, keyboard: keyboard)
             }
+        }
+    }
 
-            switch event.key {
-            case .up:
-                selection.set(element(at: currentIndex.map { max(0, $0 - 1) } ?? (total - 1)).id)
-                return .handled
+    /// A key in a list that selects several rows. The plain navigation keys
+    /// select one row, as macOS's list does; Shift extends, as there; Ctrl
+    /// moves only the cursor and Space toggles the row under it, as a
+    /// Windows or GTK list does. Alt, and Shift with Ctrl, are left to
+    /// enclosing handlers.
+    private func press(_ event: KeyEvent, page: Int, keyboard: ListKeyboard) -> KeyEventResult {
+        let current = cursorIndex(keyboard: keyboard, selected: choice.read())
+        if case .character(" ") = event.key, event.modifiers.isEmpty {
+            guard let row = current ?? selectableRow(from: 0, step: 1) else { return .ignored }
+            toggle(row: row, keyboard: keyboard)
+            return .handled
+        }
+        guard [[], .shift, .ctrl].contains(event.modifiers),
+              let row = destination(of: event.key, from: current, page: page)
+        else { return .ignored }
+        switch event.modifiers {
+        case .shift: extend(to: row, keyboard: keyboard)
+        case .ctrl: keyboard.cursor.set(value(at: row))
+        default: selectOnly(row: row, keyboard: keyboard)
+        }
+        return .handled
+    }
 
-            case .down:
-                selection.set(element(at: currentIndex.map { min(total - 1, $0 + 1) } ?? 0).id)
-                return .handled
+    private func selectOnly(row: Int, keyboard: ListKeyboard) {
+        guard let value = value(at: row) else { return }
+        choice.write([value])
+        keyboard.cursor.set(value)
+        keyboard.anchor.set(value)
+        keyboard.kept.set([])
+    }
 
-            // A page is the rows the window drew, however many lines each
-            // took — a line count would skip rows taller than one unseen.
-            case .pageUp:
-                selection.set(element(at: max(0, (currentIndex ?? 0) - max(1, window.shown))).id)
-                return .handled
+    private func toggle(row: Int, keyboard: ListKeyboard) {
+        guard let value = value(at: row) else { return }
+        var selected = choice.read()
+        if selected.remove(value) == nil { selected.insert(value) }
+        choice.write(selected)
+        keyboard.cursor.set(value)
+        keyboard.anchor.set(value)
+        keyboard.kept.set(selected.subtracting([value]))
+    }
 
-            case .pageDown:
-                selection.set(element(at: min(total - 1, (currentIndex ?? 0) + max(1, window.shown))).id)
-                return .handled
+    /// Selects every row from the anchor to `row`, keeping what was
+    /// selected outside that range when the anchor was chosen — those of it
+    /// still selected, should the app have cleared some since.
+    private func extend(to row: Int, keyboard: ListKeyboard) {
+        guard let value = value(at: row) else { return }
+        let selected = choice.read()
+        let anchorRow = keyboard.anchor.get().flatMap(choice.index)
+            ?? cursorIndex(keyboard: keyboard, selected: selected)
+            ?? row
+        let range = (min(anchorRow, row)...max(anchorRow, row)).compactMap(self.value(at:))
+        choice.write(keyboard.kept.get().intersection(selected).union(range))
+        keyboard.cursor.set(value)
+        keyboard.anchor.set(self.value(at: anchorRow))
+    }
+}
 
-            case .home:
-                selection.set(data.first?.id)
-                return .handled
+/// Where the keyboard is in a list that selects several rows: the cursor,
+/// the anchor a Shift-extended range runs from, and what that range keeps.
+struct ListKeyboard {
+    let cursor: Binding<AnyHashable?>
+    let anchor: Binding<AnyHashable?>
+    let kept: Binding<Set<AnyHashable>>
+}
 
-            case .end:
-                selection.set(data.last?.id)
-                return .handled
+/// How a ``List``'s rows are chosen: not at all, one at a time or several,
+/// whichever form made the list.
+///
+/// A row stands for a value in the selection — an element's id, a row's
+/// tag — kept as `AnyHashable`, so one list type serves a collection's ids
+/// and a builder's tags of any type. Finding a value's row is the one walk
+/// a list makes past its window, so the collection forms find it by their
+/// own id type, unboxed.
+struct ListChoice<Element> {
+    enum Mode {
+        case none
+        case single
+        case multiple
+    }
 
-            default:
-                return .ignored
-            }
+    let mode: Mode
+    /// The value `element` stands for, or nil for a row that cannot be
+    /// selected.
+    let value: (Element) -> AnyHashable?
+    /// Whether every row has a value, as a collection's do: then moving
+    /// needs no search for a row that can take the cursor.
+    let everyRowSelectable: Bool
+    /// The offset of the row standing for a value, walking only as far as
+    /// it.
+    let index: (AnyHashable) -> Int?
+    /// What is selected: at most one value for a list that selects one.
+    let read: () -> Set<AnyHashable>
+    /// Selects these values; a list that selects one is only ever handed one.
+    let write: (Set<AnyHashable>) -> Void
+
+    static var none: ListChoice {
+        ListChoice(mode: .none, value: { _ in nil }, everyRowSelectable: false,
+                   index: { _ in nil }, read: { [] }, write: { _ in })
+    }
+}
+
+extension ListChoice where Element: Identifiable {
+    /// One row of `data` at a time, by its element's id.
+    init<Data: RandomAccessCollection>(one binding: Binding<Element.ID?>, in data: Data)
+        where Data.Element == Element
+    {
+        self.init(mode: .single, value: { AnyHashable($0.id) }, everyRowSelectable: true,
+                  index: Self.index(in: data),
+                  read: { binding.get().map { [AnyHashable($0)] } ?? [] },
+                  write: { values in binding.set(values.first.flatMap { $0 as? Element.ID }) })
+    }
+
+    /// Any number of rows of `data`, by their elements' ids.
+    init<Data: RandomAccessCollection>(several binding: Binding<Set<Element.ID>>, in data: Data)
+        where Data.Element == Element
+    {
+        self.init(mode: .multiple, value: { AnyHashable($0.id) }, everyRowSelectable: true,
+                  index: Self.index(in: data),
+                  read: { Set(binding.get().map { AnyHashable($0) }) },
+                  write: { values in binding.set(Set(values.compactMap { $0 as? Element.ID })) })
+    }
+
+    private static func index<Data: RandomAccessCollection>(in data: Data) -> (AnyHashable) -> Int?
+        where Data.Element == Element
+    {
+        { wanted in
+            guard let id = wanted as? Element.ID,
+                  let found = data.firstIndex(where: { $0.id == id }) else { return nil }
+            return data.distance(from: data.startIndex, to: found)
         }
     }
 }
@@ -299,7 +585,11 @@ final class WheelStart {
 struct ListItem<Element: Identifiable>: Identifiable {
     let index: Int
     let element: Element
-    let isSelected: Bool
+    /// The row the keyboard is on, drawn with the `▸`.
+    let isCursor: Bool
+    /// A selected row of a list that selects several, filled to tell it
+    /// from the cursor.
+    let isFilled: Bool
     var id: Element.ID { element.id }
 }
 

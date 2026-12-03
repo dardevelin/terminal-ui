@@ -454,6 +454,23 @@ struct PreviewPane: TerminalView {
                     }
                 }
             }
+        case .listRows:
+            VStack(spacing: 1) {
+                List(selection: Binding(get: { state.listChosen },
+                                        set: { state.listChosen = $0 }),
+                     visibleCount: 9) {
+                    Text("Colours").bold()
+                    ForEach(Array(demoItems.prefix(3))) { item in
+                        Text(item.label).foreground(item.color)
+                    }
+                    Text("Seasons").bold()
+                    ForEach(demoSeasons) { season in
+                        Text(season.name).tag(100 + season.id)
+                    }
+                }
+                Text("chosen: \(state.listChosen.sorted())")
+                    .foreground(.gray)
+            }
         case .table:
             Table(Array(demoItems),
                   selection: Binding(get: { state.tableSelection },

@@ -43,7 +43,7 @@ Down@250ms 4
 Sleep 2s
 
 # Display — Table, TreeView, DiffView, then the markdown and code views
-Down@250ms 4
+Down@250ms 5
 # page: table
 Sleep 2s
 Down@250ms 2

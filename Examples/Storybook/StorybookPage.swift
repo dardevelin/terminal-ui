@@ -43,7 +43,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // Input
     case button, textInput, textArea, toggle, disclosureGroup, picker, slider, stepper, gauge, form, navigationStack, promptInput
     // Display
-    case list, table, tabView, treeView, diffView, hunkDiffView, progressBar, statusBar, bufferView, markdown, codeView
+    case list, listRows, table, tabView, treeView, diffView, hunkDiffView, progressBar, statusBar, bufferView, markdown, codeView
     // Charts
     case barChart, sparkline, heatMap, brailleCanvas, canvas, dotMatrixText, morseTicker
     // Modifiers
@@ -452,6 +452,24 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                                 .foreground(.gray)
                         }
                     }
+                }
+                """)
+        case .listRows: return PageInfo(id: self, category: .display, name: "List rows",
+            summary: "Rows written in a builder, headings among them, several to select: ↑↓ select one row, Shift extends, Ctrl+↑↓ moves the cursor alone and Space adds or removes its row; Ctrl+click adds a row.",
+            code: """
+                VStack(spacing: 1) {
+                    List(selection: $chosen, visibleCount: 9) {
+                        Text("Colours").bold()
+                        ForEach(Array(items.prefix(3))) { item in
+                            Text(item.label).foreground(item.color)
+                        }
+                        Text("Seasons").bold()
+                        ForEach(seasons) { season in
+                            Text(season.name).tag(100 + season.id)
+                        }
+                    }
+                    Text("chosen: \\(chosen.sorted())")
+                        .foreground(.gray)
                 }
                 """)
         case .table: return PageInfo(id: self, category: .display, name: "Table",

@@ -66,7 +66,11 @@ public struct TableColumn<Row> {
 /// click to select a row, the wheel to scroll, and only the visible window
 /// built, under a header and rule that stay put. The table is then one Tab
 /// stop, empty or not. `visibleCount` sizes the rows as it does a list's,
-/// the header aside. When data nests, use ``TreeView``.
+/// the header aside. Given a `Set` to select into, the reader picks several
+/// rows as in a ``List`` that selects several: arrows select one row,
+/// Shift extends, Ctrl+arrow moves the cursor alone and Space adds or
+/// removes its row; a click selects one row, Ctrl+click adds or removes one
+/// and Shift+click extends. When data nests, use ``TreeView``.
 ///
 /// ```swift
 /// Table(
@@ -101,9 +105,12 @@ public struct Table<Data: RandomAccessCollection>: TerminalView
     public let separator: String
     /// Whether to render the header row and its `─` rule.
     public let showHeader: Bool
-    /// Two-way selected-row ID. `nil` for a display-only table, which
-    /// takes no focus and draws no cursor.
+    /// Two-way selected-row ID of a table that selects one row. `nil` for a
+    /// display-only table, which takes no focus and draws no cursor, and
+    /// for one given a `Set` to select several rows into.
     public let selection: Binding<Data.Element.ID?>?
+    /// The IDs of the selected rows of a table that selects several.
+    let selections: Binding<Set<Data.Element.ID>>?
     /// Two-way scroll offset of a selectable table (index of the first
     /// visible row). `nil` lets the table manage it internally.
     public let scroll: Binding<Int>?
@@ -130,6 +137,7 @@ public struct Table<Data: RandomAccessCollection>: TerminalView
         self.separator = separator
         self.showHeader = showHeader
         self.selection = nil
+        self.selections = nil
         self.scroll = nil
         self.visibleCount = nil
     }
@@ -164,6 +172,45 @@ public struct Table<Data: RandomAccessCollection>: TerminalView
         self.separator = separator
         self.showHeader = showHeader
         self.selection = selection
+        self.selections = nil
+        self.scroll = scroll
+        self.visibleCount = visibleCount
+    }
+
+    /// Creates a table whose reader can select several rows, by keyboard or
+    /// by mouse.
+    ///
+    /// The rows behave as those of a ``List`` that selects several: an
+    /// arrow selects one row, Shift+arrow extends the selection, Ctrl+arrow
+    /// moves the cursor alone and Space adds or removes its row; a click
+    /// selects one row, Ctrl+click adds or removes one and Shift+click
+    /// extends. Selected rows are filled with the theme's
+    /// `backgroundSelected`, under a header that stays put.
+    ///
+    /// - Parameters:
+    ///   - data: Rows, identified by `Element.ID`.
+    ///   - selection: The IDs of the selected rows.
+    ///   - scroll: First-visible-row binding; `nil` for internal management.
+    ///   - visibleCount: Height budget in row lines, including the `▲`/`▼`
+    ///     indicator lines but not the header; `nil` fits to the container.
+    ///   - columns: Column definitions applied to every row.
+    ///   - separator: Inter-column string (default `" "`).
+    ///   - showHeader: Render header + rule (default `true`).
+    public init(
+        _ data: Data,
+        selection: Binding<Set<Data.Element.ID>>,
+        scroll: Binding<Int>? = nil,
+        visibleCount: Int? = nil,
+        columns: [TableColumn<Data.Element>],
+        separator: String = " ",
+        showHeader: Bool = true
+    ) {
+        self.data = data
+        self.columns = columns
+        self.separator = separator
+        self.showHeader = showHeader
+        self.selection = nil
+        self.selections = selection
         self.scroll = scroll
         self.visibleCount = visibleCount
     }
@@ -172,15 +219,13 @@ public struct Table<Data: RandomAccessCollection>: TerminalView
     /// measurement. Selectable, a List of row lines under the header.
     @_documentation(visibility: internal)
     public var body: some TerminalView {
-        if let selection {
+        if let rows = selectableRows {
             VStack(spacing: 0) {
                 let header = headerLines(indent: ListRowMarker.width)
                 if !header.isEmpty {
                     Text(header.joined(separator: "\n"))
                 }
-                List(data, selection: selection, scroll: scroll, visibleCount: visibleCount) { element in
-                    Text(rowLine(element))
-                }
+                rows
             }
             // A row that wrapped would be two lines tall, and its cells
             // would slide out from under the header.
@@ -190,6 +235,19 @@ public struct Table<Data: RandomAccessCollection>: TerminalView
         } else {
             Text(renderTable())
         }
+    }
+
+    /// The rows as a list to select one or several of, or nil for a
+    /// display-only table.
+    private var selectableRows: List<Data, Text>? {
+        let row = { (element: Data.Element) in Text(rowLine(element)) }
+        if let selection {
+            return List(data, selection: selection, scroll: scroll, visibleCount: visibleCount, content: row)
+        }
+        if let selections {
+            return List(data, selection: selections, scroll: scroll, visibleCount: visibleCount, content: row)
+        }
+        return nil
     }
 
     func renderTable() -> String {

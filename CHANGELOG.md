@@ -33,6 +33,23 @@ All notable changes to TerminalUI are documented here. Format based on
   moved from the type to the initialiser that needs it: only an
   unconstrained `extension ForEach` that relied on `Identifiable` elements
   needs `where Data.Element: Identifiable` added.
+- **`List` takes SwiftUI's forms: rows written out, and several selected.**
+  `List { Text("Staged"); ForEach(files) { … } }` makes each view a row and
+  each element of a `ForEach` a row, through `if`, `else` and `Group`, and
+  builds a `ForEach`'s rows only around the visible window, as a
+  collection's list does. `List(selection: $value) { … }` selects a row by
+  its `.tag(_:)`, or a `ForEach` row by its element's id unless it is
+  tagged; a row with no value of the selection's type, such as a heading,
+  is drawn and passed over. A row keeps its state when an `if` above it
+  shows another. `List(items, selection: $set)`, `List(selection: $set)
+  { … }` and `Table(items, selection: $set, columns:)` select several rows,
+  as macOS does: an arrow selects one row and Shift+arrow extends the
+  selection from where it started; a click selects one row, Ctrl+click adds
+  or removes one (Ctrl for ⌘, which terminals do not report) and
+  Shift+click extends. Ctrl+arrow moves the cursor alone and Space adds or
+  removes the row under it, as in a Windows or GTK list. The `▸` is the
+  cursor; selected rows are filled with the theme's `backgroundSelected`.
+  A list that selects one row behaves as before.
 - **Observable objects in the environment**, as SwiftUI passes them:
   `.environment(model)` puts an `@Observable` object in for a subtree, keyed
   by its type, and `@TerminalEnvironment(Model.self) var model` reads it —
