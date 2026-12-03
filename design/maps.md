@@ -203,10 +203,12 @@ written down where it is larger.
   store needed a `nonisolated init` so the model could make it. The real fix
   is isolating `TerminalView.body` and the handler closure types to the main
   actor: an API change across the framework.
-- **No programmatic focus.** There is no `@FocusState`/`.focused(_:)`, so the
-  app cannot move focus from the search field to the results when they
-  arrive. The field takes ↑/↓ to move the selection and a second Enter to go
-  to it; Tab still reaches the list.
+- **No programmatic focus** — since answered by `@TerminalFocusState` and
+  `.focused(_:)`. When this was written the app could not move focus from
+  the search field to the results when they arrived, so the field takes ↑/↓
+  to move the selection and a second Enter to go to it; Tab still reaches the
+  list. That stays: focus left in the field lets typing refine the query, as
+  Apple Maps' search does.
 - **`.background(color)` colours only the cells its content writes.** Padding
   and the ends of short rows keep what lies beneath, so a card overlaid on the
   map let street names show through it. Worked around with an opaque `Canvas`

@@ -47,7 +47,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // Charts
     case barChart, sparkline, heatMap, brailleCanvas, canvas, dotMatrixText, morseTicker
     // Modifiers
-    case foreground, bold, theme, border, borderEdges, padding, truncate, scrollbarStyle, defaultScrollAnchor, scrollPosition, scrollTargetVisibility, syntaxHighlighter, markdownStyle, promptPrefix, focusable, frame, flexible, onHover, onTapGesture, dragGesture, mouseFocusPolicy, actions, actionContext, keyChord, disabled, boundaryFeedback, textKeymap, modal, inspector, contextMenu, alert, confirmationDialog
+    case foreground, bold, theme, border, borderEdges, padding, truncate, scrollbarStyle, defaultScrollAnchor, scrollPosition, scrollTargetVisibility, syntaxHighlighter, markdownStyle, promptPrefix, focusable, focused, frame, flexible, onHover, onTapGesture, dragGesture, mouseFocusPolicy, actions, actionContext, keyChord, disabled, boundaryFeedback, textKeymap, modal, inspector, contextMenu, alert, confirmationDialog
     // 3D
     case torus3D, text3D, terrain3D
 
@@ -704,6 +704,38 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                     Choice(title: "press Tab to focus me").focusable()
                     Choice(title: "then me").focusable()
                 }
+                """)
+        case .focused: return PageInfo(id: self, category: .modifiers, name: ".focused",
+            summary: "Move focus from code with @TerminalFocusState, SwiftUI's @FocusState. Each field is bound to a value; Return writes the next one and focus follows on the next frame. Tab and clicks write back where focus went, so `field` always says which field holds it.",
+            code: """
+                struct SignUpForm: TerminalView {
+                    enum Field: Hashable { case name, email }
+                    @TerminalState var name = ""
+                    @TerminalState var email = ""
+                    @TerminalFocusState var field: Field?
+
+                    var body: some TerminalView {
+                        VStack(alignment: .leading) {
+                            TextInput("Name:  ", text: $name)
+                                .focused($field, equals: .name)
+                                .onKeyPress { event in
+                                    guard event.key == .enter else { return .ignored }
+                                    field = .email
+                                    return .handled
+                                }
+                            TextInput("Email: ", text: $email)
+                                .focused($field, equals: .email)
+                                .onKeyPress { event in
+                                    guard event.key == .enter else { return .ignored }
+                                    field = .name
+                                    return .handled
+                                }
+                            Text("field: \\(field.map { "\\($0)" } ?? "nil")").foreground(.gray)
+                        }
+                    }
+                }
+
+                SignUpForm()
                 """)
         case .frame: return PageInfo(id: self, category: .modifiers, name: ".frame",
             summary: "Constrain size via width/height/min/max.",

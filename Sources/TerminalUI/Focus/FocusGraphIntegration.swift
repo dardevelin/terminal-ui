@@ -8,6 +8,13 @@
 /// to keep a cached control alive.
 protocol _FocusGraphModifier {
     func registerWithFocusEngine(node: AttributeNode)
+    /// Whether the modifier registers under a `.disabled()` ancestor too:
+    /// one that only reports, never acts.
+    var registersWhileDisabled: Bool { get }
+}
+
+extension _FocusGraphModifier {
+    var registersWhileDisabled: Bool { false }
 }
 
 extension OnKeyPressModifier: _FocusGraphModifier {
@@ -140,7 +147,7 @@ enum FocusGraphIntegration {
     static func registerIfNeeded(modifier: any ViewModifier, node: AttributeNode) {
         if let focusMod = modifier as? any _FocusGraphModifier {
             let env = GraphContext.currentEnvironment ?? EnvironmentValues()
-            guard env.isEnabled else {
+            guard env.isEnabled || focusMod.registersWhileDisabled else {
                 // Disabled since it was drawn: what was stamped then would
                 // be registered again by `rebuildIndex` every frame.
                 node.forgetHandlers()

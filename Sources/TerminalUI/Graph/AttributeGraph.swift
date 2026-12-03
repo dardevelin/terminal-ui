@@ -529,9 +529,11 @@ public final class AttributeGraph: @unchecked Sendable {
                 let newEffect = graphModifier.effect
                 node.apply(graphModifier)
 
-                // Keep focusable flag in sync
+                // Keep focusable flag in sync: `.focusable(_:)` can turn it off.
                 if case .focusable = newEffect {
                     node.isFocusable = true
+                } else {
+                    node.isFocusable = false
                 }
                 if case .focusScope(let scopeID) = newEffect {
                     stampScopeID(scopeID, on: node.children)

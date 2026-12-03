@@ -8,6 +8,22 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Added
 
+- **Focus moves from code, as SwiftUI's `@FocusState` moves it.**
+  `@TerminalFocusState var isFocused: Bool` with `.focused($isFocused)`
+  reads whether keyboard focus is in a view; setting it `true` focuses the
+  view's first focusable, `false` takes focus away and leaves nothing
+  focused until Tab or a click. `@TerminalFocusState var field: Field?` with
+  `.focused($field, equals: .name)` follows several views at once, so a
+  form's Return handler moves to the next field with `field = .email`. A
+  write takes effect when the graph next settles — the next frame, or
+  before the next key of the same burst, so text typed straight after
+  Return reaches the new field. Tab, a click and a focused view that leaves
+  the tree write the wrapper back at once, and closures made long before
+  read where focus is now. Programmatic focus was reachable only through
+  the runtime's `FocusEngine`. A child view takes the state as a
+  `@TerminalFocusState.Binding`. The name follows `@TerminalState`, so a
+  file importing SwiftUI too can use it unqualified. `.focusable(false)`
+  takes a view out of the Tab order, as SwiftUI's `focusable(_:)`.
 - **`onChange` can run when a view first appears.** The zero-argument and
   old/new-value closures accept `initial: true`; the first call receives
   the initial value as both old and new. Unchanged updates stay silent.

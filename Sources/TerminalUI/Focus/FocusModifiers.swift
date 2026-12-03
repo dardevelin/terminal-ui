@@ -3,6 +3,8 @@
 public struct FocusableModifier: ViewModifier {
     @_documentation(visibility: internal)
     public typealias ModifierType = Bool
+    /// Whether the view takes focus; `.focusable(false)` turns it off.
+    var isFocusable = true
 }
 
 /// Payload of `.prefersDefaultFocus(_:)`: whether the subtree asks for focus
@@ -150,6 +152,13 @@ extension TerminalView {
     /// and will show a focus ring when focused.
     public func focusable() -> ModifiedView<Self, FocusableModifier> {
         ModifiedView(content: self, modifier: FocusableModifier())
+    }
+
+    /// Mark this view as focusable when `isFocusable` is true, and as
+    /// nothing at all when it is false — out of the Tab order, never
+    /// clicked into focus — as SwiftUI's `focusable(_:)`.
+    public func focusable(_ isFocusable: Bool) -> ModifiedView<Self, FocusableModifier> {
+        ModifiedView(content: self, modifier: FocusableModifier(isFocusable: isFocusable))
     }
 
     /// Attach a key event handler. When this view is focused (or its focusable

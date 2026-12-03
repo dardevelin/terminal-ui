@@ -267,6 +267,9 @@ public class AttributeNode: @unchecked Sendable {
     /// What this view does as the pointer enters and leaves it, from
     /// `.onHover`.
     var _hoverHandler: ((Bool) -> Void)?
+    /// The `@TerminalFocusState` this view reports its focus to, from
+    /// `.focused`.
+    var _focusStateBinding: (any FocusStateBinding)?
 
     /// Drops every handler stamped on the node, for a view disabled since
     /// they were.
