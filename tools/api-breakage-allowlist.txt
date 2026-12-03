@@ -5,3 +5,17 @@
 # major release is tagged, the baseline becomes that tag and the list empties.
 
 baseline v2.0.0
+
+# Still compiles: ForEach's `Data.Element: Identifiable` moved from the type
+# to the initialiser that needs it, so the key-path, range and binding forms
+# are ForEach too. A constraint taken away accepts more and refuses nothing:
+# every ForEach a caller builds, every type it names, and every extension
+# written `where Data.Element: Identifiable` compiles as before. The one
+# exception is an unconstrained `extension ForEach` that relied on the
+# constraint — read an element's `id`, or called `init(_:content:)` — which
+# now needs that clause.
+TerminalUI: API breakage: accessor ForEach.body.Get() has generic signature change from <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView, Data.Element : Swift.Identifiable> to <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView>
+TerminalUI: API breakage: accessor ForEach.content.Get() has generic signature change from <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView, Data.Element : Swift.Identifiable> to <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView>
+TerminalUI: API breakage: accessor ForEach.data.Get() has generic signature change from <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView, Data.Element : Swift.Identifiable> to <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView>
+TerminalUI: API breakage: struct ForEach has generic signature change from <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView, Data.Element : Swift.Identifiable> to <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView>
+TerminalUI: API breakage: typealias ForEach.Body has generic signature change from <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView, Data.Element : Swift.Identifiable> to <Data, Content where Data : Swift.RandomAccessCollection, Content : TerminalUI.TerminalView>

@@ -184,7 +184,7 @@ struct Sidebar: TerminalView {
             // from the selection to look at the rest.
             ScrollView(.vertical) {
                 VStack {
-                    ForEachWithID(Array(PageInfo.Category.allCases), id: \.self) { category in
+                    ForEach(PageInfo.Category.allCases, id: \.self) { category in
                         Text(category.rawValue).foreground(.yellow).bold()
                         ForEach(pagesIn(category)) { entry in
                             SidebarRow(

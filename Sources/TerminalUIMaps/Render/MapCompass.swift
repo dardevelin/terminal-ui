@@ -64,7 +64,7 @@ public struct MapCompass: TerminalView {
         let reading = MapCompassReading(bearing: bearing)
         let rows = MapCompass.rows(reading)
         VStack(spacing: 0) {
-            ForEachWithID(Array(rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 Text(spans: MapCompass.spans(row, theme: theme))
             }
             Text(reading.isRotated ? "\(reading.degrees)°" : "")

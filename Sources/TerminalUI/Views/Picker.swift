@@ -273,7 +273,7 @@ struct PickerBody: TerminalView {
     private func optionRows(showsSelectionMarker: Bool) -> some TerminalView {
         let cursorIndex = cursor.index
         let selected = self.selected
-        return ForEachWithID(Array(titles.enumerated()), id: \.offset) { entry in
+        return ForEach(Array(titles.enumerated()), id: \.offset) { entry in
             HStack {
                 Text(entry.offset == cursorIndex ? "\(PickerGlyph.cursor) " : "  ")
                 if showsSelectionMarker {
@@ -341,7 +341,7 @@ struct PickerBody: TerminalView {
             if fitsSegmented {
                 HStack {
                     FormLabel(text: label)
-                    ForEachWithID(Array(titles.enumerated()), id: \.offset) { entry in
+                    ForEach(Array(titles.enumerated()), id: \.offset) { entry in
                         Text(Self.segmentLabel(entry.element,
                                                isFirst: entry.offset == 0,
                                                isLast: entry.offset == titles.count - 1))

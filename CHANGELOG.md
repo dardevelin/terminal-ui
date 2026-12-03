@@ -18,6 +18,21 @@ All notable changes to TerminalUI are documented here. Format based on
   height, with the brackets on the top row. Both text and view labels accept
   the existing `ButtonRole`, and destructive buttons use the theme's error
   colour. A standalone cancel button leaves Escape to its presentation.
+- **`ForEach` takes SwiftUI's forms.** `ForEach(names, id: \.self)` keys
+  rows by an id key path, `ForEach(0..<count)` draws a row per number, and
+  `ForEach($items) { $item in … }` hands each row a binding to its
+  `Identifiable` element (`ForEach($items, id:)` for any other key), so a
+  row edits its element in place. Each was a compile error: `ForEach` took
+  only `Identifiable` elements, and the key-path form was a type of its
+  own, `ForEachWithID`, which stays and is now the same view. Every form
+  keys its rows by the id, so a row's `@TerminalState` follows its element
+  as the data reorders or grows above it. A binding finds its element by
+  id, so one held after rows above it were removed still edits its own,
+  and one whose element was removed reads it as last seen and drops its
+  writes rather than reaching past the collection's end. The constraint
+  moved from the type to the initialiser that needs it: only an
+  unconstrained `extension ForEach` that relied on `Identifiable` elements
+  needs `where Data.Element: Identifiable` added.
 
 ## [2.10.0] — 2026-12-02 — State in every closure
 

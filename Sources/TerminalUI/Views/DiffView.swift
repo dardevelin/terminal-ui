@@ -454,7 +454,7 @@ public struct DiffView: TerminalView {
         } else {
             let highlighted = highlighters[language]?.highlight(lines: visible.map(\.text), theme: theme.syntax)
             VStack(spacing: 0) {
-                ForEachWithID(Array(visible.enumerated()), id: \.element.id) { index, line in
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, line in
                     Text(spans: unifiedRow(line, code: highlighted?[index], lineNumberWidth: lineNumberWidth))
                         .background(orInherit: ground(of: line.kind))
                 }
