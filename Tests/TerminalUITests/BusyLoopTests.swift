@@ -25,6 +25,11 @@ private final class Flag {
     var value = false
 }
 
+@MainActor
+private final class Looks {
+    var taken = 0
+}
+
 @Suite("A busy frame loop lets the main actor's other work run")
 @MainActor
 struct BusyLoopTests {
@@ -53,22 +58,45 @@ struct BusyLoopTests {
         #expect(taskRan, "a main-actor task never ran in \(Self.passLimit) passes that each had work")
     }
 
+    /// The flash goes out after a sleep and a turn on the main actor, so
+    /// the wait for it is counted in looks taken the same way — a sleep,
+    /// then a turn — not read off the clock: on CI's three-core sanitizer
+    /// runner the main actor is the whole suite's, and sixty seconds of it
+    /// went by with the flash's turn still queued behind other tests.
+    /// A loop that gave the main actor's other jobs no turn starves the
+    /// looks too, and runs out of passes instead, which it does at once.
     @Test("A cursor flash goes out while every pass has work")
     func aCursorFlashGoesOutWhileEveryPassHasWork() async throws {
-        let wentOut = try await FrameLoopPriority.run {
+        let (wentOut, looksTaken) = try await FrameLoopPriority.run {
             let pacing = FramePacing(renderMode: .onDemand, wake: WakeSignal())
             let frameStart = ContinuousClock.now - .seconds(1)
             let flash = CursorFlash(duration: .milliseconds(10))
+            let looks = Looks()
             flash.light()
             flash.frameDrawn()
-            let deadline = ContinuousClock.now + eventualLimit
-            while flash.isLit && ContinuousClock.now < deadline {
-                await pacing.awaitNextPass(after: frameStart) { true }
+            let looking = Task { @MainActor in
+                while looks.taken < eventualLooks {
+                    try? await Task.sleep(for: eventualPollInterval)
+                    looks.taken += 1
+                }
             }
-            return !flash.isLit
+            var passesSinceALook = 0, lastLook = 0
+            while flash.isLit && looks.taken < eventualLooks && passesSinceALook < Self.passesWithoutALook {
+                await pacing.awaitNextPass(after: frameStart) { true }
+                passesSinceALook = looks.taken == lastLook ? passesSinceALook + 1 : 0
+                lastLook = looks.taken
+            }
+            looking.cancel()
+            return (!flash.isLit, looks.taken)
         }
-        #expect(wentOut, "the flash stayed lit through \(eventualLimit) of passes that each had work")
+        #expect(wentOut, "the flash stayed lit through \(looksTaken) looks of passes that each had work")
     }
+
+    /// Passes with no look between them before the loop is said to starve
+    /// the main actor: a look waits a sleep, which no number of passes
+    /// that each give the main actor a turn outlasts, and a loop that gives
+    /// none runs this many in milliseconds.
+    private static let passesWithoutALook = 1_000_000
 
     @Test("With nothing to do, it waits for a wake")
     func withNothingToDoItWaitsForAWake() async {
