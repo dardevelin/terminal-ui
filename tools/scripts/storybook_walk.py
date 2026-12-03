@@ -20,14 +20,16 @@ Usage::
 Runs against Linux binaries too — see ``tools/scripts/linux_harness.sh``.
 
 Exits 0 on success, non-zero on any failure. Prints one line per page; full
-snapshots land under ``/tmp/terminalui_walk/`` for post-mortem inspection,
-kept only when a page fails.
+snapshots land in a directory of the run's own, ``terminalui_walk-*`` under
+the system's temporary directory, for post-mortem inspection, kept only
+when a page fails.
 """
 
 from __future__ import annotations
 
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 # Make the package importable regardless of cwd.
@@ -122,7 +124,11 @@ def main(argv: list[str]) -> int:
     # through to spawn_and_connect's existing `build_dir` parameter.
     build_dir = argv[0] if argv else None
 
-    out_dir = Path("/tmp/terminalui_walk")
+    # A directory of this run's own: one path shared by every walk on the
+    # machine was cleared by one gate under another's, which then failed
+    # writing a snapshot. Named outside the reaper's `terminalui-<hash>-<pid>`
+    # data dirs, so a failure's snapshots stay for the post-mortem.
+    out_dir = Path(tempfile.mkdtemp(prefix="terminalui_walk-"))
     print(f"spawning Storybook → snapshots at {out_dir}")
     with spawn_and_connect("Storybook", build_dir=build_dir, cols=140, rows=40) as (_, app):
         results = walk(app, out_dir)
@@ -132,7 +138,7 @@ def main(argv: list[str]) -> int:
     for page, detail in failed:
         print(f"  FAIL {page}: {detail}")
     # The snapshots are for a failure's post-mortem; a walk that passed
-    # leaves nothing in /tmp.
+    # leaves nothing behind.
     if not failed:
         shutil.rmtree(out_dir, ignore_errors=True)
     return 1 if failed else 0
