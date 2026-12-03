@@ -184,12 +184,14 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
         case let ovl as any _OverlayModifierProtocol: .overlay(alignment: ovl.overlayAlignment)
         case let bg as any _BackgroundViewModifierProtocol: .backgroundView(alignment: bg.backgroundAlignment)
         case let modal as any _ModalModifierProtocol: .modal(isPresented: modal.modalIsPresented)
-        case is FocusableModifier: .focusable
+        // A view `.focusable(false)` marks takes no focus: its node passes
+        // through, as a key handler's does.
+        case let focusable as FocusableModifier: focusable.isFocusable ? .focusable : .onKeyPress
         case let scope as FocusScopeModifier: .focusScope(scope.id)
         case let preference as PrefersDefaultFocusModifier: .prefersDefaultFocus(preference.prefers)
         // Dispatch only, as a key handler is: no effect of its own on
         // layout or drawing.
-        case is OnKeyPressModifier, is OnScrollWheelModifier, is KeyboardShortcutModifier: .onKeyPress
+        case is OnKeyPressModifier, is OnScrollWheelModifier, is KeyboardShortcutModifier, is FocusedModifier: .onKeyPress
         case is OnAppearModifier: .onAppear
         case is any _OnChangeModifierProtocol: .onChange
         case is OnDisappearModifier: .onDisappear

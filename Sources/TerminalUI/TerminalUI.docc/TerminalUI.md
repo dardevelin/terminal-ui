@@ -72,6 +72,7 @@ In-depth: how the framework works, for when you need to reason about it.
 ### State and environment
 
 - ``TerminalState``
+- ``TerminalFocusState``
 - ``Binding``
 - ``Bindable``
 - ``TerminalEnvironment``

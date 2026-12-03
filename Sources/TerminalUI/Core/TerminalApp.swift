@@ -1149,6 +1149,10 @@ public final class TerminalRuntime<RootView: TerminalView> {
 
         if needsWork {
             focusEngine.clearHandlers()
+            // Focus states written since the last frame — by Tab, a click —
+            // posted their readers, which this frame's update runs; only
+            // what its own reindex writes needs the drain below.
+            _ = focusEngine.takeFocusStateWrites()
 
             if structuralRebuild {
                 let view = inputSettling.build(buildView)
@@ -1168,17 +1172,23 @@ public final class TerminalRuntime<RootView: TerminalView> {
             // exists — after its bodies ran in an environment that named no
             // focus. Re-run the bodies that read focus, and draw, in the
             // environment that names it, so the first frame already shows it.
+            // Likewise the bodies that read a `@TerminalFocusState` the
+            // reindex wrote: where a write sent focus, or a focused view that
+            // left the tree.
             var drawEnvironment = GraphContext.currentEnvironment ?? EnvironmentValues()
+            var focusReadersDue = focusEngine.takeFocusStateWrites()
             if drawEnvironment.focusedID != focusEngine.keyboardFocusID {
                 drawEnvironment.focusedID = focusEngine.keyboardFocusID
-                if graph.focusMoved(to: focusEngine.keyboardFocusID) {
-                    GraphContext.$currentEnvironment.withValue(drawEnvironment) {
-                        graphChanged = graph.drain() || graphChanged
-                    }
-                    if let root = graph.root {
-                        focusEngine.rebuildIndex(root: root)
-                    }
+                focusReadersDue = graph.focusMoved(to: focusEngine.keyboardFocusID) || focusReadersDue
+            }
+            if focusReadersDue {
+                GraphContext.$currentEnvironment.withValue(drawEnvironment) {
+                    graphChanged = graph.drain() || graphChanged
                 }
+                if let root = graph.root {
+                    focusEngine.rebuildIndex(root: root)
+                }
+                _ = focusEngine.takeFocusStateWrites()
             }
 
             // Render if graph changed OR if we were explicitly told to (key press, etc.)

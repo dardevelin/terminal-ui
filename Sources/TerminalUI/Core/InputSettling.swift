@@ -61,7 +61,13 @@ final class InputSettling {
         guard let root = graph.root else { return false }
         graph.focusMoved(to: focusEngine.keyboardFocusID)
         let rebuildsRoot = contentChanged.fired
-        guard rebuildsRoot || graph.dueBodiesHoldPresentations else { return false }
+        guard rebuildsRoot || graph.dueBodiesHoldPresentations else {
+            // A handler that wrote a `@TerminalFocusState` — Return moving
+            // to the next field — sends the next key there, as the frame
+            // would. A write for a view not yet built waits for the frame.
+            focusEngine.applyFocusStateRequests(keepingUnresolved: true)
+            return false
+        }
         focusEngine.clearHandlers()
         if rebuildsRoot {
             graph.update(from: build(content))

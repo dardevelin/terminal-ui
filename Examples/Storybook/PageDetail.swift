@@ -650,6 +650,8 @@ struct PreviewPane: TerminalView {
                 StorybookChoice(title: "press Tab to focus me").focusable()
                 StorybookChoice(title: "then me").focusable()
             }
+        case .focused:
+            StorybookSignUpForm()
         case .frame:
             Text("x").frame(width: 10, height: 3).border()
         case .flexible:
@@ -1489,6 +1491,35 @@ struct StorybookCollapsible: ViewModifier {
         VStack {
             Button((isOpen ? "▾ " : "▸ ") + title) { isOpen.toggle() }
             if isOpen { content.padding(.leading, 2) }
+        }
+    }
+}
+
+/// The `.focused` page's form: Return in a field moves focus to the next by
+/// writing the focus state, and the last line reads it back.
+struct StorybookSignUpForm: TerminalView {
+    enum Field: Hashable { case name, email }
+    @TerminalState var name = ""
+    @TerminalState var email = ""
+    @TerminalFocusState var field: Field?
+
+    var body: some TerminalView {
+        VStack(alignment: .leading) {
+            TextInput("Name:  ", text: $name)
+                .focused($field, equals: .name)
+                .onKeyPress { event in
+                    guard event.key == .enter else { return .ignored }
+                    field = .email
+                    return .handled
+                }
+            TextInput("Email: ", text: $email)
+                .focused($field, equals: .email)
+                .onKeyPress { event in
+                    guard event.key == .enter else { return .ignored }
+                    field = .name
+                    return .handled
+                }
+            Text("field: \(field.map { "\($0)" } ?? "nil")").foreground(.gray)
         }
     }
 }

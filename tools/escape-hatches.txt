@@ -16,6 +16,7 @@ Sources/TerminalUI/DevTools/RemoteControl.swift RemoteControlServer pump() and e
 
 # Guarded by a lock; unchecked only because the value it hands out need not be Sendable.
 Sources/TerminalUI/State/State.swift StateLocation Its slot reference, and every read and write of the value through it, are behind its Mutex; only TerminalState reaches it, and that is Sendable only when its Value is.
+Sources/TerminalUI/Focus/FocusState.swift FocusStateLocation Its slot reference, and every read and write of the value through it, are behind its Mutex; only TerminalFocusState and its Binding reach it, and they are Sendable only when their Value is.
 
 # Immutable after init; unchecked only because a stored value is not Sendable.
 Sources/TerminalUI/Graph/NodeID.swift PathComponent Immutable enum; the AnyHashable payload is the only non-Sendable part.

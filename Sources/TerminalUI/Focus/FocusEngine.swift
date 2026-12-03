@@ -15,7 +15,17 @@ public final class FocusEngine: @unchecked Sendable {
 
     /// Keyboard focus — the node that receives key events.
     /// Moved by Tab/Shift+Tab, arrow keys, or clicking a focusable node.
-    public var keyboardFocusID: NodeID?
+    ///
+    /// Every move is written back to the `@TerminalFocusState` wrappers
+    /// bound around the node it left and the one it reached, so a handler
+    /// that runs before the next frame reads where focus now is.
+    public var keyboardFocusID: NodeID? {
+        didSet {
+            guard keyboardFocusID != oldValue else { return }
+            if keyboardFocusID != nil { focusReleased = false }
+            if !deferringFocusStateSettle { settleFocusStates() }
+        }
+    }
 
     /// Mouse hover — the focusable node under the mouse cursor.
     /// Updated on every mouse move. Independent of keyboard focus.
@@ -103,6 +113,117 @@ public final class FocusEngine: @unchecked Sendable {
     /// only meaningful once `rebuildIndex` has run against the current tree.
     public init() {}
 
+    // MARK: - Focus state
+
+    /// Every `.focused` binding in the tree as of the last
+    /// ``rebuildIndex(root:)``, in Tab order, with the node it modifies.
+    private var focusStateBindings: [(node: AttributeNode, binding: any FocusStateBinding)] = []
+
+    /// One binding of each focus state the last settle wrote, so a state
+    /// whose views have all left the tree is written `false` or `nil`.
+    private var settledFocusStates: [ObjectIdentifier: any FocusStateBinding] = [:]
+
+    /// Whether a `@TerminalFocusState` write took focus away. Nothing is
+    /// focused then, and the default is not chosen until Tab, a click or
+    /// another write puts focus somewhere — or the code that released it
+    /// would see it handed straight to the first focusable.
+    private var focusReleased = false
+
+    /// Whether the index is being rebuilt or focus state requests applied:
+    /// focus moved meanwhile is written to the focus states once, at the
+    /// end — when the index is whole, and before a write not yet looked at
+    /// is settled away.
+    private var deferringFocusStateSettle = false
+
+    /// Whether a focus state changed value since ``takeFocusStateWrites()``.
+    private var focusStatesWritten = false
+
+    /// Whether a focus state changed value since the last call: after the
+    /// frame's reindex, the bodies that read it are due before the frame is
+    /// drawn — a focused view that left the tree is drawn as having left.
+    func takeFocusStateWrites() -> Bool {
+        defer { focusStatesWritten = false }
+        return focusStatesWritten
+    }
+
+    /// Moves focus where `@TerminalFocusState` writes since the last settle
+    /// ask, then writes where it is to every focus state.
+    ///
+    /// A write asks for a view to be focused: the first focusable inside
+    /// it that Tab can reach. With none — the view is not in the tree yet,
+    /// is disabled, or lies under a presented modal — the write is kept for
+    /// the next index when `keepingUnresolved`, for a view the frame's
+    /// update may bring, and dropped otherwise, the wrapper going back to
+    /// where focus is.
+    func applyFocusStateRequests(keepingUnresolved: Bool = false) {
+        guard !focusStateBindings.isEmpty || !settledFocusStates.isEmpty else { return }
+        let deferring = deferringFocusStateSettle
+        deferringFocusStateSettle = true
+        defer { deferringFocusStateSettle = deferring }
+        var kept: Set<ObjectIdentifier> = []
+        var answered: Set<ObjectIdentifier> = []
+        let holders = focusStateHolders()
+        for (node, binding) in focusStateBindings {
+            guard let slot = binding.slotID, !answered.contains(slot),
+                  let request = binding.request, request != .focusElsewhere else { continue }
+            if request == .release {
+                answered.insert(slot)
+                if holders[slot] != nil {
+                    focusReleased = true
+                    keyboardFocusID = nil
+                }
+                continue
+            }
+            if holders[slot]?.request == .focus {
+                answered.insert(slot)
+            } else if let target = traversableList.first(where: { $0.isWithin(node) }) {
+                answered.insert(slot)
+                keyboardFocusID = target.id
+            } else if keepingUnresolved {
+                kept.insert(slot)
+            }
+        }
+        settleFocusStates(keeping: kept.subtracting(answered))
+    }
+
+    /// Writes where focus is to every focus state bound in the tree, and
+    /// `false` or `nil` to those whose views have all left it, except the
+    /// states in `kept`, whose writes still wait for their view.
+    private func settleFocusStates(keeping kept: Set<ObjectIdentifier> = []) {
+        guard !focusStateBindings.isEmpty || !settledFocusStates.isEmpty else { return }
+        let holders = focusStateHolders()
+        var settled: [ObjectIdentifier: any FocusStateBinding] = [:]
+        for (_, binding) in focusStateBindings {
+            guard let slot = binding.slotID, settled[slot] == nil else { continue }
+            settled[slot] = binding
+            guard !kept.contains(slot) else { continue }
+            let changed = if let holder = holders[slot] {
+                holder.settle(holdingFocus: true)
+            } else {
+                binding.settle(holdingFocus: false)
+            }
+            if changed { focusStatesWritten = true }
+        }
+        for (slot, binding) in settledFocusStates where settled[slot] == nil {
+            if binding.settle(holdingFocus: false) { focusStatesWritten = true }
+        }
+        settledFocusStates = settled
+    }
+
+    /// For each focus state, the innermost of its bindings that keyboard
+    /// focus is inside.
+    private func focusStateHolders() -> [ObjectIdentifier: any FocusStateBinding] {
+        var holders: [ObjectIdentifier: any FocusStateBinding] = [:]
+        var current = keyboardFocusID.flatMap { nodeIndex[$0] }
+        while let node = current {
+            if let binding = node._focusStateBinding, let slot = binding.slotID, holders[slot] == nil {
+                holders[slot] = binding
+            }
+            current = node.parent
+        }
+        return holders
+    }
+
     // MARK: - Index Rebuilding
 
     /// Focusables asking to be focused when nothing is, from
@@ -121,7 +242,7 @@ public final class FocusEngine: @unchecked Sendable {
     /// per-view handlers fire on the very first key.
     func reindex(_ root: AttributeNode) {
         rebuildIndex(root: root)
-        if keyboardFocusID == nil {
+        if keyboardFocusID == nil, !focusReleased {
             focusDefault()
         }
     }
@@ -140,9 +261,15 @@ public final class FocusEngine: @unchecked Sendable {
     /// stopped firing because routeKeyEvent walked a node not in
     /// the new tree.
     public func rebuildIndex(root: AttributeNode) {
+        deferringFocusStateSettle = true
+        defer {
+            deferringFocusStateSettle = false
+            applyFocusStateRequests()
+        }
         nodeIndex.removeAll(keepingCapacity: true)
         focusableList.removeAll(keepingCapacity: true)
         defaultFocusIDs.removeAll(keepingCapacity: true)
+        focusStateBindings.removeAll(keepingCapacity: true)
         // Containment is a fact about the tree, not about what Tab can
         // reach: a presented screen made only of Text still owns Escape.
         topmostPresentation = Presentations(in: root).topmost
@@ -241,6 +368,9 @@ public final class FocusEngine: @unchecked Sendable {
         // evaluation. A live update that DID re-fire the modifier has already
         // set the same handler; assigning it again is idempotent.
         restoreStampedHandlers(of: node)
+        if let binding = node._focusStateBinding {
+            focusStateBindings.append((node, binding))
+        }
         var prefersDefaultFocus = prefersDefaultFocus
         if case .modifier(.prefersDefaultFocus(true)) = node.kind {
             prefersDefaultFocus = true
