@@ -8,6 +8,14 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Added
 
+- **`onSubmit` runs when Return submits a text field**, as SwiftUI's does.
+  `.onSubmit { … }` on a `TextInput`, or on a form holding several, runs
+  when the user presses Return in a field inside it; every `.onSubmit`
+  around the field runs, the innermost first, and `.submitScope()` keeps a
+  field's Return from the ones above it. Submitting is the field's answer
+  to Return, so the key goes no further. A field with no `.onSubmit` around
+  it still leaves Return to the views and bindings above it, so an app that
+  took Return in an `onKeyPress` keeps working.
 - **`keyboardShortcut` presses a control from anywhere in its window.**
   `Button("Save") { … }.keyboardShortcut("s")` answers Ctrl+S wherever focus
   is — Control standing in for SwiftUI's Command, which a terminal has no

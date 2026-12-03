@@ -70,8 +70,9 @@ public enum TextInputAxis: Sendable, Equatable {
 /// The field joins the Tab order via the framework's `.focusable`
 /// machinery. While it holds focus, every printable key belongs to the
 /// value — so global single-letter chords must not claim letters while a
-/// text field is focused. Enter is deliberately *not* handled: it bubbles
-/// to the parent, which can treat it as submit.
+/// text field is focused. Return submits the field: it runs the
+/// ``TerminalView/onSubmit(of:_:)`` actions around it and goes no further.
+/// With none, the field leaves Return alone, and it bubbles to the parent.
 ///
 /// This is the single-line member of the text-entry trio: reach for
 /// ``TextArea`` when the user is editing a document (multi-line, selection,
@@ -129,6 +130,11 @@ public struct TextInput: TerminalView {
     /// environment is bound. Set with `.textKeymap(_:)` and
     /// `.boundaryFeedback(_:)`.
     @TerminalEnvironment(\.textEditing) var textEditing
+
+    /// The `.onSubmit` actions around the field. Read by the key handler when
+    /// Return arrives, not by `body`, so the actions are the ones in place
+    /// then and a new closure above does not run the body again.
+    @TerminalEnvironment(\.submitActions) var submitActions
 
     /// Read at body-eval time. When false (a `.disabled()` ancestor
     /// has run), the rendered value is dimmed via `.foreground(.gray)`
@@ -223,6 +229,7 @@ public struct TextInput: TerminalView {
 
         let textEditing = self.textEditing
         let maxLength = self.maxLength
+        let submitActions = _submitActions
 
         // Input + optional error row are stacked vertically so callers can
         // just drop `TextInput(... validate:)` and see the full UX.
@@ -260,7 +267,8 @@ public struct TextInput: TerminalView {
                                        text: text,
                                        cursor: cursorBinding,
                                        maxLength: maxLength,
-                                       textEditing: textEditing)
+                                       textEditing: textEditing,
+                                       submit: { submitActions.wrappedValue.submit(.text) })
                     }
                     .onPaste { [text, cursorBinding, textEditing, maxLength] payload in
                         Self.handlePaste(payload,
@@ -301,7 +309,13 @@ public struct TextInput: TerminalView {
                           text: Binding<String>,
                           cursor: Binding<Int>,
                           maxLength: Int?,
-                          textEditing: TextEditingContext) -> KeyEventResult {
+                          textEditing: TextEditingContext,
+                          submit: () -> Bool = { false }) -> KeyEventResult {
+        // SwiftUI's TextField submits on Return alone; a chord with it is
+        // the app's to bind.
+        if event.key == .enter, event.modifiers.isEmpty, submit() {
+            return .handled
+        }
         let value = text.get()
         let pos = resolveCursor(cursor.get(), valueCount: value.count)
 
