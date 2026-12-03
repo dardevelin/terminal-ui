@@ -1017,82 +1017,66 @@ public final class TerminalRuntime<RootView: TerminalView> {
         }
         #endif
 
-        // Route key events to the focused view's handler FIRST.
-        // If the handler consumes it (e.g., List handles arrow keys), stop.
-        // Only if unhandled do we use arrow keys for focus navigation.
-        let handledByView = focusEngine.routeKeyEvent(keyEvent, root: graph.root)
-
-        // SECOND: action graph dispatch. Walks the focus chain from the
-        // focused node up to the root, accumulating ActionScopes from
-        // every `.actions { ... }` modifier; framework defaults
-        // (Ctrl+C → quit, Esc → dismissOrQuit) sit outermost so user
-        // scopes shadow them via the standard innermost-wins rule.
-        // Mouse/gesture/voice/accessibility dispatch will route through
-        // the same path with different InputBinding cases.
-        if !handledByView,
-           let focused = focusEngine.focusedNode(in: graph.root) {
-            let binding: InputBinding = .keyboard(keyEvent.key, keyEvent.modifiers)
-            let defaults = makeFrameworkDefaults()
-            let firedAction = ActionDispatch.dispatch(
-                binding: binding,
-                from: focused,
-                frameworkDefaults: defaults
-            )
-            if firedAction { return }
+        // The focused view's handler first — a List takes its arrows — then
+        // the action graph: the `.actions` scopes on the focus chain, the
+        // window's keyboard shortcuts, and the framework defaults (Ctrl+C →
+        // quit, Esc → dismissOrQuit) outermost, so the app's shadow them.
+        // Only a key nothing took moves focus.
+        if focusEngine.deliver(keyEvent, root: graph.root,
+                               frameworkDefaults: { makeFrameworkDefaults() }) {
+            return
         }
 
-        if !handledByView {
-            // Focus navigation — Tab/Shift+Tab always navigate.
-            //
-            // Arrows traverse whichever container owns the focused node,
-            // dispatched through `FocusableContainer` so every container kind
-            // behaves consistently. Containers hold focus at their own edges
-            // per the user's 2026-04-18 rule; only when no container claims
-            // the direction at all may arrows fall through to global Tab
-            // order, and that still requires `allowArrowFocusNavigation`.
-            if keyEvent.key == .tab && keyEvent.modifiers.contains(.shift) {
-                focusEngine.focusPrevious()
-            } else if keyEvent.key == .tab {
-                focusEngine.focusNext()
-            } else if let direction = keyEvent.key.focusDirection, let root = graph.root {
-                // Resolve `allowArrowFocusNavigation` from the focused
-                // node's stamped `_resolvedEnv`, NOT from a global
-                // `GraphContext.currentEnvironment`. The TaskLocal
-                // binding is bound only for the duration of a frame's
-                // render walk; key events run between frames where it
-                // would read nil. `_resolvedEnv` is stamped during
-                // every render (see `GraphRenderer.render`) and persists.
-                let focused = focusEngine.focusedNode(in: graph.root)
-                let crossStack = focused?._resolvedEnv?.allowArrowFocusNavigation == true
-                let before = focusEngine.keyboardFocusID
-                if focusEngine.move(direction, root: root) == .unhandled, crossStack {
-                    switch direction {
-                    case .up, .left: focusEngine.focusPrevious()
-                    case .down, .right: focusEngine.focusNext()
-                    }
-                }
-                // Focus had nowhere to go, but the region holding it may still
-                // have something to show: the rows past the last control of a
-                // form — a version string, a gauge, a footer — are laid out and
-                // drawn and were unreachable, because scroll-to-focused only
-                // ever follows focus.
-                if focusEngine.keyboardFocusID == before {
-                    _ = focusEngine.scrollFocusedRegion(direction, root: root)
+        // Focus navigation — Tab/Shift+Tab always navigate.
+        //
+        // Arrows traverse whichever container owns the focused node,
+        // dispatched through `FocusableContainer` so every container kind
+        // behaves consistently. Containers hold focus at their own edges
+        // per the user's 2026-04-18 rule; only when no container claims
+        // the direction at all may arrows fall through to global Tab
+        // order, and that still requires `allowArrowFocusNavigation`.
+        if keyEvent.key == .tab && keyEvent.modifiers.contains(.shift) {
+            focusEngine.focusPrevious()
+        } else if keyEvent.key == .tab {
+            focusEngine.focusNext()
+        } else if let direction = keyEvent.key.focusDirection, let root = graph.root {
+            // Resolve `allowArrowFocusNavigation` from the focused
+            // node's stamped `_resolvedEnv`, NOT from a global
+            // `GraphContext.currentEnvironment`. The TaskLocal
+            // binding is bound only for the duration of a frame's
+            // render walk; key events run between frames where it
+            // would read nil. `_resolvedEnv` is stamped during
+            // every render (see `GraphRenderer.render`) and persists.
+            let focused = focusEngine.focusedNode(in: graph.root)
+            let crossStack = focused?._resolvedEnv?.allowArrowFocusNavigation == true
+            let before = focusEngine.keyboardFocusID
+            if focusEngine.move(direction, root: root) == .unhandled, crossStack {
+                switch direction {
+                case .up, .left: focusEngine.focusPrevious()
+                case .down, .right: focusEngine.focusNext()
                 }
             }
-
-            #if DEBUG
-            // Debug panel scroll — only if no view consumed the event
-            if debugPanel.mode == .graphTree {
-                let visibleLines = size.rows - 5
-                switch keyEvent.key {
-                case .pageUp: debugPanel.scrollGraphPageUp(visibleLines: visibleLines)
-                case .pageDown: debugPanel.scrollGraphPageDown(visibleLines: visibleLines)
-                default: break
-                }
+            // Focus had nowhere to go, but the region holding it may still
+            // have something to show: the rows past the last control of a
+            // form — a version string, a gauge, a footer — are laid out and
+            // drawn and were unreachable, because scroll-to-focused only
+            // ever follows focus.
+            if focusEngine.keyboardFocusID == before {
+                _ = focusEngine.scrollFocusedRegion(direction, root: root)
             }
-            #endif
         }
+
+        #if DEBUG
+        // Debug panel scroll — only if no view consumed the event
+        if debugPanel.mode == .graphTree {
+            let visibleLines = size.rows - 5
+            switch keyEvent.key {
+            case .pageUp: debugPanel.scrollGraphPageUp(visibleLines: visibleLines)
+            case .pageDown: debugPanel.scrollGraphPageDown(visibleLines: visibleLines)
+            default: break
+            }
+        }
+        #endif
     }
 
     // MARK: - Rendering (@MainActor)

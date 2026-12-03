@@ -102,9 +102,11 @@ public enum ActionDispatch {
     /// Walk `node` up to root — or to the presentation it is in — yielding
     /// each `_actionScope` we find, innermost first. Nodes without an
     /// attached scope are skipped.
+    /// Then the window's `.keyboardShortcut`s, which answer from anywhere in
+    /// it rather than only around focus, in Tab order.
     /// `frameworkDefaults`, if provided, is appended at the end so it
     /// behaves as the outermost scope — user bindings shadow defaults.
-    private static func scopeChain(
+    static func scopeChain(
         from node: AttributeNode,
         frameworkDefaults: ActionScope?
     ) -> [ActionScope] {
@@ -116,8 +118,34 @@ public enum ActionDispatch {
             }
             current = n.parentWithinPresentation
         }
+        scopes.append(contentsOf: shortcutScopes(window: window(of: node)))
         if let defaults = frameworkDefaults {
             scopes.append(defaults)
+        }
+        return scopes
+    }
+
+    /// The window a key addressed to `node` belongs to: the presentation on
+    /// top, or the whole tree when none is up. Taken from the tree, not from
+    /// `node`, so that a key with focus left behind a sheet — or nowhere —
+    /// still cannot press a control the sheet covers.
+    private static func window(of node: AttributeNode) -> AttributeNode {
+        var root = node
+        while let parent = root.parent { root = parent }
+        return Presentations(in: root).topmost ?? root
+    }
+
+    /// The shortcut scope of every `.keyboardShortcut` in `window`, in Tab
+    /// order. A presentation inside it is a window of its own.
+    private static func shortcutScopes(window: AttributeNode) -> [ActionScope] {
+        var scopes: [ActionScope] = []
+        var pending: [AttributeNode] = [window]
+        while let node = pending.popLast() {
+            if let scope = node.shortcutScope {
+                scopes.append(scope)
+            }
+            let presented = node.presentedContent
+            pending.append(contentsOf: node.children.reversed().filter { $0 !== presented })
         }
         return scopes
     }

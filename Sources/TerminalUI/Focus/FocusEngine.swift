@@ -1089,6 +1089,24 @@ public final class FocusEngine: @unchecked Sendable {
         return handled
     }
 
+    /// A key's way through the app, short of moving focus: the focused view
+    /// and the views around it first, then the action bindings — the
+    /// `.actions` around focus, the window's `.keyboardShortcut`s and the
+    /// framework's own, which `frameworkDefaults` makes only when asked.
+    /// Returns whether anything took the key; the runtime moves focus with
+    /// one nothing took.
+    @MainActor
+    func deliver(_ event: KeyEvent, root: AttributeNode?,
+                 frameworkDefaults: () -> ActionScope?) -> Bool {
+        if routeKeyEvent(event, root: root) { return true }
+        guard let focused = focusedNode(in: root) else { return false }
+        return ActionDispatch.dispatch(
+            binding: .keyboard(event.key, event.modifiers),
+            from: focused,
+            frameworkDefaults: frameworkDefaults()
+        )
+    }
+
     /// Closes the menu on top, when the presentation on top is a menu.
     private var menuDismissal: (() -> Void)? {
         guard let presenter = topmostPresentation?.parent,

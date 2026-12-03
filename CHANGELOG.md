@@ -6,6 +6,37 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`onSubmit` runs when Return submits a text field**, as SwiftUI's does.
+  `.onSubmit { … }` on a `TextInput`, or on a form holding several, runs
+  when the user presses Return in a field inside it; every `.onSubmit`
+  around the field runs, the innermost first, and `.submitScope()` keeps a
+  field's Return from the ones above it. Submitting is the field's answer
+  to Return, so the key goes no further. A field with no `.onSubmit` around
+  it still leaves Return to the views and bindings above it, so an app that
+  took Return in an `onKeyPress` keeps working.
+- **`keyboardShortcut` presses a control from anywhere in its window.**
+  `Button("Save") { … }.keyboardShortcut("s")` answers Ctrl+S wherever focus
+  is — Control standing in for SwiftUI's Command, which a terminal has no
+  key for — and `.keyboardShortcut(.defaultAction)` and `.cancelAction`
+  give a dialog's buttons Return and Escape. On any control it does what a
+  click on it does. The shortcut is an action bound to its key: a key the
+  focused view and the `.actions` around it pass on reaches it before the
+  framework's own Escape and Ctrl+C, so a field keeps the letters typed into
+  it and a focused button keeps Return. It answers only in the presentation
+  on top, never from behind a sheet or alert, and not while its control is
+  disabled; it shows in the action readouts under the button's label.
+- **`onKeyPress` takes SwiftUI's filtered forms**: one key
+  (`.onKeyPress(.return) { … }`), a set of keys
+  (`.onKeyPress(keys: [.upArrow, .downArrow]) { press in … }`) or a set of
+  characters (`.onKeyPress(characters: .decimalDigits) { press in … }`),
+  named with `KeyEquivalent`'s character literals and SwiftUI's key names.
+  Any other key passes the handler by. A filter matches a key as typed,
+  not a chord: Shift+↓ is not `.downArrow` and Ctrl+C is not `"c"`, so a
+  view's filter cannot take a chord the app binds. There is no `phases:`
+  parameter, since the terminal reports a press only.
+
 ### Documentation
 
 - **Coming from SwiftUI**, an article for a SwiftUI developer to read
