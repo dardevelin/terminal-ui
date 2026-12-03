@@ -185,7 +185,7 @@ extension ModifiedView: _GraphModified {
         case let preference as PrefersDefaultFocusModifier: .prefersDefaultFocus(preference.prefers)
         // Dispatch only, as a key handler is: no effect of its own on
         // layout or drawing.
-        case is OnKeyPressModifier, is OnScrollWheelModifier: .onKeyPress
+        case is OnKeyPressModifier, is OnScrollWheelModifier, is KeyboardShortcutModifier: .onKeyPress
         case is OnAppearModifier: .onAppear
         case is any _OnChangeModifierProtocol: .onChange
         case is OnDisappearModifier: .onDisappear

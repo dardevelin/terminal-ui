@@ -246,6 +246,11 @@ public class AttributeNode: @unchecked Sendable {
     /// reconciliation refreshes the bindings cleanly.
     public var _actionScope: ActionScope?
 
+    /// The `.keyboardShortcut` applied here, stamped by its modifier's
+    /// lifecycle hook. The dispatcher finds it anywhere in the window, not
+    /// only on the focus chain as it finds `_actionScope`.
+    var keyboardShortcut: ShortcutStamp?
+
     /// Input handlers stamped by the `.onKeyPress` / `.onClick` / `.onPaste` /
     /// `.onHover` modifiers, kept on the node rather than only in the
     /// `FocusEngine`'s tables.

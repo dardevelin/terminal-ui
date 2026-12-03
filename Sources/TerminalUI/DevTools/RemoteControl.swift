@@ -1302,7 +1302,7 @@ public final class RuntimeRemoteDispatcher: RemoteControlDispatcher {
         // the focus chain. Walk the scope chain locally so we can
         // pair (action, binding) — ActionDispatch.reachableActions
         // gives us actions only.
-        let scopes = collectScopes(from: focused, frameworkDefaults: defaults)
+        let scopes = ActionDispatch.scopeChain(from: focused, frameworkDefaults: defaults)
         let bindings = bindingsByActionID(scopes: scopes)
 
         let infos = actions.map { action in
@@ -1337,24 +1337,6 @@ public final class RuntimeRemoteDispatcher: RemoteControlDispatcher {
         )
         if fired { runtime.remoteRequestFrame() }
         return RemoteResponse(id: request.id, ok: true, result: RemoteResult(fired: fired))
-    }
-
-    /// Walk focused node → root collecting scopes; appends framework
-    /// defaults at the outermost end if provided. Mirrors
-    /// `ActionDispatch.scopeChain` (which is private on the dispatcher).
-    private func collectScopes(from node: AttributeNode, frameworkDefaults: ActionScope?) -> [ActionScope] {
-        var scopes: [ActionScope] = []
-        var current: AttributeNode? = node
-        while let n = current {
-            if let scope = n._actionScope {
-                scopes.append(scope)
-            }
-            current = n.parent
-        }
-        if let defaults = frameworkDefaults {
-            scopes.append(defaults)
-        }
-        return scopes
     }
 
     /// Build a map ActionID → [BindingRemoteInfo] by walking every
