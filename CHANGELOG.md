@@ -13,6 +13,11 @@ All notable changes to TerminalUI are documented here. Format based on
   the initial value as both old and new. Unchanged updates stay silent.
   The one-argument closure receives the new value on changes, and the
   existing two-argument `perform:` form keeps working.
+- **Buttons accept view labels and semantic roles.** `Button(action:) { ... }`
+  draws its label inside the familiar brackets; multiline labels keep their
+  height, with the brackets on the top row. Both text and view labels accept
+  the existing `ButtonRole`, and destructive buttons use the theme's error
+  colour. A standalone cancel button leaves Escape to its presentation.
 
 ## [2.10.0] — 2026-12-02 — State in every closure
 
