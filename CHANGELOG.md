@@ -8,6 +8,15 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Added
 
+- **`onKeyPress` takes SwiftUI's filtered forms**: one key
+  (`.onKeyPress(.return) { … }`), a set of keys
+  (`.onKeyPress(keys: [.upArrow, .downArrow]) { press in … }`) or a set of
+  characters (`.onKeyPress(characters: .decimalDigits) { press in … }`),
+  named with `KeyEquivalent`'s character literals and SwiftUI's key names.
+  Any other key passes the handler by. A filter matches a key as typed,
+  not a chord: Shift+↓ is not `.downArrow` and Ctrl+C is not `"c"`, so a
+  view's filter cannot take a chord the app binds. There is no `phases:`
+  parameter, since the terminal reports a press only.
 - **`onChange` can run when a view first appears.** The zero-argument and
   old/new-value closures accept `initial: true`; the first call receives
   the initial value as both old and new. Unchanged updates stay silent.
