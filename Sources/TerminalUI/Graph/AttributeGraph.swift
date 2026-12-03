@@ -256,11 +256,15 @@ public final class AttributeGraph: @unchecked Sendable {
         rootWalkCount += 1
         #endif
         let result: Bool
-        if let existing = root {
+        if let existing = root, canUpdateInPlaceTyped(existing, from: view) {
             changed = false
             updateNode(existing, from: view)
             result = changed
         } else {
+            // A root of another type is another view, rebuilt as a child of
+            // another type is (`replaceChild`): the outgoing tree disappears
+            // before the incoming one appears.
+            if let existing = root { fireDisappear(on: existing) }
             root = constructNode(for: view, id: .root)
             result = true
         }
