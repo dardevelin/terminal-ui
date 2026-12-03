@@ -189,7 +189,7 @@ let package = Package(
     name: "YourApp",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/dardevelin/terminal-ui", from: "2.10.0"),
+        .package(url: "https://github.com/dardevelin/terminal-ui", from: "2.11.0"),
     ],
     targets: [
         .executableTarget(
@@ -206,7 +206,7 @@ Or let SwiftPM write the two entries (the `platforms` line is still yours to
 add):
 
 ```bash
-swift package add-dependency https://github.com/dardevelin/terminal-ui --from 2.10.0
+swift package add-dependency https://github.com/dardevelin/terminal-ui --from 2.11.0
 swift package add-target-dependency TerminalUI YourApp --package terminal-ui
 ```
 
@@ -221,8 +221,8 @@ release:
 
 ```bash
 git submodule add https://github.com/dardevelin/terminal-ui Vendor/terminal-ui
-git -C Vendor/terminal-ui checkout v2.10.0
-git add Vendor/terminal-ui && git commit -m "Vendor TerminalUI 2.10.0"
+git -C Vendor/terminal-ui checkout v2.11.0
+git add Vendor/terminal-ui && git commit -m "Vendor TerminalUI 2.11.0"
 ```
 
 and depend on it by path. The product names stay the same:
@@ -249,7 +249,7 @@ Without git, unpack a release's source archive into the same folder:
 
 ```bash
 mkdir -p Vendor/terminal-ui
-curl -L https://github.com/dardevelin/terminal-ui/archive/refs/tags/v2.10.0.tar.gz \
+curl -L https://github.com/dardevelin/terminal-ui/archive/refs/tags/v2.11.0.tar.gz \
     | tar xz --strip-components 1 -C Vendor/terminal-ui
 ```
 
@@ -580,7 +580,7 @@ image code, `TerminalUI3D` so apps without 3D never carry a rasterizer, and
 
 ## Status
 
-v2.10.0. 2757 tests in 479 suites, run on macOS and Linux, plus a PTY-driven
+v2.11.0. 2835 tests in 485 suites, run on macOS and Linux, plus a PTY-driven
 harness that walks every Storybook page, runs 195 behavioural cases against
 the example apps and drives every tutorial step through what its page
 says, and a Thread Sanitizer build of the tests and the cases. Builds with
