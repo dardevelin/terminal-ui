@@ -67,6 +67,9 @@ All notable changes to TerminalUI are documented here. Format based on
   or leaves a combining mark on the ellipsis, and each run of styled text
   keeps its style across it. Editors — `TextInput`, `TextArea`,
   `PromptInput` — lay out their own rows and are unchanged.
+
+### Fixed
+
 - **A `Text` is measured at the rows it is drawn in.** The measurer
   wrapped the joined string at spaces and the renderer wrapped styled
   text at any whitespace, each with code of its own; now both take their
