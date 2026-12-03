@@ -121,6 +121,19 @@ struct WrappedText {
         (firstLine..<line).reduce(0) { $0 + self.line($1).rows.count } + self.line(line).caret(at: index).row
     }
 
+    /// The line display row `row` is drawn in, and which of that line's
+    /// rows it is; past the last row, the last line's last.
+    func position(ofRow row: Int) -> (line: Int, row: Int) {
+        var remaining = max(0, row)
+        for lineIndex in 0..<lineCount {
+            let rows = line(lineIndex).rows.count
+            if remaining < rows { return (lineIndex, remaining) }
+            remaining -= rows
+        }
+        let last = max(0, lineCount - 1)
+        return (last, max(0, line(last).rows.count - 1))
+    }
+
     /// The display column the caret before character `index` of line
     /// `line` is drawn at.
     func column(ofCaret index: Int, line: Int) -> Int {
