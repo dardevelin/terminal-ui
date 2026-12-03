@@ -154,7 +154,7 @@ struct TextAreaWrapTests {
             lines: lines,
             cursor: cursor,
             selection: nil,
-            scrollOffset: 0,
+            firstLine: 0,
             visibleHeight: 10,
             lineNumbers: false,
             wrapWidth: 20

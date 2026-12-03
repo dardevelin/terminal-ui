@@ -145,6 +145,43 @@ struct TextAreaCaretClickTests {
         #expect(first.hasPrefix("line \(model.area.cursor.row)"))
     }
 
+    /// A line that wraps to six rows — three words of `wNN` to a row at
+    /// width 12 — and short lines after it.
+    private static func wrappedThenShort() -> Model {
+        let long = (0..<18).map { $0 < 10 ? "w0\($0)" : "w\($0)" }.joined(separator: " ")
+        return Model(([long] + (1..<10).map { "line \($0)" }).joined(separator: "\n"))
+    }
+
+    /// The text above, focused, its caret taken down seven display rows —
+    /// past the wrapped line's six to the second short line — which
+    /// scrolls the view five rows down, to the wrapped line's last row.
+    private static func scrolledIntoTheWrappedLine(_ model: Model) -> Screen<TextArea> {
+        let screen = Screen(width: 12, height: 3) {
+            TextArea(text: model.textBinding, state: model.areaBinding, visibleHeight: 3, arrowMode: .display)
+        }
+        screen.click(0, 0)
+        for _ in 0..<7 { screen.press(.down) }
+        return screen
+    }
+
+    @Test func aViewScrolledByDisplayRowsDrawsFromTheRowScrolledTo() {
+        let model = Self.wrappedThenShort()
+        let screen = Self.scrolledIntoTheWrappedLine(model)
+        let rows = screen.frame().map { String($0.reversed().drop { $0 == " " }.reversed()) }
+        #expect(model.area.cursor == TextAreaCursor(row: 2, col: 0))
+        #expect(rows == ["w15 w16 w17", "line 1", "line 2"],
+                "the wrapped line's last row, then the lines after it:\n\(rows.joined(separator: "\n"))")
+    }
+
+    @Test func aClickInAViewScrolledByDisplayRowsLandsOnTheRowDrawnThere() {
+        let model = Self.wrappedThenShort()
+        let screen = Self.scrolledIntoTheWrappedLine(model)
+        screen.click(1, 0)
+        #expect(model.area.cursor == TextAreaCursor(row: 0, col: 15 * 4 + 1))
+        screen.click(1, 2)
+        #expect(model.area.cursor == TextAreaCursor(row: 2, col: 1))
+    }
+
     @Test func aClickDropsTheSelection() {
         let model = Model("first\nsecond")
         model.area.selection = TextAreaSelection(start: TextAreaCursor(row: 0, col: 0),

@@ -349,11 +349,20 @@ public struct TextArea: TerminalView {
             followed.scrollOffset = scrollOffset
             state.set(followed)
         }
+        // The scroll counts rows as the arrows move through them: logical
+        // lines, or in `.display` mode display rows, which can stop inside
+        // a wrapped line. What is drawn and what a click lands on both
+        // start from the line that row is in, its rows above it hidden.
+        let first = switch arrowMode {
+        case .logical: (line: scrollOffset, row: 0)
+        case .display: WrappedText(lines: lines, width: wrapWidth).position(ofRow: scrollOffset)
+        }
         let rows = TextAreaRows(
             lines: lines,
             cursor: cursor,
             selection: editorState.selection,
-            scrollOffset: scrollOffset,
+            firstLine: first.line,
+            rowsHiddenAbove: first.row,
             visibleHeight: visibleHeight,
             lineNumbers: lineNumbers,
             wrapWidth: wrapWidth,
@@ -382,8 +391,9 @@ public struct TextArea: TerminalView {
             // A click puts the caret where it lands, and drops the selection.
             .onClick { [state, lineNumbers] x, y in
                 var editor = state.get()
-                editor.cursor = Self.cursor(atColumn: x, row: y, lines: lines, scrollOffset: scrollOffset,
-                                            lineNumbers: lineNumbers, wrapWidth: wrapWidth)
+                editor.cursor = Self.cursor(atColumn: x, row: y, lines: lines, firstLine: first.line,
+                                            rowsHiddenAbove: first.row, lineNumbers: lineNumbers,
+                                            wrapWidth: wrapWidth)
                 editor.selection = nil
                 // The column the next ↑/↓ aims for is the one clicked.
                 editor.desiredCol = nil
@@ -582,11 +592,14 @@ public struct TextArea: TerminalView {
 
     // MARK: - Display Span Building
 
+    /// The spans of the rows shown: from line `firstLine`, less its first
+    /// `rowsHiddenAbove` display rows, `visibleHeight` rows at most.
     static func buildDisplaySpans(
         lines: [String],
         cursor: TextAreaCursor,
         selection: TextAreaSelection?,
-        scrollOffset: Int,
+        firstLine scrollOffset: Int,
+        rowsHiddenAbove: Int = 0,
         visibleHeight: Int,
         lineNumbers: Bool,
         wrapWidth: Int = 0,
@@ -634,7 +647,8 @@ public struct TextArea: TerminalView {
             // One display row per wrapped row. Its range is where it sits
             // in the LOGICAL line, which selection and token colours are
             // kept in; the caret is placed by the cell it is drawn in.
-            for (chunkIdx, range) in layout.rows.enumerated() {
+            for (chunkIdx, range) in layout.rows.enumerated()
+            where row != scrollOffset || chunkIdx >= rowsHiddenAbove {
                 if emittedRows >= visibleHeight { break outer }
                 let chunk = layout.text(ofRow: chunkIdx)
                 let chunkColStart = range.lowerBound
@@ -759,16 +773,16 @@ public struct TextArea: TerminalView {
     }
 
     /// The caret position drawn at column `x`, row `y` of the rows
-    /// `buildDisplaySpans` lays out from `scrollOffset`: what a click there
+    /// `buildDisplaySpans` lays out from `firstLine`: what a click there
     /// places the caret at — see ``WrappedLine/index(row:column:)``. Below
     /// the last line it is the end of the last; on the gutter, the start of
     /// the row.
-    static func cursor(atColumn x: Int, row y: Int, lines: [String], scrollOffset: Int,
+    static func cursor(atColumn x: Int, row y: Int, lines: [String], firstLine: Int, rowsHiddenAbove: Int = 0,
                        lineNumbers: Bool, wrapWidth: Int) -> TextAreaCursor {
         let textStart = lineNumbers ? gutterWidth(for: lines.count) + 1 : 0
-        let firstLine = min(max(0, scrollOffset), lines.count - 1)
+        let firstLine = min(max(0, firstLine), lines.count - 1)
         guard let caret = WrappedText(lines: lines, width: wrapWidth)
-            .caret(atRow: y, column: max(0, x - textStart), from: firstLine) else {
+            .caret(atRow: y + rowsHiddenAbove, column: max(0, x - textStart), from: firstLine) else {
             return TextAreaCursor(row: lines.count - 1, col: lines[lines.count - 1].count)
         }
         return TextAreaCursor(row: caret.line, col: caret.index)
@@ -1079,7 +1093,8 @@ struct TextAreaRows: TerminalView {
     let lines: [String]
     let cursor: TextAreaCursor
     let selection: TextAreaSelection?
-    let scrollOffset: Int
+    let firstLine: Int
+    let rowsHiddenAbove: Int
     let visibleHeight: Int
     let lineNumbers: Bool
     let wrapWidth: Int
@@ -1095,7 +1110,8 @@ struct TextAreaRows: TerminalView {
             lines: lines,
             cursor: cursor,
             selection: selection,
-            scrollOffset: scrollOffset,
+            firstLine: firstLine,
+            rowsHiddenAbove: rowsHiddenAbove,
             visibleHeight: visibleHeight,
             lineNumbers: lineNumbers,
             wrapWidth: wrapWidth,

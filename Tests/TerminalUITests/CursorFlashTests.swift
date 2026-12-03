@@ -184,7 +184,7 @@ struct BounceFeedbackTests {
         #expect(field[1].foreground == theme.warning)
 
         let editor = TextArea.buildDisplaySpans(lines: ["ab"], cursor: TextAreaCursor(row: 0, col: 1),
-                                                selection: nil, scrollOffset: 0, visibleHeight: 1,
+                                                selection: nil, firstLine: 0, visibleHeight: 1,
                                                 lineNumbers: false, showsCursor: true, cursorLit: true,
                                                 chrome: theme)
         #expect(editor.contains { $0.background == theme.warning })
