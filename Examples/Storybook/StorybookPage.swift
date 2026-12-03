@@ -185,7 +185,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
 
         // ───── Primitives ─────
         case .text: return PageInfo(id: self, category: .primitives, name: "Text",
-            summary: "Styled text — bold, foreground, italic, per-character spans. Wide glyphs take two columns, and a combining mark draws on the letter before it.",
+            summary: "Styled text — bold, foreground, italic, per-character spans. Wide glyphs take two columns, and a combining mark draws on the letter before it. Text wraps at words; .lineLimit caps the rows, .truncationMode places the ellipsis a cut leaves, and .multilineTextAlignment lines the rows up.",
             code: """
                 VStack {
                     Text("plain")
@@ -193,7 +193,14 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                     Text("colored").foreground(.green)
                     Text("both").bold().foreground(.red)
                     Text("wide 中文 · emoji 🙂 ⭐ · combining cafe\\u{301}").foreground(.cyan)
+                    Text("Wraps at words by default; lineLimit(2) caps it at two rows, and the cut row ends in an ellipsis.")
+                        .lineLimit(2)
+                    Text("Sources/TerminalUI/Rendering/Compositor.swift")
+                        .lineLimit(1).truncationMode(.head)
+                    Text("multilineTextAlignment(.center)\\naligns every row")
+                        .multilineTextAlignment(.center)
                 }
+                .frame(width: 44)
                 """)
         case .gradient: return PageInfo(id: self, category: .primitives, name: "Text.gradient",
             summary: "Sweep a colour ramp across a run of text, one step per character. Blending happens in Oklab so the middle of the ramp stays colourful instead of going grey. Costs one span per character — for wordmarks and rules, not paragraphs.",

@@ -126,4 +126,12 @@ import Testing
         #expect(joined.displayWidth <= 6)
         #expect(joined == "日本…")
     }
+
+    /// Each line is shortened on its own, styled or not: a styled list used
+    /// to be cut as one line, its later lines dropped.
+    @Test func eachLineOfStyledTextIsTruncatedOnItsOwn() {
+        let view = Text(spans: [TextSpan("aaaaaaaa\nbbbbbbbb", foreground: .red)])
+            .wrap(.truncate(.tail))
+        #expect(renderedBuffer(view, width: 5, height: 2).rowTexts == ["aaaa…", "bbbb…"])
+    }
 }

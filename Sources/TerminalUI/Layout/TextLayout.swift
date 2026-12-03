@@ -155,27 +155,9 @@ extension TextLayout {
         edge: TextTruncationEdge
     ) -> [TextSpan] {
         guard width > 0 else { return [] }
-        let total = spans.reduce(0) { $0 + $1.text.displayWidth }
-        guard total > width else { return spans }
-        // No room for anything but the marker itself.
-        guard width > 1 else {
-            return [TextSpan("…", copyingStyleOf: spans.first)]
-        }
-
-        switch edge {
-        case .tail:
-            return prefix(spans, width: width - 1) + [ellipsis(spans, at: width - 1)]
-        case .head:
-            return [ellipsis(spans, at: total - (width - 1))] + suffix(spans, width: width - 1)
-        case .middle:
-            // Odd remainders give the extra cell to the head, matching
-            // `LineBreakMode.byTruncatingMiddle`.
-            let room = width - 1
-            let headWidth = (room + 1) / 2
-            return prefix(spans, width: headWidth)
-                + [ellipsis(spans, at: headWidth)]
-                + suffix(spans, width: room - headWidth)
-        }
+        guard spans.reduce(0, { $0 + $1.text.displayWidth }) > width else { return spans }
+        let lines = TextRows(truncating: spans, width: width, edge: edge)
+        return lines.spans(of: lines.rows[0])
     }
 
     /// The leading `width` cells of `spans`, cutting the final span mid-run
@@ -204,43 +186,6 @@ extension TextLayout {
         }
         return out
     }
-
-    /// The trailing `width` cells of `spans`, mirroring ``prefix(_:width:)``.
-    private static func suffix(_ spans: [TextSpan], width: Int) -> [TextSpan] {
-        guard width > 0 else { return [] }
-        var out: [TextSpan] = []
-        var used = 0
-        for span in spans.reversed() {
-            let spanWidth = span.text.displayWidth
-            if used + spanWidth <= width {
-                out.insert(span, at: 0)
-                used += spanWidth
-                if used == width { break }
-                continue
-            }
-            var kept = ""
-            for character in span.text.reversed() {
-                let cellWidth = character.displayWidth
-                if used + cellWidth > width { break }
-                kept.insert(character, at: kept.startIndex)
-                used += cellWidth
-            }
-            if !kept.isEmpty { out.insert(span.replacingText(kept), at: 0) }
-            break
-        }
-        return out
-    }
-
-    /// An `…` span wearing the style of whichever span covers cell `offset`,
-    /// which is the run the cut passes through.
-    private static func ellipsis(_ spans: [TextSpan], at offset: Int) -> TextSpan {
-        var seen = 0
-        for span in spans {
-            seen += span.text.displayWidth
-            if seen > offset { return TextSpan("…", copyingStyleOf: span) }
-        }
-        return TextSpan("…", copyingStyleOf: spans.last)
-    }
 }
 
 extension TextSpan {
@@ -263,7 +208,7 @@ extension TextSpan {
 extension TextLayout {
 
     /// Wrap a styled run list into rows of at most `width` cells, breaking at
-    /// whitespace like ``wrapWords(_:width:)`` does for a plain string.
+    /// whitespace — the rows a `Text` of these spans is drawn in.
     ///
     /// The string twin is not enough on its own: a paragraph carrying any
     /// styling at all is a run list, and re-joining it to wrap would throw
@@ -278,109 +223,7 @@ extension TextLayout {
     /// `width <= 0` returns the input as a single row.
     public static func wrap(_ spans: [TextSpan], width: Int) -> [[TextSpan]] {
         guard width > 0 else { return [spans] }
-
-        // Characters carry their span index so style survives regrouping.
-        var characters: [(character: Character, span: Int)] = []
-        for (index, span) in spans.enumerated() {
-            for character in span.text {
-                characters.append((character, index))
-            }
-        }
-        guard !characters.isEmpty else { return [[]] }
-
-        var rows: [[(Character, Int)]] = []
-        var row: [(Character, Int)] = []
-        var used = 0
-        var index = 0
-        // Only a break the wrapper itself introduced swallows the space at the
-        // boundary. Leading whitespace the caller wrote — an indent, a padded
-        // list marker — is content and must survive.
-        var justWrapped = false
-
-        func endRow(wrapped: Bool) {
-            rows.append(row)
-            row = []
-            used = 0
-            justWrapped = wrapped
-        }
-
-        while index < characters.count {
-            if characters[index].character == "\n" {
-                endRow(wrapped: false)
-                index += 1
-                continue
-            }
-
-            // Take the next token — a run of spaces, or a run of non-spaces.
-            let isSpace = characters[index].character.isWhitespace
-            var token: [(Character, Int)] = []
-            var tokenWidth = 0
-            while index < characters.count,
-                  characters[index].character != "\n",
-                  characters[index].character.isWhitespace == isSpace {
-                token.append((characters[index].character, characters[index].span))
-                tokenWidth += characters[index].character.displayWidth
-                index += 1
-            }
-
-            if isSpace {
-                // A space run that opens a row only because the wrapper broke
-                // there is dropped; one the caller wrote is kept.
-                if justWrapped && used == 0 {
-                    justWrapped = false
-                    continue
-                }
-                if used + tokenWidth <= width {
-                    row.append(contentsOf: token)
-                    used += tokenWidth
-                }
-                continue
-            }
-            justWrapped = false
-
-            if used + tokenWidth <= width {
-                row.append(contentsOf: token)
-                used += tokenWidth
-                continue
-            }
-
-            if used > 0 { endRow(wrapped: true) }
-
-            // A word wider than the whole column has to break somewhere; a
-            // character boundary keeps it visible, which beats dropping it.
-            for cell in token {
-                let cellWidth = cell.0.displayWidth
-                if used + cellWidth > width, used > 0 { endRow(wrapped: true) }
-                row.append(cell)
-                used += cellWidth
-            }
-        }
-        endRow(wrapped: false)
-
-        return rows.map { regroup($0, from: spans) }
-    }
-
-    /// Rebuild spans from characters, merging neighbours that came from the
-    /// same original run so a wrapped row carries no more spans than it needs.
-    private static func regroup(_ cells: [(Character, Int)], from spans: [TextSpan]) -> [TextSpan] {
-        var out: [TextSpan] = []
-        var text = ""
-        var current: Int?
-
-        func flush() {
-            guard let index = current, !text.isEmpty else { return }
-            out.append(spans[index].replacingText(text))
-            text = ""
-        }
-
-        for (character, index) in cells {
-            if index != current {
-                flush()
-                current = index
-            }
-            text.append(character)
-        }
-        flush()
-        return out
+        let lines = TextRows(spans, width: width, options: TextRowOptions())
+        return lines.rows.isEmpty ? [[]] : lines.rows.map(lines.spans(of:))
     }
 }

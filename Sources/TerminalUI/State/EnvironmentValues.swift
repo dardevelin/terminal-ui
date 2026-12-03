@@ -128,6 +128,15 @@ public struct EnvironmentValues: Sendable {
     /// Used by `DotMatrixText`, `MorseTicker`, and other fixed-geometry views
     /// to prevent measurement-driven height inflation at narrow widths.
     public var textWrap: TextWrapMode = .wrap
+    /// The rows every `Text` here takes — see ``lineLimit``. Set with
+    /// `.lineLimit(_:)` and its range and `reservesSpace` forms.
+    var textLineLimits = TextLineLimits()
+    /// Where a `Text` here puts the ellipsis when a line limit cuts it.
+    /// Default `.tail`. Set with ``TerminalView/truncationMode(_:)``.
+    public var truncationMode: Text.TruncationMode = .tail
+    /// How a `Text` here lines its rows up across its width. Default
+    /// `.leading`. Set with ``TerminalView/multilineTextAlignment(_:)``.
+    public var multilineTextAlignment: TextAlignment = .leading
     /// What a ``Canvas`` in this subtree strokes at. Default `.braille`;
     /// set with ``TerminalView/canvasResolution(_:)``.
     public var canvasResolution: CanvasResolution = .braille
