@@ -24,6 +24,10 @@ The two paths stay connected: tutorial steps link into the reference as
 symbols come up, and links between the two open in a side panel so you
 never lose your place in either.
 
+Already know SwiftUI? Read <doc:ComingFromSwiftUI> first: what carries over
+unchanged, what has another name, and every default that differs on
+purpose.
+
 ## Hello world
 
 ```swift
@@ -54,6 +58,7 @@ Step-by-step, building a real app — start here if you learn by doing.
 ### Getting started
 
 - <doc:GettingStarted>
+- <doc:ComingFromSwiftUI>
 
 ### Architecture
 

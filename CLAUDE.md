@@ -490,7 +490,7 @@ TerminalUI3D's and TerminalUIMaps' (`docs.yml`, `check_doc_pages.py`'s
 
 | Path | What it holds |
 |------|---------------|
-| `Articles/` | Architecture + history prose — `UnderstandingTheAttributeGraph` (not `AttributeGraph`: an article named like a symbol replaces the symbol's page), `Layering`, `ArchitecturalModels`, `Performance`, `GettingStarted`, `KnownIssues` |
+| `Articles/` | Architecture + history prose — `UnderstandingTheAttributeGraph` (not `AttributeGraph`: an article named like a symbol replaces the symbol's page), `Layering`, `ArchitecturalModels`, `Performance`, `GettingStarted`, `KnownIssues`; `ComingFromSwiftUI`, every deliberate difference from SwiftUI — a change that closes or opens one updates it |
 | `Tutorials/` | The guided course: `TerminalUITutorials` (the table of contents) plus per-chapter `.tutorial` files — BuildATaskList, GiveItStructure, AddInputAndTheMouse, NavigateToDetail, ShowTheNumbers, ArchitectForGrowth, MakeItProduction |
 | `Resources/` | Tutorial code steps (`tasks-SS-NN.swift` for chapter 1, `tasks<chapter>-SS-NN.swift` after), chapter cards, and demo GIFs |
 

@@ -6,6 +6,16 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Documentation
+
+- **Coming from SwiftUI**, an article for a SwiftUI developer to read
+  first: what carries over unchanged, what has a terminal name
+  (`TerminalView`, `@TerminalState`, `TextInput`, `.modal`…), and every
+  default that differs on purpose — alignment from the top-left corner, no
+  gap between a stack's children, one-cell padding, children filling the
+  cross axis, clipping, borders that take cells, the default `q` and
+  Escape quitting — with what to write for SwiftUI's.
+
 ## [2.11.0] — 2026-12-03 — SwiftUI's forms
 
 A minor release over 2.10.0. Code written for SwiftUI now compiles in more
