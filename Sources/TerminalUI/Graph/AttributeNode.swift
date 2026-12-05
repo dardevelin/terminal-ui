@@ -400,6 +400,11 @@ public class AttributeNode: @unchecked Sendable {
     /// Whether this node is a row its list keeps but does not draw.
     var isHeldOutOfWindow: Bool { _rowWindowLines == 0 }
 
+    /// Whether this node is a `.hidden()` view: measured and given its
+    /// space, never drawn, and as absent as a held-out row to the pointer
+    /// and to focus.
+    var isHidden: Bool { layoutEffect == .hidden }
+
     /// Creates a node, dirty by default so the first update evaluates it,
     /// and snapshots the focus granularity in force at the construction
     /// site — see ``focusGranularity`` for why render-time reads are too late.

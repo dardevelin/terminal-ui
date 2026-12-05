@@ -55,6 +55,12 @@ public enum Layout {
             node.rect = Rect(x: rect.x, y: rect.y, width: 0, height: 0)
             return
         }
+        // A hidden view is not laid out inside its space: nothing in it is
+        // drawn, and an empty rect on every node keeps the pointer out.
+        if node.isHidden {
+            collapse(node, at: rect)
+            return
+        }
         node.rect = rect
 
         switch node.kind {
@@ -184,6 +190,15 @@ public enum Layout {
                          width: max(1, baseWidth), height: max(1, baseHeight))
         }
         return stacked(content, in: frame, alignment: alignment)
+    }
+
+    /// Give `node` and everything under it an empty rect at `rect`'s
+    /// corner: a subtree that takes up room and is not drawn in it.
+    private static func collapse(_ node: AttributeNode, at rect: Rect) {
+        node.rect = Rect(x: rect.x, y: rect.y, width: 0, height: 0)
+        for child in node.children {
+            collapse(child, at: rect)
+        }
     }
 
     /// Give every structural node among `nodes`, and those nested in them,

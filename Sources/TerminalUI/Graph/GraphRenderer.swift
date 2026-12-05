@@ -45,8 +45,9 @@ public enum GraphRenderer {
     }
 
     static func renderNode(_ node: AttributeNode, into buffer: inout CellBuffer, context: RenderContext) {
-        // An empty rect keeps the pointer out of a row its list does not draw.
-        if node.isHeldOutOfWindow {
+        // An empty rect keeps the pointer out of a row its list does not
+        // draw, and out of a hidden view, whose subtree layout emptied.
+        if node.isHeldOutOfWindow || node.isHidden {
             node.rect = Rect(x: context.rect.x, y: context.rect.y, width: 0, height: 0)
             return
         }
@@ -746,7 +747,7 @@ public enum GraphRenderer {
         case .modifier(let effect):
             switch effect {
             // Painting, lifecycle, focus and dispatch impose no size at all —
-            // nor does moving a view, which rides on
+            // nor does moving or hiding a view, which rides on
             // `.onKeyPress` (see `LayoutEffect`);
             // insets add their own cells around whatever they are given
             // without choosing how much that is.
@@ -1627,7 +1628,8 @@ public enum GraphRenderer {
                 // past this node's slot.
                 ctx.rect = child.rect
                 renderUnclipped(child, into: &buffer, context: ctx)
-            case nil:
+            case .hidden, nil:
+                // A hidden node never gets here: `renderNode` stops at it.
                 renderNode(child, into: &buffer, context: ctx)
             }
 

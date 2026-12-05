@@ -16,6 +16,12 @@ All notable changes to TerminalUI are documented here. Format based on
   it only through its viewport. The pointer and the focus ring find the
   view where it is drawn, and so do handlers applied outside the offset:
   `.offset(x: 4).onTapGesture { … }` is tapped where the view is.
+- **`.hidden()` keeps a view's space and shows nothing in it, as SwiftUI's
+  does.** The view is measured and laid out as if shown, so its siblings
+  stay where they would be beside it, and none of it is drawn. It is as
+  absent to input as to the eye: a click passes through it to whatever lies
+  beneath, and nothing in it is a Tab stop, takes focus from a click or is
+  focused first when nothing is.
 
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 

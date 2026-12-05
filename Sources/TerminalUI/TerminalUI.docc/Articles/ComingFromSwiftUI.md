@@ -46,6 +46,9 @@ These work as SwiftUI's do, under the same names:
 - `.offset(x:y:)`, in whole cells: the view is drawn moved and keeps its
   slot. A terminal cell holds one character, so a view drawn after it
   covers it with its blank cells too, where SwiftUI's would show through.
+- `.hidden()`: the view keeps its space, draws nothing, and takes no click
+  or focus. `.background(_:)` colours the cells its view draws, so on a
+  hidden view it colours none; SwiftUI's paints the hidden view's frame.
 
 ## Renamed
 

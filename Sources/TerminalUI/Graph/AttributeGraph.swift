@@ -2009,7 +2009,8 @@ struct GraphModifier {
     var layoutEffect: LayoutEffect?
 }
 
-/// What `.offset` does to the place of the content it modifies.
+/// What `.offset` and `.hidden` do to the place of the content they
+/// modify.
 ///
 /// Not a case of the public ``ModifierEffect``: an app switching over that
 /// enum without a default would stop compiling at each new case. The node
@@ -2021,11 +2022,16 @@ enum LayoutEffect: Equatable {
     /// cells while the node keeps the slot its container gave it. The
     /// child draws outside every rect above it, which do not clip it.
     case offset(x: Int, y: Int)
+    /// `.hidden()` — the child keeps its space in layout and measurement,
+    /// and is not drawn: its subtree holds no rect, so no pointer lookup
+    /// reaches it, and nothing in it takes focus.
+    case hidden
 
     /// How the debug tools name it.
     var name: String {
         switch self {
         case .offset: "offset"
+        case .hidden: "hidden"
         }
     }
 
@@ -2036,6 +2042,7 @@ enum LayoutEffect: Equatable {
     var detail: String {
         switch self {
         case .offset(let x, let y): "x=\(x) y=\(y)"
+        case .hidden: ""
         }
     }
 }

@@ -47,6 +47,17 @@ final class PointerScreen {
         engine.keyboardFocusID.flatMap { engine.findNode(id: $0, in: root) }
     }
 
+    /// The first text in the focused view, nil when nothing holds focus.
+    var focusedText: String? { focused.flatMap(Self.text(in:)) }
+
+    /// Moves focus as Tab does.
+    func tab() { engine.focusNext() }
+
+    private static func text(in node: AttributeNode) -> String? {
+        if case .primitive(.text(let spans)) = node.kind { return spans.map(\.text).joined() }
+        return node.children.lazy.compactMap { text(in: $0) }.first
+    }
+
     /// The deepest text under (x, y) as the inspector and `swtui ctl probe`
     /// report it, nil over anything else.
     func probedText(_ x: Int, _ y: Int) -> String? {

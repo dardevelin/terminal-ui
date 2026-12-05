@@ -167,6 +167,8 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
                           placement: modal.modalPlacement, dismissal: modal.modalDismissal)
         case let offset as OffsetModifier:
             GraphModifier(effect: .onKeyPress, layoutEffect: .offset(x: offset.x, y: offset.y))
+        case is HiddenModifier:
+            GraphModifier(effect: .onKeyPress, layoutEffect: .hidden)
         default:
             GraphModifier(effect: otherEffect)
         }
