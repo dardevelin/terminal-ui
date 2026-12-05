@@ -30,7 +30,7 @@ Down@250ms 8
 Sleep 2s
 
 # Primitives — brisk, land on Button
-Down@200ms 11
+Down@200ms 12
 # page: button
 Sleep 1.2s
 
