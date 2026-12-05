@@ -308,6 +308,9 @@ struct PreviewPane: TerminalView {
                     Text("2 files changed")
                 }
                 Text("— below: moves up when the group folds —").foreground(.gray)
+                DisclosureGroup("Notes") {
+                    Text("  Keeps its own state; starts closed.")
+                }
             }
         case .picker:
             Picker("Theme",

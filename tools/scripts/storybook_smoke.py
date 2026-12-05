@@ -1244,15 +1244,43 @@ def storybook_canvas_draws_every_plane(app: Client) -> None:
 
 def storybook_disclosure_group_folds_its_content(app: Client) -> None:
     """`DisclosureGroup` page: Enter on the label folds the files away and
-    the line below moves up; Right unfolds them."""
+    the line below moves up; Right unfolds them. Read from the preview's
+    box: the code above it spells the same rows."""
     app.goto_page("DisclosureGroup")
+
+    def preview() -> str:
+        return "\n".join(app.boxed_rows("Preview")[1])
+
     app.send_key("tab")
-    assert_true("+2 −0" in app.text(), "expected the group open")
+    assert_true("+2 −0" in preview(), "expected the group open")
     app.send_key("enter")
-    text = app.text()
+    text = preview()
     assert_true("+2 −0" not in text and "▸ 2 files changed" in text, "Enter should fold the group")
     app.send_key("right")
-    assert_true("+2 −0" in app.text(), "Right should unfold it")
+    assert_true("+2 −0" in preview(), "Right should unfold it")
+
+
+def storybook_disclosure_group_keeps_its_own_state(app: Client) -> None:
+    """`DisclosureGroup` page: the "Notes" group, made without a binding,
+    starts closed; Enter opens it and a click on its label folds it again,
+    and the bound group above stays open throughout."""
+    app.goto_page("DisclosureGroup")
+    note = "Keeps its own state; starts closed."
+    _, rows = app.boxed_rows("Preview")
+    text = "\n".join(rows)
+    assert_true("▸ Notes" in text and note not in text, f"the group should start closed:\n{text}")
+    app.send_key("tab")
+    app.send_key("tab")
+    app.send_key("enter")
+    top, rows = app.boxed_rows("Preview")
+    text = "\n".join(rows)
+    assert_true("▾ Notes" in text and note in text, f"Enter should open it:\n{text}")
+    assert_true("+2 −0" in text, f"the bound group should stay open:\n{text}")
+    row = next(i for i, line in enumerate(rows) if "▾ Notes" in line)
+    app.mouse_click(rows[row].index("Notes"), top + row)
+    text = "\n".join(app.boxed_rows("Preview")[1])
+    assert_true("▸ Notes" in text and note not in text, f"a click should fold it:\n{text}")
+    assert_true("+2 −0" in text, f"the bound group should stay open:\n{text}")
 
 
 def storybook_inspector_opens_beside_the_content_and_closes(app: Client) -> None:
@@ -4135,6 +4163,8 @@ CASES: list[SmokeCase] = [
               coder_a_click_places_the_cursor_in_the_composer),
     SmokeCase("storybook.disclosure_group_folds_its_content", "Storybook",
               storybook_disclosure_group_folds_its_content),
+    SmokeCase("storybook.disclosure_group_keeps_its_own_state", "Storybook",
+              storybook_disclosure_group_keeps_its_own_state),
     SmokeCase("storybook.inspector_opens_beside_the_content_and_closes", "Storybook",
               storybook_inspector_opens_beside_the_content_and_closes),
     SmokeCase("storybook.morseticker_renders_sos", "Storybook", storybook_morseticker_renders_sos),

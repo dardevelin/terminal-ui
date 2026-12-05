@@ -14,16 +14,30 @@
 /// }
 /// ```
 ///
-/// SwiftUI parity: `DisclosureGroup(isExpanded:content:label:)` and
-/// `DisclosureGroup(_:isExpanded:content:)`.
+/// Without a binding the group keeps whether it is open itself, starting
+/// closed, for as long as it keeps its place in the tree:
+///
+/// ```swift
+/// DisclosureGroup("Advanced") {
+///     Toggle("Verbose logging", isOn: $verbose)
+/// }
+/// ```
+///
+/// SwiftUI parity: `DisclosureGroup(isExpanded:content:label:)`,
+/// `DisclosureGroup(_:isExpanded:content:)`, `DisclosureGroup(content:label:)`
+/// and `DisclosureGroup(_:content:)`.
 public struct DisclosureGroup<Label: TerminalView, Content: TerminalView>: TerminalView {
-    /// Whether the content is shown.
+    /// Whether the content is shown: the binding the group was made with,
+    /// or one to the group's own state.
     public let isExpanded: Binding<Bool>
     /// What the group shows and hides.
     public let content: Content
     /// The row that names the content and folds it.
     public let label: Label
 
+    /// Whether a group made without a binding is open; a group made with
+    /// one never reads it.
+    @TerminalState private var ownExpansion = false
     @TerminalEnvironment(\.isEnabled) private var isEnabled
     @TerminalEnvironment(\.theme) private var theme
 
@@ -34,6 +48,23 @@ public struct DisclosureGroup<Label: TerminalView, Content: TerminalView>: Termi
         @TerminalViewBuilder label: () -> Label
     ) {
         self.isExpanded = isExpanded
+        self.content = content()
+        self.label = label()
+    }
+
+    /// Creates a group whose label is a view and that keeps whether it is
+    /// open itself, starting closed.
+    public init(
+        @TerminalViewBuilder content: () -> Content,
+        @TerminalViewBuilder label: () -> Label
+    ) {
+        // The binding reaches the slot through the wrapper's location, which
+        // the graph points at the node before each body: the same reference
+        // every copy of this value holds. `$ownExpansion` would do the same,
+        // but warns when projected before the graph has bound the wrapper,
+        // and a group is always made before that.
+        let location = _ownExpansion.location
+        self.isExpanded = Binding(get: { location.value }, set: { location.value = $0 })
         self.content = content()
         self.label = label()
     }
@@ -85,5 +116,11 @@ extension DisclosureGroup where Label == Text {
         @TerminalViewBuilder content: () -> Content
     ) {
         self.init(isExpanded: isExpanded, content: content) { Text(title) }
+    }
+
+    /// Creates a group whose label is a title and that keeps whether it is
+    /// open itself, starting closed.
+    public init(_ title: String, @TerminalViewBuilder content: () -> Content) {
+        self.init(content: content) { Text(title) }
     }
 }

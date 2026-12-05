@@ -37,6 +37,8 @@ These work as SwiftUI's do, under the same names:
   app's own keys through `EnvironmentKey` and `EnvironmentValues`.
 - `Binding`, `.constant`, and `$state` projections.
 - `.alert` and `.confirmationDialog`, bound to an `isPresented` flag.
+- `DisclosureGroup`, bound to an `isExpanded` flag, or keeping whether it
+  is open itself and starting closed.
 - `List` over data or with rows written out, `ForEach`es among them, with
   one row selected or a `Set` of them.
 - Your own modifiers: a ``ViewModifier`` with `body(content:)`, applied

@@ -6,6 +6,16 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **A `DisclosureGroup` needs no binding, as SwiftUI's does not.**
+  `DisclosureGroup("Advanced") { … }` and `DisclosureGroup { … } label: { … }`
+  keep whether they are open in state of their own and start closed. Each
+  group folds on its own, a `ForEach` of them included, and stays open or
+  closed while its parent's body runs again, for as long as it keeps its
+  place in the tree. Enter, Space, the arrows and a click flip it as they
+  flip a bound group, and the `isExpanded:` forms are unchanged.
+
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 
 A minor release over 2.11.0. An app writes its own modifiers as SwiftUI's
