@@ -9,10 +9,10 @@ import Observation
 /// again when the canvas has something new to show: the view holding it
 /// builds it again, what the renderer read from an `@Observable` model
 /// changes (tracked as a body's reads are), the environment around it may
-/// have changed, or its size or background does. A frame drawn for anything
-/// else — a spinner beside it, the cursor — shows what it last drew, so draw
-/// from state, not from the clock: to animate, put the canvas in a
-/// ``TimelineView``.
+/// have changed, or its size, background or foreground does. A frame drawn
+/// for anything else — a spinner beside it, the cursor — shows what it last
+/// drew, so draw from state, not from the clock: to animate, put the canvas
+/// in a ``TimelineView``.
 ///
 /// Like ``GeometryReader`` a canvas is greedy: it fills what its container
 /// offers, and claims nothing from a container that sizes itself to its
@@ -86,11 +86,14 @@ extension GraphRenderer {
             node.canvasRaster = raster
         }
         let ground = context.style.background
+        let foreground = context.style.foreground
         if raster.needsRender || raster.width != rect.width || raster.height != rect.height
-            || raster.inheritedGround != ground {
-            raster.begin(width: rect.width, height: rect.height, inheritedGround: ground)
+            || raster.inheritedGround != ground || raster.inheritedForeground != foreground {
+            raster.begin(width: rect.width, height: rect.height,
+                         inheritedGround: ground, inheritedForeground: foreground)
             var graphics = GraphicsContext(
-                raster: raster, environment: GraphContext.currentEnvironment ?? EnvironmentValues())
+                raster: raster, environment: GraphContext.currentEnvironment ?? EnvironmentValues(),
+                inheritedForeground: foreground)
             let size = CanvasSize(width: Double(rect.width), height: Double(rect.height))
             // Tracked only when the renderer runs: a tracking stays armed
             // until what it read changes, so one taken every frame would pile

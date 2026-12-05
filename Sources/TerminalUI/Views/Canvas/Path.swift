@@ -129,6 +129,12 @@ public struct Path: Equatable, Sendable {
         addEllipse(in: rect)
     }
 
+    /// A closed rectangle whose corners are quarter ellipses `cornerSize`
+    /// across and down, as ``addRoundedRect(in:cornerSize:)`` draws it.
+    public init(roundedRect rect: CanvasRect, cornerSize: CanvasSize) {
+        addRoundedRect(in: rect, cornerSize: cornerSize)
+    }
+
     /// The path `build` makes, starting from an empty one.
     ///
     /// ```swift
@@ -212,14 +218,10 @@ public struct Path: Equatable, Sendable {
     /// A closed ellipse inscribed in `rect`, as a subpath of its own, drawn
     /// clockwise from the middle of its trailing edge.
     public mutating func addEllipse(in rect: CanvasRect) {
-        // Four cubic Béziers, one per quadrant, with the control points at
-        // κ = 4(√2 − 1)/3 of each radius along the tangents: the standard
-        // approximation, which puts each quadrant's midpoint on the circle
-        // and strays from it nowhere by more than 0.03% of the radius.
-        let kappa = 0.552_284_749_830_793_4
+        // Four cubic Béziers, one per quadrant, their handles at `kappa`.
         let radiusX = rect.width / 2, radiusY = rect.height / 2
         let centreX = rect.x + radiusX, centreY = rect.y + radiusY
-        let handleX = radiusX * kappa, handleY = radiusY * kappa
+        let handleX = radiusX * Self.kappa, handleY = radiusY * Self.kappa
         move(to: CanvasPoint(x: centreX + radiusX, y: centreY))
         addCurve(to: CanvasPoint(x: centreX, y: centreY + radiusY),
                  control1: CanvasPoint(x: centreX + radiusX, y: centreY + handleY),
@@ -235,6 +237,53 @@ public struct Path: Equatable, Sendable {
                  control2: CanvasPoint(x: centreX + radiusX, y: centreY - handleY))
         closeSubpath()
     }
+
+    /// A closed rectangle with its corners rounded, as a subpath of its own,
+    /// drawn clockwise from the end of its top-left corner. Each corner is a
+    /// quarter ellipse `cornerSize.width` across and `cornerSize.height`
+    /// down, no larger than half the rectangle; a corner with no extent
+    /// leaves the rectangle square, as ``addRect(_:)`` draws it.
+    ///
+    /// A cell is about twice as tall as it is wide, so a corner that looks
+    /// round is twice as many columns across as it is rows down:
+    ///
+    /// ```swift
+    /// var card = Path()
+    /// card.addRoundedRect(in: CanvasRect(x: 0, y: 0, width: 24, height: 6),
+    ///                     cornerSize: CanvasSize(width: 4, height: 2))
+    /// ```
+    public mutating func addRoundedRect(in rect: CanvasRect, cornerSize: CanvasSize) {
+        let cornerX = Swift.min(Swift.max(0, cornerSize.width), abs(rect.width) / 2)
+        let cornerY = Swift.min(Swift.max(0, cornerSize.height), abs(rect.height) / 2)
+        guard cornerX > 0, cornerY > 0 else { return addRect(rect) }
+        let left = rect.x, top = rect.y
+        let right = rect.x + rect.width, bottom = rect.y + rect.height
+        let handleX = cornerX * Self.kappa, handleY = cornerY * Self.kappa
+        move(to: CanvasPoint(x: left + cornerX, y: top))
+        addLine(to: CanvasPoint(x: right - cornerX, y: top))
+        addCurve(to: CanvasPoint(x: right, y: top + cornerY),
+                 control1: CanvasPoint(x: right - cornerX + handleX, y: top),
+                 control2: CanvasPoint(x: right, y: top + cornerY - handleY))
+        addLine(to: CanvasPoint(x: right, y: bottom - cornerY))
+        addCurve(to: CanvasPoint(x: right - cornerX, y: bottom),
+                 control1: CanvasPoint(x: right, y: bottom - cornerY + handleY),
+                 control2: CanvasPoint(x: right - cornerX + handleX, y: bottom))
+        addLine(to: CanvasPoint(x: left + cornerX, y: bottom))
+        addCurve(to: CanvasPoint(x: left, y: bottom - cornerY),
+                 control1: CanvasPoint(x: left + cornerX - handleX, y: bottom),
+                 control2: CanvasPoint(x: left, y: bottom - cornerY + handleY))
+        addLine(to: CanvasPoint(x: left, y: top + cornerY))
+        addCurve(to: CanvasPoint(x: left + cornerX, y: top),
+                 control1: CanvasPoint(x: left, y: top + cornerY - handleY),
+                 control2: CanvasPoint(x: left + cornerX - handleX, y: top))
+        closeSubpath()
+    }
+
+    /// Where a quarter ellipse's Bézier handles sit, as a fraction of its
+    /// radius along the tangents: κ = 4(√2 − 1)/3, the standard
+    /// approximation, which puts each quadrant's midpoint on the curve and
+    /// strays from it nowhere by more than 0.03% of the radius.
+    private static let kappa = 0.552_284_749_830_793_4
 
     /// A quadratic Bézier curve from the current point to `point`, pulled
     /// toward `control`.

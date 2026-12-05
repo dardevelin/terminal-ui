@@ -116,6 +116,14 @@ again on a schedule.
 - ``Canvas``
 - ``GraphicsContext``
 - ``Path``
+- ``Shape``
+- ``ShapeView``
+- ``Rectangle``
+- ``RoundedRectangle``
+- ``Circle``
+- ``Ellipse``
+- ``Capsule``
+- ``Color``
 - <doc:DrawingOnASchedule>
 - ``TimelineView``
 

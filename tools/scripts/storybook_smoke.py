@@ -1242,6 +1242,32 @@ def storybook_canvas_draws_every_plane(app: Client) -> None:
     assert_true(probe.node_kind == "Canvas", f"the label should hit the canvas, hit {probe.node_kind!r}")
 
 
+def storybook_colour_and_shapes_draw_as_views(app: Client) -> None:
+    """`Colour and shapes` page: rectangles are outlined in box glyphs inside
+    their frames, the ellipse in braille dots, a shape with no colour fills
+    in the terminal's own text colour as full blocks, and the colour after
+    the label takes every column its row leaves."""
+    app.goto_page("Colour and shapes")
+    preview = app.preview_cells()
+    text = preview.text()
+    for corner in ("┌──────┐", "╭──────╮", "╔══════╗"):
+        assert_true(corner in text, f"no {corner} outline in the preview:\n{text}")
+    assert_true(any(0x2800 < ord(ch) <= 0x28FF for ch in text), f"the ellipse's braille is missing:\n{text}")
+    assert_true("████████" in text, f"the shape with no colour should fill in full blocks:\n{text}")
+    assert_true("▄" in text and "▀" in text, f"the round fills should end in half blocks:\n{text}")
+    label = "Color.gray takes the rest:"
+    row = next((index for index, line in enumerate(preview.rows) if label in line), None)
+    assert_true(row is not None, f"the colour's label is missing:\n{text}")
+    x = preview.x + preview.rows[row].index(label) + len(label) + 1
+    probe = app.probe(x, preview.y + row)
+    assert_true(probe.node_kind == "Canvas", f"the colour should be drawn by a canvas, hit {probe.node_kind!r}")
+    # The box's border and padding take one column each on the right.
+    inner_right = preview.x + preview.width - 2
+    assert_true(probe.node_rect is not None and probe.node_rect[0] == x
+                and probe.node_rect[0] + probe.node_rect[2] == inner_right,
+                f"the colour should run from {x} to {inner_right}: {probe.node_rect}")
+
+
 def storybook_disclosure_group_folds_its_content(app: Client) -> None:
     """`DisclosureGroup` page: Enter on the label folds the files away and
     the line below moves up; Right unfolds them."""
@@ -4106,6 +4132,7 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.heatmap_renders_grid", "Storybook", storybook_heatmap_renders_grid),
     SmokeCase("storybook.braillecanvas_renders_curve", "Storybook", storybook_braillecanvas_renders_curve),
     SmokeCase("storybook.canvas_draws_every_plane", "Storybook", storybook_canvas_draws_every_plane),
+    SmokeCase("storybook.colour_and_shapes_draw_as_views", "Storybook", storybook_colour_and_shapes_draw_as_views),
     SmokeCase("storybook.dotmatrixtext_renders_HELLO", "Storybook", storybook_dotmatrixtext_renders_HELLO),
     SmokeCase("storybook.hover_follows_content_scrolled_under_the_pointer", "Storybook",
               storybook_hover_follows_content_scrolled_under_the_pointer),

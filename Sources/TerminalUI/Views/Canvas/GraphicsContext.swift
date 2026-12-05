@@ -48,12 +48,24 @@ public struct GraphicsContext {
     /// A colour to stroke, fill or draw text with — SwiftUI's
     /// `GraphicsContext.Shading`.
     public struct Shading: Equatable, Sendable {
-        let colour: Color
+        /// The stated colour, or nil for the foreground style, which the
+        /// context resolves as it draws.
+        let colour: Color?
 
         /// A solid colour.
         public static func color(_ color: Color) -> Shading {
             Shading(colour: color)
         }
+
+        /// The foreground style the canvas is drawn in: the colour a
+        /// `.foreground(_:)` around it states, else the theme's
+        /// ``Theme/foreground``.
+        ///
+        /// Where that is ``Color/default`` — the terminal's own text colour,
+        /// which no program can name as a background — a fill draws it as
+        /// block glyphs in that colour, `█`, `▀` and `▄`, instead of as the
+        /// cells' background.
+        public static var foreground: Shading { Shading(colour: nil) }
     }
 
     let raster: CanvasRaster
@@ -75,10 +87,28 @@ public struct GraphicsContext {
     /// The environment the canvas is drawn in — its theme among it.
     public let environment: EnvironmentValues
 
-    init(raster: CanvasRaster, environment: EnvironmentValues) {
+    /// The foreground stated around the canvas, which
+    /// ``Shading/foreground`` takes before the theme's.
+    let inheritedForeground: Color?
+
+    init(raster: CanvasRaster, environment: EnvironmentValues, inheritedForeground: Color? = nil) {
         self.raster = raster
         self.environment = environment
         self.resolution = environment.canvasResolution
+        self.inheritedForeground = inheritedForeground
+    }
+
+    /// The colour `shading` draws in here.
+    func colour(of shading: Shading) -> Color {
+        shading.colour ?? inheritedForeground ?? environment.theme.foreground
+    }
+
+    /// The ink `shading` paints at `opacity`: for the foreground style when
+    /// it is the terminal's own, an ink the fill plane draws as glyphs.
+    func inkIndex(_ shading: Shading, opacity: Double) -> UInt32 {
+        let colour = colour(of: shading)
+        return raster.inkIndex(CanvasInk(colour: colour, opacity: opacity,
+                                         isTerminalForeground: shading.colour == nil && colour == .default))
     }
 
     private var clampedOpacity: Double { min(1, max(0, opacity)) }
@@ -142,7 +172,7 @@ public struct GraphicsContext {
         let opacity = clampedOpacity
         guard opacity > 0, raster.width > 0, raster.height > 0 else { return }
         raster.flattened.load(path, transform: transform, columnsPerCell: 1, rowsPerCell: CanvasGrid.halfBlockRows)
-        let ink = raster.inkIndex(CanvasInk(colour: shading.colour, opacity: 1))
+        let ink = inkIndex(shading, opacity: 1)
         let mask = clipMask?.halfBlock
         let raster = raster
         raster.scanFill(gridWidth: raster.width, gridHeight: raster.height * CanvasGrid.halfBlockRows,
@@ -183,7 +213,7 @@ public struct GraphicsContext {
         guard let columns = samples(from: corner.x, to: opposite.x, limit: raster.width),
               let rows = samples(from: corner.y * halfRows, to: opposite.y * halfRows,
                                  limit: raster.height * CanvasGrid.halfBlockRows) else { return }
-        let ink = raster.inkIndex(CanvasInk(colour: shading.colour, opacity: 1))
+        let ink = inkIndex(shading, opacity: 1)
         let mask = clipMask?.halfBlock
         for row in rows {
             raster.paintGround(row: row, start: columns.lowerBound, end: columns.upperBound,
@@ -217,7 +247,7 @@ public struct GraphicsContext {
         let isBraille = resolution == .braille
         // In braille the ink keeps its opacity, mixed when the cell's ground
         // is known; in the fill plane it is mixed as it lands, like a fill.
-        let ink = raster.inkIndex(CanvasInk(colour: shading.colour, opacity: isBraille ? opacity : 1))
+        let ink = inkIndex(shading, opacity: isBraille ? opacity : 1)
         let groundRepeat = resolution == .cell ? CanvasGrid.halfBlockRows : 1
 
         let isHairline = brushWidth == 1 && brushHeight == 1
@@ -355,7 +385,7 @@ public struct GraphicsContext {
     /// canvas's own foreground, placed as a ``Text`` is.
     public func draw(_ string: String, at point: CanvasPoint, anchor: UnitPoint = .center,
                      with shading: Shading? = nil) {
-        draw(spans: [TextSpan(string, foreground: shading?.colour)], at: point, anchor: anchor)
+        draw(spans: [TextSpan(string, foreground: shading.map(colour(of:)))], at: point, anchor: anchor)
     }
 
     private func draw(spans: [TextSpan], at point: CanvasPoint, anchor: UnitPoint) {
