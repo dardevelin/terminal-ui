@@ -80,6 +80,33 @@ public struct TerminalState<Value> {
 
 extension TerminalState: Sendable where Value: Sendable {}
 
+// In an extension, not the type's body: a no-argument `init()` declared in
+// the body of a property wrapper makes Swift take the wrapper itself, not
+// its value, as the memberwise initializer's argument for a property with no
+// initial value, and `View(selection: 3)` stops compiling.
+extension TerminalState where Value: ExpressibleByNilLiteral {
+    /// Creates the wrapper of an optional, or any value written `nil`,
+    /// starting at `nil`, as SwiftUI's `State()` does.
+    ///
+    /// `@TerminalState var selection: Int?` needs neither this nor `= nil`:
+    /// Swift starts a wrapped optional with no initial value at `nil`,
+    /// keyed by its declaration. This is the form to write by hand, in an
+    /// initializer that assigns the wrapper:
+    ///
+    /// ```swift
+    /// init(items: [Item]) {
+    ///     self.items = items
+    ///     _selection = TerminalState()
+    /// }
+    /// ```
+    ///
+    /// The slot is keyed by where this is called, as
+    /// ``init(wrappedValue:file:line:column:)``'s is.
+    public init(file: String = #file, line: Int = #line, column: Int = #column) {
+        self.init(wrappedValue: nil, file: file, line: line, column: column)
+    }
+}
+
 /// A view property the graph points at the view's node before each body
 /// runs, which is how the closures the body makes reach the node later.
 ///
