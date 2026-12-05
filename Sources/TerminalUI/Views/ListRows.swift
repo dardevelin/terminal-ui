@@ -189,11 +189,12 @@ extension _ListRow: _GraphVStack {
     func graphChildren() -> [Any] { [view()] }
 }
 
-/// Where a builder row was written: the path of tuple elements and `if`
-/// branches to it, and within a ``ForEach``, its element's id. SwiftUI's
-/// structural identity: a row keeps its state when an `if` above it shows
-/// or hides another.
-struct ListRowKey: Hashable {
+/// Where an item of builder content was written — a ``List``'s row, a
+/// ``TabView``'s tab: the path of block elements and `if` branches to it,
+/// and within a ``ForEach``, its element's id. SwiftUI's structural
+/// identity: an item keeps its state when an `if` above it shows or hides
+/// another.
+struct BuilderItemKey: Hashable {
     let path: [Int]
     let element: AnyHashable?
 }
@@ -224,7 +225,7 @@ struct ListRowsBuilder {
     /// Adds `view` as one row, selectable by the tag on it.
     mutating func addRow(_ view: Any, at path: [Int]) {
         let value = tag(of: view).flatMap(tagValue)
-        let row = _ListRow(id: AnyHashable(ListRowKey(path: path, element: nil)), value: value) {
+        let row = _ListRow(id: AnyHashable(BuilderItemKey(path: path, element: nil)), value: value) {
             // Every value a builder holds is a view; `Any` only because the
             // tuple it came out of is walked by reflection.
             (view as? any TerminalView) ?? EmptyView()
@@ -321,7 +322,7 @@ extension ForEach: _ListRowsSource {
             count: data.count,
             row: { offset in
                 let element = element(at: offset)
-                return _ListRow(id: AnyHashable(ListRowKey(path: path, element: rowID(element))),
+                return _ListRow(id: AnyHashable(BuilderItemKey(path: path, element: rowID(element))),
                                 value: value(offset)) { content(element) }
             },
             value: value))

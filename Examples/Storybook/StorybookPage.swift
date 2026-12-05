@@ -536,14 +536,34 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                       ])
                 """)
         case .tabView: return PageInfo(id: self, category: .display, name: "TabView",
-            summary: "Multiple pages selected via a tab bar.",
+            summary: "Pages chosen from a tab bar: ←→, Home/End, a digit or a click. The selection names a tab by its value, or its .tag(_:); an if puts a tab in, and the selection stays on its tab as one before it comes and goes.",
             code: """
-                TabView(selection: $tab) {
-                    Tab("First")  { Text("first page content") }
-                    Tab("Second") { Text("second page content") }
-                    Tab("Third")  { Text("third page content") }
+                struct MailTabs: TerminalView {
+                    enum Mailbox: Hashable { case inbox, drafts, sent }
+                    @TerminalState var mailbox = Mailbox.sent
+                    @TerminalState var showsDrafts = false
+
+                    var body: some TerminalView {
+                        VStack(spacing: 1) {
+                            TabView(selection: $mailbox) {
+                                Tab("Inbox", value: Mailbox.inbox) {
+                                    Text("3 unread messages")
+                                }
+                                if showsDrafts {
+                                    Tab("Drafts", value: Mailbox.drafts) {
+                                        Text("1 unsent reply")
+                                    }
+                                }
+                                Tab("Sent", value: Mailbox.sent) {
+                                    Text("12 sent messages")
+                                }
+                            }
+                            .frame(height: 3)
+                            Toggle("Show drafts", isOn: $showsDrafts)
+                            Text("selection: \\(mailbox)").foreground(.gray)
+                        }
+                    }
                 }
-                .frame(height: 6)
                 """)
         case .treeView: return PageInfo(id: self, category: .display, name: "TreeView",
             summary: "Collapsible hierarchical tree. Node type must be Identifiable, with a key path to an optional children collection.",

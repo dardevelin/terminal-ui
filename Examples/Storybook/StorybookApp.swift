@@ -62,7 +62,6 @@ final class StorybookState {
     var listChosen: Set<Int> = []
     var tableSelection: Int? = 0
     var tableScroll: Int = 0
-    var tabSelection: Int = 0
     var morseScroll: Int = 0
     // Extra state for previously-stub pages
     var textAreaContent: String = "Hello\nThis is a TextArea.\nTry typing, arrows, and Enter."

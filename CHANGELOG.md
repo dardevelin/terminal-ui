@@ -54,6 +54,21 @@ All notable changes to TerminalUI are documented here. Format based on
   new one is built afresh and its `onAppear` runs. A `List` sees through
   it: a wrapped `ForEach` gives a row per element, and a `.tag(_:)` on the
   wrapped view makes its row selectable.
+- **`TabView` takes SwiftUI's forms: a selection by value, and tabs that
+  come and go.** `TabView(selection: $mailbox) { … }` takes a binding to
+  any `Hashable` value and selects the tab made with `Tab("Sent", value:
+  .sent)` or tagged `.tag(Mailbox.sent)`; in a `ForEach` of tabs, a tab's
+  element id is its value unless it has one of its own. `if`, `else` and
+  `ForEach` put tabs in and take them out, and the selection stays on its
+  tab when one before it leaves. A tab with no value of the selection's
+  type is drawn in the bar and passed over by the arrows, Home/End, the
+  digits and the mouse, as an untagged `List` row is. While the selection
+  names no tab, the first tab it can name is shown and the binding is left
+  as it is. `TabView(selection:)` with an `Int` binding selects by value
+  when any tab has an `Int` value, and by index, as before, when none
+  does; a `TabView` with no selection keeps its own, which stays on the tab
+  chosen as tabs before it come and go. `Tab` is now a view, so `.tag(_:)`
+  and `ForEach` take it.
 
 ### Changed
 
@@ -68,6 +83,13 @@ All notable changes to TerminalUI are documented here. Format based on
   a body, a `Canvas` whose renderer runs again — rather than whether the
   frame will differ. Code that skipped a draw on `update`'s `false` now
   draws; nothing else changes, and both still return `Bool`.
+
+### Fixed
+
+- **Two tabs whose panes are of one type no longer share their state.** A
+  `TabView` kept the pane's views when the tab chosen had a pane of the
+  same type, so the second tab showed the first one's `@TerminalState`. A
+  pane is now keyed by the tab it belongs to.
 
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 
