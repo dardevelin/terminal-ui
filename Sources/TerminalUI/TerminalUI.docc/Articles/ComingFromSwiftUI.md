@@ -49,6 +49,11 @@ These work as SwiftUI's do, under the same names:
 - `.hidden()`: the view keeps its space, draws nothing, and takes no click
   or focus. `.background(_:)` colours the cells its view draws, so on a
   hidden view it colours none; SwiftUI's paints the hidden view's frame.
+- `.fixedSize()` and `.fixedSize(horizontal:vertical:)`: on a fixed axis
+  the view takes its ideal size, so a `Text` too long for its slot runs
+  past it on one line instead of wrapping. It runs on from the slot's
+  top-leading corner, over what lies beside it; SwiftUI's container grows
+  to hold it and places it by its alignment.
 
 ## Renamed
 
@@ -131,9 +136,9 @@ way can still hold focus where nobody can see it. Where reaching past the
 frame is the point, as with a shadow or a popover, say so with
 `.overflowOK()`.
 
-`.offset` is the exception: drawing outside the slot is what it asks for,
-so what it moves is drawn where it lands, past its frame and its parents',
-as in SwiftUI.
+`.offset` and `.fixedSize` are the exceptions: drawing outside the slot is
+what they ask for, so what they move or size is drawn where it lands, past
+its frame and its parents', as in SwiftUI, and is not reported.
 
 ### A border takes cells
 

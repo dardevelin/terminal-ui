@@ -634,6 +634,10 @@ public enum GraphRenderer {
             return claimsOffered(child, horizontal: horizontal)
         case .modifier(.flexible):
             return node.children.first.map { claimsOffered($0, horizontal: horizontal) } ?? false
+        case .modifier where fixedAxes(of: node) != nil:
+            guard let fixed = fixedAxes(of: node), !(horizontal ? fixed.across : fixed.down),
+                  let child = node.children.first else { return false }
+            return claimsOffered(child, horizontal: horizontal)
         default:
             return flexBearingChild(of: node).map { claimsOffered($0, horizontal: horizontal) } ?? false
         }
@@ -654,6 +658,9 @@ public enum GraphRenderer {
         if case .layout(let info) = node.kind, case .scroll(.vertical) = info.kind { return true }
         if case .modifier(.flexible(let axes, _)) = node.kind, axes.contains(.vertical) { return true }
         if case .modifier(.frame(_, _, _, _, _, let maxH, _)) = node.kind, maxH == .infinity { return true }
+        if let fixed = fixedAxes(of: node) {
+            return !fixed.down && node.children.first.map(isVFlexChild) ?? false
+        }
         if let child = flexBearingChild(of: node) { return isVFlexChild(child) }
         // The vertical twin of `isFlexChild`'s rule: a stack holding a view
         // that takes the height it is offered takes it too, as SwiftUI's
@@ -744,6 +751,10 @@ public enum GraphRenderer {
         // A composite view is its body.
         case .viewBody:
             return node.children.first
+        // `.fixedSize` states a size on the axes it fixes; the stack
+        // questions ask it about the axes it leaves free.
+        case .modifier where fixedAxes(of: node) != nil:
+            return nil
         case .modifier(let effect):
             switch effect {
             // Painting, lifecycle, focus and dispatch impose no size at all —
@@ -826,6 +837,12 @@ public enum GraphRenderer {
             childWidths[idx] = perFlex[slot]
         }
         return childWidths
+    }
+
+    /// The axes `node` fixes when it is a `.fixedSize`; nil for any other.
+    private static func fixedAxes(of node: AttributeNode) -> (across: Bool, down: Bool)? {
+        guard case .fixedSize(let across, let down) = node.layoutEffect else { return nil }
+        return (across, down)
     }
 
     static func renderHStack(_ children: [AttributeNode], info: LayoutInfo,
@@ -913,6 +930,10 @@ public enum GraphRenderer {
         if case .layout(let info) = node.kind, case .scroll(.horizontal) = info.kind { return true }
         if case .modifier(.flexible(let axes, _)) = node.kind, axes.contains(.horizontal) { return true }
         if case .modifier(.frame(_, _, _, let maxW, _, _, _)) = node.kind, maxW == .infinity { return true }
+        // Fixed across, a view takes its ideal width, not what it is offered.
+        if let fixed = fixedAxes(of: node) {
+            return !fixed.across && node.children.first.map(isFlexChild) ?? false
+        }
         if let child = flexBearingChild(of: node) { return isFlexChild(child) }
         // A stack holding a view that takes what it is offered takes it
         // itself, as SwiftUI's does: an HStack with a Spacer, nested in
@@ -1623,9 +1644,9 @@ public enum GraphRenderer {
             // not during rendering. Just pass through — unless the node is
             // a layout modifier's, which rides on this effect.
             switch node.layoutEffect {
-            case .offset:
-                // Layout stamped the child where it is drawn, which may be
-                // past this node's slot.
+            case .offset, .fixedSize:
+                // Layout stamped the child where it is drawn, moved or at
+                // its ideal size, which may run past this node's slot.
                 ctx.rect = child.rect
                 renderUnclipped(child, into: &buffer, context: ctx)
             case .hidden, nil:
@@ -1704,7 +1725,10 @@ public enum GraphRenderer {
     /// content of a modifier asked to draw it outside its slot. The clip is
     /// there to keep a view's mistakes inside the rect it was given, and
     /// drawing outside is what this content was asked to do — clipped, an
-    /// offset view was cut off by the slot it had left. What `child` draws
+    /// offset view was cut off by the slot it had left, and a `.fixedSize`
+    /// text by the slot it was too long for. So neither is a reason for the
+    /// debug build's overflow warning, which counts the cells a clip drops:
+    /// they drop none. What `child` draws
     /// is still held to its own rect, and to the buffer it is drawn into: a
     /// scroll view's content buffer, a presentation's layer, the screen.
     private static func renderUnclipped(_ child: AttributeNode, into buffer: inout CellBuffer,

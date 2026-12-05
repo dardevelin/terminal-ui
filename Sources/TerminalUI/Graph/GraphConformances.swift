@@ -169,6 +169,9 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
             GraphModifier(effect: .onKeyPress, layoutEffect: .offset(x: offset.x, y: offset.y))
         case is HiddenModifier:
             GraphModifier(effect: .onKeyPress, layoutEffect: .hidden)
+        case let fixed as FixedSizeModifier:
+            GraphModifier(effect: .onKeyPress,
+                          layoutEffect: .fixedSize(horizontal: fixed.horizontal, vertical: fixed.vertical))
         default:
             GraphModifier(effect: otherEffect)
         }

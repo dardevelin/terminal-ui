@@ -22,6 +22,17 @@ All notable changes to TerminalUI are documented here. Format based on
   absent to input as to the eye: a click passes through it to whatever lies
   beneath, and nothing in it is a Tab stop, takes focus from a click or is
   focused first when nothing is.
+- **`.fixedSize()` and `.fixedSize(horizontal:vertical:)` give a view its
+  ideal size whatever it is offered, as SwiftUI's do.** Fixed across, a
+  view takes its ideal width — a `Text` its longest line — so a `Text` in a
+  slot too narrow for it stays on one line and runs past the slot instead
+  of wrapping, and its container measures and makes room for that one
+  line. Fixed down, a view takes every row it needs at its width, so a
+  frame too short for it no longer cuts it. What runs past the slot starts
+  at its top-leading corner and is drawn, not clipped, and a debug build
+  does not report it as overflow. A view that would take all it is offered
+  — a `Spacer`, a `.frame(maxWidth: .infinity)` — takes its ideal size on a
+  fixed axis instead, and still fills an axis left free.
 
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 

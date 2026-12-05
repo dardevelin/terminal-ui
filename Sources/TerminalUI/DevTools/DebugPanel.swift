@@ -415,6 +415,9 @@ public final class DebugPanel {
                 switch node.layoutEffect {
                 case .offset(let x, let y): kind = "ofs"; detail = "\(x),\(y)"
                 case .hidden: kind = "hid"; detail = ""
+                case .fixedSize(let h, let v):
+                    kind = "fix"
+                    detail = h && v ? "↔↕" : (h ? "↔" : (v ? "↕" : ""))
                 case nil: kind = "key"; detail = ""
                 }
             case .onAppear: kind = "app"; detail = ""

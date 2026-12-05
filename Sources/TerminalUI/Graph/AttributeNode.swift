@@ -55,7 +55,7 @@ public class AttributeNode: @unchecked Sendable {
     /// Closes this node's presentation, when it is a menu: see
     /// `GraphModifier.dismissal`.
     var presentationDismissal: (() -> Void)?
-    /// What this modifier node does to its content's place, when
+    /// What this modifier node does to its content's place or size, when
     /// it is one of the layout modifiers; see ``LayoutEffect``.
     var layoutEffect: LayoutEffect?
 
@@ -857,14 +857,14 @@ extension ModifierEffect {
 
     /// Whether a node with this effect is found where its content is
     /// drawn: it draws nothing of its own and hands its child its whole
-    /// rect — or, with a ``LayoutEffect``, moves it, past the rect if need
-    /// be — so the cells its content covers are the only cells that are
-    /// its own.
+    /// rect — or, with a ``LayoutEffect``, moves it, or sizes it to its
+    /// ideal size, past the rect if need be — so the cells its content
+    /// covers are the only cells that are its own.
     ///
     /// The render walk gives such a node its child's rect once the child is
     /// drawn, so a handler on it — `.offset(x: 4).onTapGesture { … }` puts
     /// the tap on the offset's node — is reached where the view is drawn,
-    /// not in the slot it left. A node that draws, insets or sizes its
+    /// not in the slot it left. A node that draws, insets or frames its
     /// content keeps the rect its container gave it.
     var isWhereItsContentIs: Bool {
         switch self {
