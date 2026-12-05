@@ -956,11 +956,20 @@ def storybook_alignment_places_background(app: Client) -> None:
 
 def storybook_spacer_pushes_edges(app: Client) -> None:
     """HStack{Text, Spacer, Text} — [left] + [right] appear on the same
-    row, separated by ≥5 blank cells. Catches Spacer flex regressions."""
+    row, separated by ≥5 blank cells. Catches Spacer flex regressions.
+    Squeezed to ten cells, a plain Spacer gives way and `Spacer(minLength:
+    2)` keeps its two columns, clipping what follows it instead."""
     app.goto_page("Spacer")
     # The box by its corners: the preview spans the pane, wider than the
     # fixed rect `preview_text` reads.
     _, rows = app.boxed_rows("Preview")
+    shown = "\n".join(rows)
+    assert_true(any("Savectrl-s" in row for row in rows),
+                f"the plain spacer should give way when squeezed; rows:\n{shown}")
+    assert_true(any(re.search(r"Save  ctrl(?!-)", row) for row in rows),
+                f"Spacer(minLength: 2) should keep two columns when squeezed; rows:\n{shown}")
+    assert_true(not any(row.strip() == "-s" for row in rows),
+                f"the clipped shortcut should not wrap onto a row of its own; rows:\n{shown}")
     for row in rows:
         l = row.find("[left]")
         r = row.find("[right]")

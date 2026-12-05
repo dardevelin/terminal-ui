@@ -465,6 +465,46 @@ public enum GraphRenderer {
         return sizes
     }
 
+    /// `weightedDistribution` with a floor under each child, `minimums` in
+    /// the same order as `weights`.
+    ///
+    /// A child whose share falls short of its floor takes the floor, and the
+    /// rest share what that leaves, until every share clears its floor. So
+    /// spacers come out equal when there is room and none below its
+    /// `minLength` when there is not, as SwiftUI's do. Taking the floor
+    /// first and sharing the rest on top would make a spacer with a minimum
+    /// wider than its siblings however much room there was.
+    ///
+    /// The floors are kept even when they add up to more than `available`;
+    /// the stack then runs past its rect, and what follows is clipped.
+    private static func flexDistribution(weights: [Int], minimums: [Int], available: Int) -> [Int] {
+        var sizes = Array(repeating: 0, count: weights.count)
+        var open = Array(weights.indices)
+        var remaining = available
+        while true {
+            let shares = weightedDistribution(weights: open.map { weights[$0] },
+                                              available: remaining)
+            let short = open.indices.filter { shares[$0] < minimums[open[$0]] }
+            guard !short.isEmpty else {
+                for (slot, index) in open.enumerated() { sizes[index] = shares[slot] }
+                return sizes
+            }
+            for slot in short {
+                sizes[open[slot]] = minimums[open[slot]]
+                remaining -= minimums[open[slot]]
+            }
+            open = open.indices.filter { !short.contains($0) }.map { open[$0] }
+        }
+    }
+
+    /// The fewest cells `node` takes along its stack's axis: a
+    /// `Spacer(minLength:)`'s minimum, seen through what imposes no size on
+    /// it, and 0 for anything else.
+    static func flexMinimum(of node: AttributeNode) -> Int {
+        if case .primitive(.spacer) = node.kind { return max(0, node.spacerMinLength ?? 0) }
+        return flexBearingChild(of: node).map(flexMinimum) ?? 0
+    }
+
     static func renderVStack(_ children: [AttributeNode], info: LayoutInfo,
                              into buffer: inout CellBuffer, context: RenderContext) {
         let spacing = info.spacing
@@ -493,7 +533,9 @@ public enum GraphRenderer {
         // Gaps are spent before the flexible children divide what is left,
         // or a spacer would swallow the space the author asked to keep empty.
         let remaining = max(0, context.rect.height - totalContentHeight - gaps)
-        let perFlex = weightedDistribution(weights: flexWeights, available: remaining)
+        let perFlex = flexDistribution(weights: flexWeights,
+                                       minimums: flexIndices.map { flexMinimum(of: children[$0]) },
+                                       available: remaining)
         var flexHeightByIndex: [Int: Int] = [:]
         for (slot, idx) in flexIndices.enumerated() {
             flexHeightByIndex[idx] = perFlex[slot]
@@ -808,7 +850,9 @@ public enum GraphRenderer {
 
         // See the vertical twin: gaps come out before flex divides the rest.
         let remaining = max(0, availableWidth - totalContentWidth - gaps)
-        let perFlex = weightedDistribution(weights: flexWeights, available: remaining)
+        let perFlex = flexDistribution(weights: flexWeights,
+                                       minimums: flexIndices.map { flexMinimum(of: children[$0]) },
+                                       available: remaining)
         for (slot, idx) in flexIndices.enumerated() {
             childWidths[idx] = perFlex[slot]
         }

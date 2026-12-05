@@ -103,6 +103,13 @@ SwiftUI's default gap is a few points; the smallest gap here is a whole
 blank row or column, a visible design decision rather than a hairline. Ask
 for one with `spacing: 1`.
 
+### A spacer can shrink to nothing
+
+`Spacer()` gives way entirely when its stack is squeezed, so the views on
+either side of it meet. SwiftUI's keeps a small system-chosen gap. Ask for
+one with `Spacer(minLength: 1)`: the length is a count of cells, columns in
+an `HStack` and rows in a `VStack`.
+
 ### Padding is one cell
 
 `.padding()` insets each side by one cell, and `.padding(.horizontal)` by

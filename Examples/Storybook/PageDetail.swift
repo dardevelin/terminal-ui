@@ -107,10 +107,25 @@ struct PreviewPane: TerminalView {
                 }
             }
         case .spacer:
-            HStack {
-                Text("[left]").foreground(.yellow)
-                Spacer()
-                Text("[right]").foreground(.yellow)
+            VStack(spacing: 1) {
+                HStack {
+                    Text("[left]").foreground(.yellow)
+                    Spacer()
+                    Text("[right]").foreground(.yellow)
+                }
+                VStack {
+                    Text("squeezed to 10 cells:").foreground(.gray)
+                    HStack {
+                        Text("Save")
+                        Spacer()
+                        Text("ctrl-s")
+                    }.frame(width: 10)
+                    HStack {
+                        Text("Save")
+                        Spacer(minLength: 2)
+                        Text("ctrl-s")
+                    }.frame(width: 10).wrap(.none)
+                }
             }
         case .divider:
             VStack {

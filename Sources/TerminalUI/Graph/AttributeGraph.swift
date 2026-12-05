@@ -743,8 +743,13 @@ public final class AttributeGraph: @unchecked Sendable {
                 return true
             }
         }
-        if view is Spacer {
+        if let spacer = view as? Spacer {
             if case .primitive(.spacer) = node.kind {
+                if node.spacerMinLength != spacer.minLength {
+                    node.spacerMinLength = spacer.minLength
+                    invalidateMeasurementCache(from: node)
+                    changed = true
+                }
                 node.isDirty = false
                 return true
             }
@@ -1589,8 +1594,10 @@ public final class AttributeGraph: @unchecked Sendable {
         if let text = view as? Text {
             return AttributeNode(id: id, kind: .primitive(.text(text.spans)))
         }
-        if view is Spacer {
-            return AttributeNode(id: id, kind: .primitive(.spacer))
+        if let spacer = view as? Spacer {
+            let node = AttributeNode(id: id, kind: .primitive(.spacer))
+            node.spacerMinLength = spacer.minLength
+            return node
         }
         if let bar = view as? ProgressBar {
             return AttributeNode(id: id, kind: .primitive(
