@@ -39,6 +39,9 @@ These work as SwiftUI's do, under the same names:
 - `.alert` and `.confirmationDialog`, bound to an `isPresented` flag.
 - `List` over data or with rows written out, `ForEach`es among them, with
   one row selected or a `Set` of them.
+- `TabView` of `Tab`s, its selection any `Hashable` value that a tab's
+  `value:` or `.tag(_:)` names, with `if`, `else` and `ForEach` among the
+  tabs.
 - Your own modifiers: a ``ViewModifier`` with `body(content:)`, applied
   with `.modifier(_:)`, holding state of its own.
 - `.onSubmit`, `.keyboardShortcut`, and `onKeyPress` for one key, a set of
@@ -173,6 +176,18 @@ nothing is pushed, otherwise the top screen. SwiftUI keeps every level
 mounted. Only the top screen is ever visible, so the difference shows in
 one place: a covered level's `@TerminalState` starts again when you return
 to it. Keep what must survive in a model above the stack.
+
+### A tab view mounts the tab shown
+
+A ``TabView`` keeps only the selected tab's pane mounted. SwiftUI keeps
+every tab it has shown. Only one pane is ever visible, so the difference
+shows in one place: a pane's `@TerminalState` starts again when you choose
+its tab again. Keep what must survive in a model above the tab view. The
+pane shown keeps its state while tabs before it come and go.
+
+A tab with no value of the selection's type, neither a `value:` nor a
+`.tag(_:)`, is drawn in the bar but cannot be chosen, as an untagged
+`List` row cannot. With no selection given, every tab can be chosen.
 
 ### Shortcuts hold Control
 

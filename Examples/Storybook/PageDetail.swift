@@ -483,13 +483,7 @@ struct PreviewPane: TerminalView {
                       TableColumn("Color") { "\($0.color)" },
                   ])
         case .tabView:
-            TabView(selection: Binding(get: { state.tabSelection },
-                                        set: { state.tabSelection = $0 })) {
-                Tab("First") { Text("first page content") }
-                Tab("Second") { Text("second page content") }
-                Tab("Third") { Text("third page content") }
-            }
-            .frame(height: 6)
+            StorybookMailTabs()
         case .treeView:
             TreeView(
                 demoTreeRoots,
@@ -1491,6 +1485,34 @@ struct StorybookCollapsible: ViewModifier {
         VStack {
             Button((isOpen ? "▾ " : "▸ ") + title) { isOpen.toggle() }
             if isOpen { content.padding(.leading, 2) }
+        }
+    }
+}
+
+/// The TabView page's preview: tabs chosen by value, one an `if` puts in.
+struct StorybookMailTabs: TerminalView {
+    enum Mailbox: Hashable { case inbox, drafts, sent }
+    @TerminalState var mailbox = Mailbox.sent
+    @TerminalState var showsDrafts = false
+
+    var body: some TerminalView {
+        VStack(spacing: 1) {
+            TabView(selection: $mailbox) {
+                Tab("Inbox", value: Mailbox.inbox) {
+                    Text("3 unread messages")
+                }
+                if showsDrafts {
+                    Tab("Drafts", value: Mailbox.drafts) {
+                        Text("1 unsent reply")
+                    }
+                }
+                Tab("Sent", value: Mailbox.sent) {
+                    Text("12 sent messages")
+                }
+            }
+            .frame(height: 3)
+            Toggle("Show drafts", isOn: $showsDrafts)
+            Text("selection: \(mailbox)").foreground(.gray)
         }
     }
 }

@@ -1,26 +1,33 @@
-/// A descriptor for a single tab — holds a label and a content builder closure.
-/// Used with ``TabView`` to define tabbed content.
+/// One tab of a ``TabView``: the label its bar shows and the pane shown
+/// while it is selected.
 ///
-/// `Tab` is declarative data, not a view: it renders nothing on its own
-/// and only means something inside a ``TabView`` builder block, where
-/// ``TabBuilder`` collects it.
+/// A tab is chosen by a value, as in SwiftUI: the `value:` it is made
+/// with, or a `.tag(_:)` on it. In a ``ForEach``, its element's id is its
+/// value unless it has one of its own.
 ///
-/// Usage:
 /// ```swift
-/// TabView {
-///     Tab("First") { Text("first page content") }
-///     Tab("Second") { Text("second page content") }
-///     Tab("Third") { Text("third page content") }
+/// TabView(selection: $mailbox) {
+///     Tab("Inbox", value: Mailbox.inbox) { InboxView() }
+///     Tab("Sent") { SentView() }.tag(Mailbox.sent)
+///     ForEach(folders) { folder in
+///         Tab(folder.name) { FolderView(folder) }
+///     }
 /// }
 /// ```
-public struct Tab<Content: TerminalView> {
+///
+/// A tab is a view so that `.tag(_:)` and ``ForEach`` take it, but it
+/// means something only inside a ``TabView``'s block, where ``TabBuilder``
+/// collects it. Anywhere else it draws its pane.
+public struct Tab<Content: TerminalView>: TerminalView {
     /// The text shown in the tab bar. Rendered with one cell of padding
     /// each side; its width counts toward tab-bar overflow.
     public let label: String
     /// The pane shown while this tab is selected.
     public let content: Content
+    /// The value that selects this tab, when it was made with one.
+    let value: AnyHashable?
 
-    /// Creates a tab descriptor for a ``TabView`` block.
+    /// Creates a tab for a ``TabView`` block.
     ///
     /// - Parameters:
     ///   - label: the tab-bar text. Keep it short — long labels push
@@ -29,7 +36,24 @@ public struct Tab<Content: TerminalView> {
     public init(_ label: String, @TerminalViewBuilder content: () -> Content) {
         self.label = label
         self.content = content()
+        self.value = nil
     }
+
+    /// Creates a tab that a ``TabView``'s selection chooses by `value`, as
+    /// SwiftUI's `Tab(_:value:content:)` is.
+    ///
+    /// - Parameters:
+    ///   - label: the tab-bar text.
+    ///   - value: the selection's value while this tab is selected.
+    ///   - content: the pane to show while this tab is selected.
+    public init<Value: Hashable>(_ label: String, value: Value, @TerminalViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+        self.value = AnyHashable(value)
+    }
+
+    @_documentation(visibility: internal)
+    public var body: some TerminalView { content }
 }
 
 /// Storage for a type-erased tab — extracts the label
@@ -37,36 +61,77 @@ public struct Tab<Content: TerminalView> {
 ///
 /// Exists because a `TabView`'s tabs hold heterogeneous content types;
 /// erasing each ``Tab`` to a descriptor lets ``TabBuilder`` collect them
-/// into one flat array. Normally produced by the builder — construct one
-/// directly only when assembling tabs dynamically outside a builder block
-/// (e.g. mapping a runtime collection into tabs).
+/// into one flat array. Normally produced by the builder: tabs made from a
+/// runtime collection are a ``ForEach`` of ``Tab``s. A descriptor made
+/// directly has no value, so a selection of values passes it over.
 public struct TabDescriptor {
     /// The text shown in the tab bar.
     public let label: String
     /// The tab's pane, type-erased for storage alongside other tabs.
     public let content: any TerminalView
+    /// The value that selects the tab — its `value:`, its tag or, in a
+    /// ``ForEach``, its element's id — or nil for a tab with none.
+    let tag: AnyHashable?
+    /// Where the tab was written, which keeps its pane's state while tabs
+    /// before it come and go.
+    let key: BuilderItemKey
 
     /// Creates a type-erased descriptor directly — the escape hatch for
-    /// assembling tabs from runtime data outside a builder block.
+    /// assembling tabs outside a builder block.
     ///
     /// - Parameters:
     ///   - label: the tab-bar text.
     ///   - content: the pane to show while this tab is selected.
     public init(label: String, content: any TerminalView) {
+        self.init(label: label, content: content, tag: nil, key: BuilderItemKey(path: [], element: nil))
+    }
+
+    init(label: String, content: any TerminalView, tag: AnyHashable?, key: BuilderItemKey) {
         self.label = label
         self.content = content
+        self.tag = tag
+        self.key = key
+    }
+
+    /// `tab`, chosen by `tag` if it has one and by its own value otherwise;
+    /// `element` is its ``ForEach`` element's id.
+    init<C: TerminalView>(_ tab: Tab<C>, tag: AnyHashable? = nil, element: AnyHashable? = nil) {
+        self.init(label: tab.label, content: tab.content, tag: tag ?? tab.value,
+                  key: BuilderItemKey(path: [], element: element))
+    }
+
+    /// The same tab, written at `position` of the block around it.
+    func placed(at position: Int) -> TabDescriptor {
+        TabDescriptor(label: label, content: content, tag: tag,
+                      key: BuilderItemKey(path: [position] + key.path, element: key.element))
     }
 }
 
-/// Result builder that collects ``Tab`` instances into a flat array of
-/// ``TabDescriptor``s. Accepts `Tab` values of differing content types in
-/// one block — the erasure happens here, per expression.
+/// Result builder that collects a ``TabView``'s ``Tab``s into a flat
+/// array of ``TabDescriptor``s. Accepts tabs of differing content types in
+/// one block — the erasure happens here, per expression — tagged or not,
+/// in `if`, `else` and ``ForEach``.
 @resultBuilder
 public struct TabBuilder {
     /// Concatenates the block's per-expression descriptor lists in source
-    /// order.
+    /// order, noting each one's place in the block.
     public static func buildBlock(_ tabs: [TabDescriptor]...) -> [TabDescriptor] {
-        tabs.flatMap { $0 }
+        tabs.enumerated().flatMap { position, written in written.map { $0.placed(at: position) } }
+    }
+
+    /// The tabs of an `if` without an `else`, while its condition holds.
+    public static func buildOptional(_ tabs: [TabDescriptor]?) -> [TabDescriptor] {
+        (tabs ?? []).map { $0.placed(at: 0) }
+    }
+
+    /// The tabs of an `if` whose condition holds.
+    public static func buildEither(first tabs: [TabDescriptor]) -> [TabDescriptor] {
+        tabs.map { $0.placed(at: 0) }
+    }
+
+    /// The tabs of an `else`.
+    public static func buildEither(second tabs: [TabDescriptor]) -> [TabDescriptor] {
+        tabs.map { $0.placed(at: 1) }
     }
 
     /// Accepts an already-erased ``TabDescriptor`` expression.
@@ -77,7 +142,35 @@ public struct TabBuilder {
     /// Accepts a typed ``Tab`` expression, erasing its content here so
     /// tabs of different content types coexist in one block.
     public static func buildExpression<C: TerminalView>(_ tab: Tab<C>) -> [TabDescriptor] {
-        [TabDescriptor(label: tab.label, content: tab.content)]
+        [TabDescriptor(tab)]
+    }
+
+    /// Accepts a tab with a `.tag(_:)`, which selects it.
+    public static func buildExpression<Tag: Hashable, C: TerminalView>(
+        _ tab: TaggedView<Tag, Tab<C>>
+    ) -> [TabDescriptor] {
+        [TabDescriptor(tab.content, tag: AnyHashable(tab.tag))]
+    }
+
+    /// Accepts a ``ForEach`` of tabs: a tab for each element, selected by
+    /// its value if it was made with one and by its element's id otherwise.
+    public static func buildExpression<Data, C: TerminalView>(_ tabs: ForEach<Data, Tab<C>>) -> [TabDescriptor] {
+        tabs.data.map { element in
+            let tab = tabs.content(element)
+            let id = tabs.rowID(element)
+            return TabDescriptor(tab, tag: tab.value ?? id, element: id)
+        }
+    }
+
+    /// Accepts a ``ForEach`` of tagged tabs: a tab for each element,
+    /// selected by its tag rather than its element's id.
+    public static func buildExpression<Data, Tag: Hashable, C: TerminalView>(
+        _ tabs: ForEach<Data, TaggedView<Tag, Tab<C>>>
+    ) -> [TabDescriptor] {
+        tabs.data.map { element in
+            let tagged = tabs.content(element)
+            return TabDescriptor(tagged.content, tag: AnyHashable(tagged.tag), element: tabs.rowID(element))
+        }
     }
 }
 
@@ -94,11 +187,13 @@ public struct TabBuilder {
 /// The tab bar occupies one terminal row, a ``Divider`` sits beneath it,
 /// and the selected pane fills the rest of the container. Only the
 /// selected pane exists in the layout graph — switching tabs rebuilds the
-/// content subtree, so inactive panes cost nothing per frame. Reach for
+/// content subtree, so inactive panes cost nothing per frame, and a pane's
+/// `@TerminalState` starts again when its tab is chosen again. Reach for
 /// `TabView` when panes are alternatives sharing one region; use
 /// ``SplitView`` when they should be visible side by side.
 ///
-/// Usage with builder pattern (selection managed internally):
+/// With no selection, the tab view keeps its own, starting at the first
+/// tab:
 /// ```swift
 /// TabView {
 ///     Tab("First") { Text("first page content") }
@@ -107,80 +202,139 @@ public struct TabBuilder {
 /// }
 /// ```
 ///
-/// Usage with selection binding, for driving or observing the selected
-/// index from app state:
+/// A selection names a tab by value, as SwiftUI's does: a tab's `value:`,
+/// its `.tag(_:)`, or in a ``ForEach`` its element's id. Tabs come and go
+/// with `if` and `else`, and the selection stays on its tab when one
+/// before it leaves:
 /// ```swift
-/// @TerminalState var tab = 0
-/// TabView(selection: $tab) {
-///     Tab("First") { Text("first page content") }
-///     Tab("Second") { Text("second page content") }
+/// @TerminalState var mailbox = Mailbox.inbox
+/// TabView(selection: $mailbox) {
+///     Tab("Inbox", value: Mailbox.inbox) { InboxView() }
+///     if showsDrafts {
+///         Tab("Drafts", value: Mailbox.drafts) { DraftsView() }
+///     }
+///     Tab("Sent", value: Mailbox.sent) { SentView() }
 /// }
 /// ```
+///
+/// A tab with no value of the selection's type is drawn in the bar but
+/// passed over by the arrows, the digits and the mouse, as an untagged row
+/// of a ``List`` is. While the selection names no tab, the first tab it
+/// can name is shown, and the selection is left as it is.
 public struct TabView: TerminalView {
     let tabs: [TabDescriptor]
-    let selectionBinding: Binding<Int>?
+    /// How an app's binding reads and writes the selection; nil while the
+    /// tab view keeps its own.
+    let selection: TabSelection?
 
-    @TerminalState var internalSelection = 0
+    /// The selection the tab view keeps when given none: where the chosen
+    /// tab was written, so it stays chosen as tabs before it come and go.
+    @TerminalState var ownedSelection: BuilderItemKey? = nil
 
-    /// Create a TabView with automatic internal selection management.
+    /// Create a TabView that keeps its own selection, starting at the first
+    /// tab.
     ///
     /// - Parameter content: the tabs, declared with ``Tab`` (or raw
     ///   ``TabDescriptor`` values), in bar order.
     public init(@TabBuilder content: () -> [TabDescriptor]) {
         self.tabs = content()
-        self.selectionBinding = nil
+        self.selection = nil
     }
 
-    /// Create a TabView with an external selection binding.
+    /// Create a TabView whose selection names a tab by value.
     ///
     /// - Parameters:
-    ///   - selection: binding to the selected tab index. Out-of-range
-    ///     values are clamped when read, so a stale index cannot crash
-    ///     after tabs change count.
-    ///   - content: the tabs, declared with ``Tab`` (or raw
-    ///     ``TabDescriptor`` values), in bar order.
-    public init(selection: Binding<Int>, @TabBuilder content: () -> [TabDescriptor]) {
+    ///   - selection: the selected tab's value: its `value:`, its
+    ///     `.tag(_:)` or, in a ``ForEach``, its element's id. Tabs with no
+    ///     value of this type cannot be selected.
+    ///   - content: the tabs, in bar order.
+    public init<SelectionValue: Hashable>(
+        selection: Binding<SelectionValue>,
+        @TabBuilder content: () -> [TabDescriptor]
+    ) {
         self.tabs = content()
-        self.selectionBinding = selection
+        self.selection = .value(selection)
     }
 
-    /// The currently selected index — reads from binding or internal state.
-    var selectedIndex: Int {
-        let raw = selectionBinding?.get() ?? internalSelection
-        guard !tabs.isEmpty else { return 0 }
-        return max(0, min(tabs.count - 1, raw))
+    /// Create a TabView whose selection is an `Int`.
+    ///
+    /// - Parameters:
+    ///   - selection: when any tab has an `Int` value, the selected tab's
+    ///     value, as for any other type. Otherwise the selected tab's
+    ///     index, counted from 0; out-of-range values are clamped when
+    ///     read, so a stale index cannot crash after tabs change count.
+    ///   - content: the tabs, in bar order.
+    public init(selection: Binding<Int>, @TabBuilder content: () -> [TabDescriptor]) {
+        let tabs = content()
+        self.tabs = tabs
+        self.selection = tabs.contains { $0.tag?.base is Int } ? .value(selection) : .index(selection)
     }
 
     @_documentation(visibility: internal)
     public var body: some TerminalView {
-        let selected = selectedIndex
-        let tabCount = tabs.count
-        let selBinding = selectionBinding
-        let internalBinding = $internalSelection
+        let tabs = tabs
+        let selection = selection ?? .key($ownedSelection)
+        let selectable = tabs.map(selection.accepts)
+        let shown = selection.position(tabs) ?? selectable.firstIndex(of: true) ?? 0
 
         VStack {
-            // Tab bar
             TabBar(
                 tabs: tabs,
-                selected: selected,
-                onSelect: { [selBinding, internalBinding, tabCount] index in
-                    guard tabCount > 0 else { return }
-                    let clamped = max(0, min(tabCount - 1, index))
-                    if let binding = selBinding {
-                        binding.set(clamped)
-                    } else {
-                        internalBinding.set(clamped)
-                    }
-                }
+                selected: shown,
+                selectable: selectable,
+                onSelect: { index in selection.choose(tabs[index], index) }
             )
 
             Divider()
 
-            // Active tab content — uses _TabContentRelay for type erasure
-            if tabCount > 0 {
-                _TabContentRelay(view: tabs[selected].content)
+            // Keyed by where the tab was written, so two tabs whose panes
+            // are of one type do not share a pane's state, and the pane
+            // shown keeps its state while tabs before it come and go.
+            if !tabs.isEmpty {
+                _TabContentRelay(view: tabs[shown].content)
+                    .id(tabs[shown].key)
             }
         }
+    }
+}
+
+/// How a ``TabView`` reads and writes the tab chosen: by value through an
+/// app's binding, by index through an `Int` binding of untagged tabs, or
+/// by place in its own state.
+struct TabSelection {
+    /// The position of the tab the selection names, or nil when it names
+    /// none of them.
+    let position: ([TabDescriptor]) -> Int?
+    /// Whether the selection can name a tab.
+    let accepts: (TabDescriptor) -> Bool
+    /// Makes the tab at a position the selection.
+    let choose: (TabDescriptor, Int) -> Void
+
+    static func value<Value: Hashable>(_ binding: Binding<Value>) -> TabSelection {
+        TabSelection(
+            position: { tabs in
+                let current = binding.get()
+                // An untagged tab never matches, not even a nil optional.
+                return tabs.firstIndex { ($0.tag?.base as? Value) == current }
+            },
+            accepts: { $0.tag?.base is Value },
+            choose: { tab, _ in
+                if let value = tab.tag?.base as? Value { binding.set(value) }
+            })
+    }
+
+    static func index(_ binding: Binding<Int>) -> TabSelection {
+        TabSelection(
+            position: { tabs in tabs.isEmpty ? nil : max(0, min(tabs.count - 1, binding.get())) },
+            accepts: { _ in true },
+            choose: { _, position in binding.set(position) })
+    }
+
+    static func key(_ binding: Binding<BuilderItemKey?>) -> TabSelection {
+        TabSelection(
+            position: { tabs in binding.get().flatMap { key in tabs.firstIndex { $0.key == key } } },
+            accepts: { _ in true },
+            choose: { tab, _ in binding.set(tab.key) })
     }
 }
 
@@ -191,6 +345,8 @@ public struct TabView: TerminalView {
 struct TabBar: TerminalView {
     let tabs: [TabDescriptor]
     let selected: Int
+    /// Whether each tab can be chosen; the rest are drawn and passed over.
+    let selectable: [Bool]
     let onSelect: (Int) -> Void
 
     @TerminalEnvironment(\.theme) private var theme
@@ -212,18 +368,16 @@ struct TabBar: TerminalView {
             }
             .focusable()
             .onClick { relX, _ in
-                for region in layout.hitRegions {
-                    if relX >= region.startX && relX < region.endX {
-                        onSelect(region.tabIndex)
-                        return
-                    }
+                for region in layout.hitRegions where relX >= region.startX && relX < region.endX {
+                    if selectable[region.tabIndex] { onSelect(region.tabIndex) }
+                    return
                 }
             }
             .onKeyPress { event in
                 Self.handleKeyPress(
                     event: event,
                     selected: selected,
-                    tabCount: tabs.count,
+                    selectable: selectable,
                     onSelect: onSelect
                 )
             }
@@ -329,59 +483,27 @@ struct TabBar: TerminalView {
     static func handleKeyPress(
         event: KeyEvent,
         selected: Int,
-        tabCount: Int,
+        selectable: [Bool],
         onSelect: (Int) -> Void
     ) -> KeyEventResult {
-        guard tabCount > 0, !event.isModifiedNavigation else { return .ignored }
+        guard !event.isModifiedNavigation else { return .ignored }
+        let choosable = selectable.indices.filter { selectable[$0] }
 
+        let target: Int?
         switch event.key {
-        case .left:
-            if selected > 0 {
-                onSelect(selected - 1)
-                return .handled
-            }
-            return .ignored
-
-        case .right:
-            if selected < tabCount - 1 {
-                onSelect(selected + 1)
-                return .handled
-            }
-            return .ignored
-
-        case .home:
-            onSelect(0)
-            return .handled
-
-        case .end:
-            onSelect(tabCount - 1)
-            return .handled
-
-        case .character(let c) where event.modifiers.contains(.ctrl):
-            // Ctrl+1 through Ctrl+9
-            if let digit = c.wholeNumberValue, digit >= 1, digit <= 9 {
-                let index = digit - 1
-                if index < tabCount {
-                    onSelect(index)
-                    return .handled
-                }
-            }
-            return .ignored
-
-        case .character(let c):
-            // Plain digit keys 1-9 when tab bar is focused
-            if let digit = c.wholeNumberValue, digit >= 1, digit <= 9 {
-                let index = digit - 1
-                if index < tabCount {
-                    onSelect(index)
-                    return .handled
-                }
-            }
-            return .ignored
-
-        default:
-            return .ignored
+        case .left: target = choosable.last { $0 < selected }
+        case .right: target = choosable.first { $0 > selected }
+        case .home: target = choosable.first
+        case .end: target = choosable.last
+        // A digit names a tab by its place in the bar, plain or with Ctrl.
+        case .character(let character):
+            guard let digit = character.wholeNumberValue, (1...9).contains(digit) else { return .ignored }
+            target = choosable.contains(digit - 1) ? digit - 1 : nil
+        default: target = nil
         }
+        guard let target else { return .ignored }
+        onSelect(target)
+        return .handled
     }
 }
 

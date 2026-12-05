@@ -598,29 +598,42 @@ def storybook_list_rows_select_several(app: Client) -> None:
     assert_true(chosen() == "chosen: [0, 1, 100, 101]", f"a heading cannot be chosen: {chosen()!r}")
 
 
-def storybook_tabview_cycles_tabs(app: Client) -> None:
-    """TabView preview has three tabs: First/Second/Third. When the tab
-    bar is focused, ← / → switch tabs, as does pressing a digit 1-9.
-    Page index 16."""
+def storybook_tabview_selects_by_value(app: Client) -> None:
+    """The TabView page's tabs are chosen by value: Inbox, Sent, and Drafts
+    between them while its toggle is on. The arrows, Home/End and a digit
+    write the value of the tab they reach, the selection stays on Sent as
+    Drafts comes in before it, and a selection whose tab left names no tab:
+    the first is shown and the selection is left alone."""
     app.goto_page("TabView")
-    app.send_key("tab")  # sidebar → preview (tab bar focused)
-    # Default tab selection is 0 → "first page content".
-    assert_true(
-        "first page content" in app.text(),
-        "initial TabView should show First content",
-    )
-    # Right arrow advances to the second tab.
-    app.send_key("right")
-    assert_true(
-        "second page content" in app.text(),
-        "after → TabView should show Second content",
-    )
-    # Digit "3" jumps directly to Third.
-    app.send_key("3")
-    assert_true(
-        "third page content" in app.text(),
-        "digit 3 should jump directly to Third tab",
-    )
+    preview = app.preview_text()
+    assert_true("12 sent messages" in preview and "selection: sent" in preview,
+                f"the page should open on Sent: {preview!r}")
+    assert_true("Drafts" not in preview, f"Drafts should be hidden: {preview!r}")
+    app.send_key("tab")
+    app.send_key("left")
+    preview = app.preview_text()
+    assert_true("3 unread messages" in preview and "selection: inbox" in preview,
+                f"← should choose Inbox by its value: {preview!r}")
+    app.send_key("2")
+    assert_true("selection: sent" in app.preview_text(),
+                f"the digit 2 should choose the second tab: {app.preview_text()!r}")
+    app.send_key("tab")
+    app.send_key(" ")
+    preview = app.preview_text()
+    assert_true("Drafts" in preview, f"the toggle should put Drafts in: {preview!r}")
+    assert_true("12 sent messages" in preview and "selection: sent" in preview,
+                f"the selection should stay on Sent as Drafts comes in: {preview!r}")
+    app.send_key("tab", "shift")
+    app.send_key("left")
+    preview = app.preview_text()
+    assert_true("1 unsent reply" in preview and "selection: drafts" in preview,
+                f"← from Sent should choose Drafts: {preview!r}")
+    app.send_key("tab")
+    app.send_key(" ")
+    preview = app.preview_text()
+    assert_true("Drafts" not in preview, f"the toggle should take Drafts out: {preview!r}")
+    assert_true("3 unread messages" in preview and "selection: drafts" in preview,
+                f"with its tab gone, the first tab shows and the selection stays: {preview!r}")
 
 
 def storybook_treeview_expand_collapse(app: Client) -> None:
@@ -4068,7 +4081,7 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.prompt_prefix_follows_focus", "Storybook", storybook_prompt_prefix_follows_focus),
     SmokeCase("storybook.list_selection_advances", "Storybook", storybook_list_selection_advances),
     SmokeCase("storybook.list_rows_select_several", "Storybook", storybook_list_rows_select_several),
-    SmokeCase("storybook.tabview_cycles_tabs", "Storybook", storybook_tabview_cycles_tabs),
+    SmokeCase("storybook.tabview_selects_by_value", "Storybook", storybook_tabview_selects_by_value),
     SmokeCase("storybook.treeview_expand_collapse", "Storybook", storybook_treeview_expand_collapse),
     SmokeCase("storybook.sidebar_autoscrolls_with_selection", "Storybook", storybook_sidebar_autoscrolls_with_selection),
     SmokeCase("storybook.textarea_accepts_input", "Storybook", storybook_textarea_accepts_input),
