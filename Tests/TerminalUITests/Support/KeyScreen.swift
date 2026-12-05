@@ -15,6 +15,8 @@ final class KeyScreen<V: TerminalView> {
     private(set) var frameworkEscapes = 0
     /// Times the framework's Ctrl+C default (quit) ran.
     private(set) var frameworkQuits = 0
+    /// The last frame drawn, one string per line.
+    private(set) var rows: [String] = []
 
     init(width: Int = 40, height: Int = 10, _ view: @escaping () -> V) {
         self.view = view
@@ -38,6 +40,7 @@ final class KeyScreen<V: TerminalView> {
             }
         }
         engine.rebuildIndex(root: graph.root!)
+        rows = buffer.rowTexts
     }
 
     /// Moves focus as Tab does, `count` times from where it is.

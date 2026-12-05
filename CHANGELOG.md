@@ -6,6 +6,18 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **A text area keeps its own editing state, as SwiftUI's `TextEditor`
+  does.** `TextArea(text: $source)` binds the document and nothing else:
+  the caret, selection, scroll and undo history live in the editor's own
+  view state, kept from frame to frame and apart for each editor, and
+  start fresh when it appears again. It takes every other argument the
+  bound form does, and behaves as that form given a fresh `TextAreaState`.
+  Bind one with `TextArea(text:state:)`, as before, to read or set the
+  caret from the app or keep the history while the editor is away.
+  `TextArea.state` is now that binding or the editor's own.
+
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 
 A minor release over 2.11.0. An app writes its own modifiers as SwiftUI's

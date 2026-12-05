@@ -287,8 +287,6 @@ struct PreviewPane: TerminalView {
         case .textArea:
             TextArea(text: Binding(get: { state.textAreaContent },
                                      set: { state.textAreaContent = $0 }),
-                     state: Binding(get: { state.textAreaState },
-                                      set: { state.textAreaState = $0 }),
                      lineNumbers: true,
                      visibleHeight: 6)
         case .toggle:

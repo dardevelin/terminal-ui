@@ -66,7 +66,6 @@ final class StorybookState {
     var morseScroll: Int = 0
     // Extra state for previously-stub pages
     var textAreaContent: String = "Hello\nThis is a TextArea.\nTry typing, arrows, and Enter."
-    var textAreaState: TextAreaState = TextAreaState()
     var promptValue: String = ""
     var promptState: PromptInputState = PromptInputState()
     var promptSubmitted: String = "(nothing yet)"

@@ -58,7 +58,7 @@ TerminalUI side by side without a clash:
 | `@Environment` | ``TerminalEnvironment`` (`@TerminalEnvironment`) |
 | `@FocusState` | ``TerminalFocusState`` (`@TerminalFocusState`), with `.focused(_:)` |
 | `TextField` | ``TextInput`` |
-| `TextEditor` | ``TextArea`` |
+| `TextEditor(text:)` | ``TextArea``, `TextArea(text:)` |
 | `ProgressView` | ``ProgressBar`` |
 | `OutlineGroup`, `List(children:)` | ``TreeView`` |
 | `.foregroundStyle`, `.foregroundColor` | `.foreground(_:)` |
