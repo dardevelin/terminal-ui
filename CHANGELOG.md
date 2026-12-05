@@ -6,6 +6,19 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.13.0] — 2026-12-05 — Layout, shapes and type erasure
+
+A minor release over 2.12.0. SwiftUI's layout modifiers arrive —
+`.offset`, `.hidden`, `.fixedSize` and `.layoutPriority` — with
+`Spacer(minLength:)` and a `ScrollView` that scrolls both ways. `Color` is
+a view, and `Rectangle`, `RoundedRectangle`, `Circle`, `Ellipse`, `Capsule`
+and an app's own `Shape`s fill and stroke. `AnyView` erases a view's type.
+`TabView` selects by value, with `if` and `ForEach` among its tabs; a
+`DisclosureGroup` and a `TextArea` keep their own state when given no
+binding. An app written for 2.12 compiles unchanged, with one exception:
+`ScrollAxis` is now a name for `Axis.Set`, so a `switch` over one that
+lists `.horizontal` and `.vertical` with no `default` adds one.
+
 ### Added
 
 - **`Spacer` takes a minimum length, as SwiftUI's does.**
@@ -2277,7 +2290,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.13.0...HEAD
+[2.13.0]: https://github.com/dardevelin/terminal-ui/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/dardevelin/terminal-ui/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/dardevelin/terminal-ui/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/dardevelin/terminal-ui/compare/v2.9.0...v2.10.0
