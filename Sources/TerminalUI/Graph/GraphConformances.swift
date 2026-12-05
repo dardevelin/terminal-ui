@@ -330,7 +330,6 @@ extension ConditionalView: _GraphConditional {
             // validator returns an error), and without walking up here
             // the parent's `cachedHeight` stays at the pre-flip value —
             // the harness exposed this as a missing "missing @" row.
-            graph.changed = true
             // Fire onDisappear on the outgoing branch's subtree before
             // dropping it. Without this, an .onDisappear inside
             // a conditional that flips wouldn't fire.

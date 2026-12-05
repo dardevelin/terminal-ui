@@ -88,6 +88,16 @@ private struct Toggled: TerminalView {
 @MainActor
 struct TimelineViewTests {
 
+    @Test func aDueTimelineAsksForAFrameEvenWhenItShowsTheSame() {
+        let harness = Harness()
+        harness.update(TimelineView(.periodic(from: harness.clock.now, by: 1)) { _ in Text("constant") })
+        #expect(!harness.frame(), "nothing is due before the first second")
+
+        harness.clock.advance(by: 1)
+        #expect(harness.frame())
+        #expect(harness.text == "constant")
+    }
+
     @Test func anAnimationDrawsAgainOnTheNextFrameWithTheFramesDate() {
         let harness = Harness()
         harness.update(TimelineView(.animation) { context in Text(seconds(context.date)) })

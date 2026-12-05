@@ -1145,7 +1145,7 @@ public final class TerminalRuntime<RootView: TerminalView> {
     }
 
     private func renderDiffFrameBody(buildStart: UInt64, structuralRebuild: Bool, needsWork: Bool) {
-        var graphChanged = false
+        var renderRequired = false
 
         if needsWork {
             focusEngine.clearHandlers()
@@ -1156,12 +1156,12 @@ public final class TerminalRuntime<RootView: TerminalView> {
 
             if structuralRebuild {
                 let view = inputSettling.build(buildView)
-                graphChanged = graph.update(from: view)
+                renderRequired = graph.update(from: view)
             } else {
-                // Pure state mutation — drain in place. Returns true
-                // when at least one node re-evaluated, which means
-                // the visible output may have changed.
-                graphChanged = graph.drain()
+                // Pure state mutation — drain in place. It asks for a
+                // frame when anything was due, a canvas whose renderer
+                // runs again included; the compositor finds what differs.
+                renderRequired = graph.drain()
             }
 
             if let root = graph.root {
@@ -1183,7 +1183,7 @@ public final class TerminalRuntime<RootView: TerminalView> {
             }
             if focusReadersDue {
                 GraphContext.$currentEnvironment.withValue(drawEnvironment) {
-                    graphChanged = graph.drain() || graphChanged
+                    renderRequired = graph.drain() || renderRequired
                 }
                 if let root = graph.root {
                     focusEngine.rebuildIndex(root: root)
@@ -1191,8 +1191,8 @@ public final class TerminalRuntime<RootView: TerminalView> {
                 _ = focusEngine.takeFocusStateWrites()
             }
 
-            // Render if graph changed OR if we were explicitly told to (key press, etc.)
-            if graphChanged || previousBuffer == nil || needsRender {
+            // Render if the graph asked for a frame OR if we were explicitly told to (key press, etc.)
+            if renderRequired || previousBuffer == nil || needsRender {
                 GraphContext.$currentEnvironment.withValue(drawEnvironment) {
                     drawDiffFrame(buildStart: buildStart)
                 }

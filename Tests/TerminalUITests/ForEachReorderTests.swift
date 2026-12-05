@@ -105,12 +105,12 @@ struct ForEachReorderTests {
         #expect(render(graph, width: 10, height: 3) == ["three", "two", "one"])
     }
 
-    @Test func aForEachInTheSameOrderReportsNoChange() {
+    @Test func aForEachInTheSameOrderStillAsksForAFrame() {
         let graph = AttributeGraph()
         graph.update(from: Identified(items: [alpha, beta, gamma]))
 
-        let changed = graph.update(from: Identified(items: [alpha, beta, gamma]))
-        #expect(!changed)
+        let renderRequested = graph.update(from: Identified(items: [alpha, beta, gamma]))
+        #expect(renderRequested)
     }
 
     @Test func aReorderReMeasuresTheStackHoldingTheRows() {
