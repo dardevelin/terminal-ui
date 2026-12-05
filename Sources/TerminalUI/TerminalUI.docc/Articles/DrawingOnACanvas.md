@@ -112,6 +112,29 @@ Where the renderer draws nothing the canvas is transparent, and in a
 ``ZStack`` the layers under it show. Pass `opaque: true` to blank those cells
 instead.
 
+### Shapes and colours as views
+
+A shape that needs no renderer of its own is a view. ``Rectangle``,
+``RoundedRectangle``, ``Circle``, ``Ellipse`` and ``Capsule`` are drawn
+through a canvas and fill what they are offered, as a canvas does; a
+``Color`` is a view that fills it with the colour. Write your own with
+``Shape``: give it a path for a rectangle, and it fills and strokes like
+the rest.
+
+```swift
+HStack(spacing: 2) {
+    Circle().fill(theme.success).frame(width: 6, height: 3)
+    RoundedRectangle(cornerRadius: 1).stroke(theme.accent).frame(width: 20, height: 3)
+}
+```
+
+A fill takes half cells. A stroke stays inside the shape's frame: in
+box-drawing glyphs for a rectangle, whose edges lie on cell boundaries, and
+in braille dots for anything round. A shape with no colour takes the
+foreground, ``GraphicsContext/Shading/foreground``, which a renderer of your
+own can draw with too: the colour a `.foreground` around the canvas states,
+else the theme's. The canvas draws again when that colour changes.
+
 ## Topics
 
 ### The canvas
@@ -128,6 +151,16 @@ instead.
 - ``CanvasSize``
 - ``CanvasRect``
 - ``UnitPoint``
+
+### Shapes as views
+
+- ``Shape``
+- ``ShapeView``
+- ``Rectangle``
+- ``RoundedRectangle``
+- ``Circle``
+- ``Ellipse``
+- ``Capsule``
 
 ### Block transfers
 

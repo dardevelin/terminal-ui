@@ -34,6 +34,17 @@ import TerminalInk
 /// Text("warn".fg(.yellow).bolded())
 /// Text("exact").foreground(.rgb(255, 128, 0))
 /// ```
+///
+/// A colour is also a view, as in SwiftUI: on its own it fills every cell
+/// it is offered, on both axes.
+///
+/// ```swift
+/// HStack {
+///     Text("Progress")
+///     Color.green          // takes the columns the label leaves
+/// }
+/// .frame(height: 1)
+/// ```
 public enum Color: Sendable {
     /// The terminal's own default foreground or background color
     /// (SGR 39 / 49) — whatever the emulator's theme uses when no

@@ -74,6 +74,9 @@ enum CanvasGrid {
     /// The lower half block, for a cell whose top half has no colour to
     /// give a foreground.
     static let lowerHalf: Character = "\u{2584}"
+    /// The full block, U+2588, for a cell both of whose halves show the
+    /// terminal's own text colour.
+    static let fullBlock: Character = "\u{2588}"
     /// Columns a double-width glyph covers (UAX #11 W and F).
     static let wideGlyphColumns = 2
 
@@ -88,6 +91,9 @@ enum CanvasGrid {
 struct CanvasInk: Hashable {
     var colour: Color
     var opacity: Double
+    /// The terminal's own text colour, painted in the fill plane: no
+    /// background can show it, so its samples draw as block glyphs.
+    var isTerminalForeground = false
 
     /// Hashes what `Color`'s `==` compares — how the colour is encoded —
     /// so two inks equal under it hash alike. The seventeen named colours
@@ -319,6 +325,9 @@ final class CanvasRaster {
     /// The canvas's inherited background: what a translucent fill over
     /// nothing is mixed toward.
     private(set) var inheritedGround: Color?
+    /// The foreground stated around the canvas when it was drawn, which
+    /// ``GraphicsContext/Shading/foreground`` resolved to.
+    private(set) var inheritedForeground: Color?
 
     // Scratch, reused from call to call.
     var flattened = FlattenedPath()
@@ -347,8 +356,9 @@ final class CanvasRaster {
     }
 
     /// Ready the planes for a frame of `width` × `height` cells, cleared.
-    func begin(width: Int, height: Int, inheritedGround: Color?) {
+    func begin(width: Int, height: Int, inheritedGround: Color?, inheritedForeground: Color? = nil) {
         self.inheritedGround = inheritedGround
+        self.inheritedForeground = inheritedForeground
         inks.removeSubrange(1...)
         inkIndices.removeAll(keepingCapacity: true)
         lastInk = nil
@@ -452,8 +462,10 @@ final class CanvasRaster {
         if slot < blendMemo.count, blendMemo[slot] != Self.unblended { return blendMemo[slot] }
         let groundColour = under == 0 ? inheritedGround : inks[slot].colour
         let result: UInt32
-        if let mixed = Self.blend(inks[Int(ink)].colour, opacity: opacity, over: groundColour) {
-            result = inkIndex(CanvasInk(colour: mixed, opacity: 1))
+        let painted = inks[Int(ink)]
+        if let mixed = Self.blend(painted.colour, opacity: opacity, over: groundColour) {
+            result = inkIndex(CanvasInk(colour: mixed, opacity: 1,
+                                        isTerminalForeground: painted.isTerminalForeground && mixed == painted.colour))
         } else {
             result = Self.leaveAsIs
         }
@@ -683,14 +695,32 @@ final class CanvasRaster {
                     if paintsGround { buffer[x, y] = blank }
                     continue
                 }
-                buffer[x, y] = Self.groundCell(top: topColour, bottom: bottomColour)
+                buffer[x, y] = Self.groundCell(
+                    top: topColour, bottom: bottomColour,
+                    topIsForeground: inks[Int(top)].isTerminalForeground,
+                    bottomIsForeground: inks[Int(bottom)].isTerminalForeground)
             }
         }
     }
 
     /// A cell showing `top` over `bottom`: a space when they agree, a half
-    /// block when they differ.
-    private static func groundCell(top: Color?, bottom: Color?) -> Cell {
+    /// block when they differ. A half in the terminal's own text colour is
+    /// a block glyph's foreground, since no background can show it.
+    private static func groundCell(top: Color?, bottom: Color?,
+                                   topIsForeground: Bool, bottomIsForeground: Bool) -> Cell {
+        switch (topIsForeground, bottomIsForeground) {
+        case (true, true):
+            return Cell(character: CanvasGrid.fullBlock, style: Style(
+                foreground: top, background: nil, bold: false, italic: false, underline: false))
+        case (true, false):
+            return Cell(character: CanvasGrid.upperHalf, style: Style(
+                foreground: top, background: bottom, bold: false, italic: false, underline: false))
+        case (false, true):
+            return Cell(character: CanvasGrid.lowerHalf, style: Style(
+                foreground: bottom, background: top, bold: false, italic: false, underline: false))
+        case (false, false):
+            break
+        }
         if top == bottom {
             return Cell(character: " ", style: Style(
                 foreground: nil, background: top, bold: false, italic: false, underline: false))

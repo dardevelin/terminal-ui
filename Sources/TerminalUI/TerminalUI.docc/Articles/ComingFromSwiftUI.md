@@ -48,6 +48,10 @@ These work as SwiftUI's do, under the same names:
   with `.modifier(_:)`, holding state of its own.
 - `.onSubmit`, `.keyboardShortcut`, and `onKeyPress` for one key, a set of
   keys or a set of characters.
+- `Color` as a view, filling what it is offered.
+- `Rectangle`, `RoundedRectangle`, `Circle`, `Ellipse`, `Capsule` and
+  your own ``Shape``s, with `.fill` and `.stroke`. A shape with no colour
+  takes the foreground.
 
 ## Renamed
 
@@ -142,6 +146,24 @@ frame is the point, as with a shadow or a popover, say so with
 `.border()` draws its frame in cells of its own, one on each side drawn,
 around the content. SwiftUI strokes a border inside the view's frame and
 adds no size. `.border(edges: .leading)` costs one column.
+
+### A stroke stays inside the frame
+
+`.stroke()` draws the outline inside the shape's frame, as SwiftUI's
+`strokeBorder` does, not centred on its edge: half of a centred line
+would lie in the cells outside the frame. A `Rectangle` or
+`RoundedRectangle` is outlined in box-drawing glyphs, one cell thick,
+since its edges lie on cell boundaries. Any other shape is stroked in
+braille dots. There is no `lineWidth`: for a heavier rectangle, pass a
+``BorderStyle``, as in `Rectangle().stroke(.red, style: .heavy)`.
+
+### Round shapes count a row as two columns
+
+A cell is about twice as tall as it is wide. So a `Circle` is twice as
+many columns across as it is rows down, and a `RoundedRectangle`'s
+`cornerRadius` is in rows, its corners twice as many columns across. A
+rounded rectangle's outline uses the rounded glyphs, `╭╮╰╯`, whatever its
+radius: a glyph has one curve.
 
 ### The app quits on `q` and Escape
 
@@ -244,3 +266,13 @@ depend on swift-syntax and TerminalUI depends on nothing. Write the
 
 `@TerminalEnvironment` isn't `Sendable`, so a view that reads one can't be
 captured by `.task` yet. Read the value into a local first.
+
+A shape is filled and stroked with a `Color`, not with any `ShapeStyle`:
+gradients, materials and `StrokeStyle` have no counterpart.
+
+`Color.primary`, `Color.secondary` and `Color.accentColor` aren't here.
+``Color`` is an enum, and each would be a new case: an app that switches
+over `Color` would stop compiling. Ask the theme for the role instead:
+`theme.foreground`, `theme.foregroundMuted` and `theme.accent`, read
+through `@TerminalEnvironment(\.theme)`. A shape left without a colour
+already takes the foreground.

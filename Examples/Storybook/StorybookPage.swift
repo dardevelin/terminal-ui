@@ -39,7 +39,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // Layout
     case vstack, hstack, zstack, spacer, divider, scrollview, geometryreader, widthReader, splitView, alignment
     // Primitives
-    case text, gradient, forEach, anyView, subCell, timeline, timelineView, asyncTask, capabilities
+    case text, gradient, forEach, anyView, subCell, timeline, timelineView, asyncTask, capabilities, shapes
     // Input
     case button, textInput, textArea, toggle, disclosureGroup, picker, slider, stepper, gauge, form, navigationStack, promptInput
     // Display
@@ -336,6 +336,29 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                 // Detection log shows each step:
                 ForEachWithID(caps.detectionLog, id: \\.probe) { step in
                     Text("• \\(step.probe): \\(step.result)")
+                }
+                """)
+        case .shapes: return PageInfo(id: self, category: .primitives, name: "Colour and shapes",
+            summary: "A Color is a view that fills what it is offered. Shapes fill on half cells; a stroke stays inside the frame, in box glyphs where the edges lie on cells and in braille dots elsewhere. A shape with no colour takes the foreground.",
+            code: """
+                VStack(spacing: 1) {
+                    HStack(spacing: 2) {
+                        Rectangle().stroke().frame(width: 8, height: 3)
+                        RoundedRectangle(cornerRadius: 1).stroke(.cyan).frame(width: 8, height: 3)
+                        Rectangle().stroke(.yellow, style: .double).frame(width: 8, height: 3)
+                        Ellipse().stroke(.magenta).frame(width: 12, height: 3)
+                    }
+                    HStack(spacing: 2) {
+                        Rectangle().frame(width: 8, height: 3)
+                        Circle().foreground(.yellow).frame(width: 8, height: 3)
+                        RoundedRectangle(cornerRadius: 1).fill(.blue).frame(width: 8, height: 3)
+                        Capsule().fill(.green).frame(width: 12, height: 2)
+                    }
+                    HStack(spacing: 1) {
+                        Text("Color.gray takes the rest:")
+                        Color.gray
+                    }
+                    .frame(height: 1)
                 }
                 """)
 

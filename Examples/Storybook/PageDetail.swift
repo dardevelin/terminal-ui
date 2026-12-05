@@ -280,6 +280,26 @@ struct PreviewPane: TerminalView {
                     Text("• \(step.probe): \(step.result)")
                 }
             }
+        case .shapes:
+            VStack(spacing: 1) {
+                HStack(spacing: 2) {
+                    Rectangle().stroke().frame(width: 8, height: 3)
+                    RoundedRectangle(cornerRadius: 1).stroke(.cyan).frame(width: 8, height: 3)
+                    Rectangle().stroke(.yellow, style: .double).frame(width: 8, height: 3)
+                    Ellipse().stroke(.magenta).frame(width: 12, height: 3)
+                }
+                HStack(spacing: 2) {
+                    Rectangle().frame(width: 8, height: 3)
+                    Circle().foreground(.yellow).frame(width: 8, height: 3)
+                    RoundedRectangle(cornerRadius: 1).fill(.blue).frame(width: 8, height: 3)
+                    Capsule().fill(.green).frame(width: 12, height: 2)
+                }
+                HStack(spacing: 1) {
+                    Text("Color.gray takes the rest:")
+                    Color.gray
+                }
+                .frame(height: 1)
+            }
 
         // ───── Input ─────
         case .button:

@@ -69,6 +69,29 @@ All notable changes to TerminalUI are documented here. Format based on
   does; a `TabView` with no selection keeps its own, which stays on the tab
   chosen as tabs before it come and go. `Tab` is now a view, so `.tag(_:)`
   and `ForEach` take it.
+- **A `Color` is a view, and shapes are views, as in SwiftUI.** `Color.blue`
+  written among a stack's children fills every cell it is offered, on both
+  axes, as a `Canvas` does: in a `VStack` it takes the rows the others
+  leave, in a `ZStack` it lies under the layers above it. `Rectangle`,
+  `RoundedRectangle(cornerRadius:)`, `Circle`, `Ellipse` and `Capsule` are
+  views too, and a type of your own conforms to `Shape` by giving
+  `path(in:)` a path for its rectangle. `.fill(_:style:)` fills a shape on
+  half cells; `.stroke(_:)` outlines it inside its frame, as SwiftUI's
+  `strokeBorder` does — in box-drawing glyphs for a rectangle, `┌─┐`, or
+  `╭─╮` with rounded corners, and in braille dots for anything round.
+  `Rectangle().stroke(_:style:)` takes a `BorderStyle`. A shape with no
+  colour, or on its own, takes the foreground: a `.foreground(_:)` around
+  it, else the theme's; where that is the terminal's own text colour, the
+  fill is drawn in `█`, `▀` and `▄`, since no background can show it.
+  `cornerRadius` is in rows and a circle is twice as many columns as rows,
+  since a cell is about twice as tall as it is wide. A `Canvas` renderer
+  draws in the same foreground with `GraphicsContext.Shading.foreground`,
+  and `Path(roundedRect:cornerSize:)` and `addRoundedRect(in:cornerSize:)`
+  build rounded rectangles. `.background(_:)`, `.foreground(_:)` and
+  `.border(_:color:edges:)` take a colour exactly as before.
+  `Color.primary`, `.secondary` and `.accentColor` are left out: each
+  would be a new case of the `Color` enum, and a `switch` over it in an app
+  would stop compiling. The theme's roles say the same.
 
 ### Changed
 
