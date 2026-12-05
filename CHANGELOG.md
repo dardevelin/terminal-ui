@@ -6,6 +6,18 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`Spacer` takes a minimum length, as SwiftUI's does.**
+  `Spacer(minLength: 2)` never shrinks below two cells along its stack's
+  axis: columns in an `HStack`, rows in a `VStack`. The stack counts the
+  minimum in the size it measures, and when it is squeezed it keeps the gap
+  and clips what follows instead, so a title and its shortcut never run
+  together. With room to spare, spacers in one stack still share it
+  equally, none below its minimum. The length is a count of cells, and
+  `nil` means none: `Spacer()` still shrinks to nothing, where SwiftUI's
+  keeps a small gap.
+
 ### Changed
 
 - **`AttributeGraph.update(from:)` always returns `true`: a frame is due.**

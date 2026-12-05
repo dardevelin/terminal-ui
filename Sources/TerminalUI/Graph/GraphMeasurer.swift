@@ -136,9 +136,11 @@ public enum GraphMeasurer {
                 }
                 return maxW
             case .hstack:
+                // A spacer's minimum counts along the stack's axis only: its
+                // own measurement cannot say which axis that is.
                 var total = 0
                 for child in children {
-                    total += measureWidth(child)
+                    total += max(measureWidth(child), GraphRenderer.flexMinimum(of: child))
                 }
                 // Gaps are part of how wide the stack is. Leaving them out
                 // under-measures it, and every parent that sizes a stack from
@@ -241,7 +243,8 @@ public enum GraphMeasurer {
             case .vstack:
                 var total = 0
                 for child in children {
-                    total += measureHeight(child, proposedWidth: proposedWidth)
+                    total += max(measureHeight(child, proposedWidth: proposedWidth),
+                                 GraphRenderer.flexMinimum(of: child))
                 }
                 // See the width twin: the gaps are part of the size.
                 return total + info.spacing * max(0, children.count - 1)

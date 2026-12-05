@@ -347,6 +347,11 @@ public class AttributeNode: @unchecked Sendable {
     /// over it outside the framework.
     var canvas: Canvas?
 
+    /// The fewest cells a `.primitive(.spacer)` takes along its stack's
+    /// axis, or nil for no minimum and for any other node. Kept here rather
+    /// than on the case for the reason ``canvas`` is.
+    var spacerMinLength: Int?
+
     /// A canvas's planes, kept from frame to frame so drawing it reuses
     /// their storage; nil for any other node.
     var canvasRaster: CanvasRaster?
