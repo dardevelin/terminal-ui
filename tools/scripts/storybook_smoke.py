@@ -1928,6 +1928,28 @@ def storybook_taps_count_and_know_their_modifiers(app: Client) -> None:
                 f"Ctrl+click marks, and is no tap:\n{app.preview_text()}")
 
 
+def storybook_clicks_reach_views_where_they_are_drawn(app: Client) -> None:
+    """Layout modifiers page: a click on the view `.offset` drew six columns
+    right of its slot taps it, and a click on the empty slot it left does
+    not; a click on a view under a `.hidden()` one taps the view under it,
+    and never the hidden one."""
+    app.goto_page("Layout modifiers")
+
+    def counts() -> str:
+        return next(row for row in app.preview_text().split("\n") if "moved:" in row).strip(" │")
+
+    x, y = _find(app, "[ moved ]")
+    slot_x, _ = _find(app, "slot:")
+    app.mouse_click(slot_x + len("slot: "), y)
+    assert_true("moved: 0" in counts(), f"the slot the offset view left takes no tap: {counts()!r}")
+    app.mouse_click(x + 2, y)
+    assert_true("moved: 1" in counts(), f"a click where the view is drawn taps it: {counts()!r}")
+    x, y = _find(app, "[ under ]")
+    app.mouse_click(x + 2, y)
+    assert_true("under: 1   hidden: 0" in counts(),
+                f"a click passes through the hidden view to the one under it: {counts()!r}")
+
+
 def _find(app: Client, needle: str, after: str = "Preview") -> tuple[int, int]:
     """The column and row of the first ``needle`` drawn below the first
     row holding ``after`` — the preview, not the code pane above it."""
@@ -4266,6 +4288,8 @@ CASES: list[SmokeCase] = [
               storybook_a_click_on_a_table_row_selects_it),
     SmokeCase("storybook.taps_count_and_know_their_modifiers", "Storybook",
               storybook_taps_count_and_know_their_modifiers),
+    SmokeCase("storybook.clicks_reach_views_where_they_are_drawn", "Storybook",
+              storybook_clicks_reach_views_where_they_are_drawn),
     SmokeCase("storybook.a_drag_moves_what_it_holds", "Storybook", storybook_a_drag_moves_what_it_holds),
     SmokeCase("storybook.a_split_divider_drags", "Storybook", storybook_a_split_divider_drags),
     SmokeCase("storybook.a_slider_drags", "Storybook", storybook_a_slider_drags),

@@ -113,6 +113,45 @@ All notable changes to TerminalUI are documented here. Format based on
   name for it, so `ScrollView(.vertical)` and code holding a `ScrollAxis`
   compile as before — except a `switch` over a `ScrollAxis` with no
   `default`, which a set needs.
+- **`.offset(x:y:)` draws a view moved, as SwiftUI's does.** The view is
+  drawn `x` columns right and `y` rows down — negative counts move it left
+  and up — while its slot, and every sibling, stay where its container laid
+  them out. Its drawing is not clipped to the slot or to the views around
+  it: a view drawn after it still covers it, and a scroll view still shows
+  it only through its viewport. The pointer and the focus ring find the
+  view where it is drawn, and so do handlers applied outside the offset:
+  `.offset(x: 4).onTapGesture { … }` is tapped where the view is.
+- **`.hidden()` keeps a view's space and shows nothing in it, as SwiftUI's
+  does.** The view is measured and laid out as if shown, so its siblings
+  stay where they would be beside it, and none of it is drawn. It is as
+  absent to input as to the eye: a click passes through it to whatever lies
+  beneath, and nothing in it is a Tab stop, takes focus from a click or is
+  focused first when nothing is.
+- **`.fixedSize()` and `.fixedSize(horizontal:vertical:)` give a view its
+  ideal size whatever it is offered, as SwiftUI's do.** Fixed across, a
+  view takes its ideal width — a `Text` its longest line — so a `Text` in a
+  slot too narrow for it stays on one line and runs past the slot instead
+  of wrapping, and its container measures and makes room for that one
+  line. Fixed down, a view takes every row it needs at its width, so a
+  frame too short for it no longer cuts it. What runs past the slot starts
+  at its top-leading corner and is drawn, not clipped, and a debug build
+  does not report it as overflow. A view that would take all it is offered
+  — a `Spacer`, a `.frame(maxWidth: .infinity)` — takes its ideal size on a
+  fixed axis instead, and still fills an axis left free.
+- **`.layoutPriority(_:)` sets the order in which a stack serves its
+  children, as SwiftUI's does.** A `VStack` or `HStack` too small for its
+  children takes out its gaps, then serves the highest priority first,
+  from what is left once every lower-priority child's due is kept back: a
+  length it states with `.frame`, or the ideal length `.fixedSize` gives
+  it, and nothing for any other. Within a priority, children that size
+  themselves take what they measure, in order, and flexible ones share the
+  rest by their `grow` weights; then the next priority down is served from
+  what is left. So `HStack { Text(label); Text("STATUS").layoutPriority(1) }`
+  keeps the status whole and wraps the label in what remains, where the
+  label used to push the status out of the row. A priority set on a view
+  reaches its stack through the modifiers around it and from a view's
+  body. While every child of a stack has the same priority — and none set
+  is 0 for all — the stack divides its space exactly as before.
 
 ### Changed
 

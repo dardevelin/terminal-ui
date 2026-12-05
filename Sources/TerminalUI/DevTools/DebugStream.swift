@@ -522,7 +522,9 @@ public final class DebugStream: Sendable {
             case .focusable: kind = "focusable"; value = ""
             case .focusScope(let id): kind = "focusScope"; value = id
             case .prefersDefaultFocus(let prefers): kind = "prefersDefaultFocus"; value = "\(prefers)"
-            case .onKeyPress: kind = "onKeyPress"; value = ""
+            case .onKeyPress:
+                kind = node.layoutEffect?.name ?? "onKeyPress"
+                value = node.layoutEffect?.detail ?? ""
             case .onAppear: kind = "onAppear"; value = ""
             case .onChange: kind = "onChange"; value = ""
             case .onDisappear: kind = "onDisappear"; value = ""

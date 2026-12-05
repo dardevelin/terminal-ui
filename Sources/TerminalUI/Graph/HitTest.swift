@@ -25,18 +25,26 @@ public enum HitTest {
         return search(x: x, y: y, node: scope, path: &path).map { HitResult(node: $0, path: path) }
     }
 
+    /// The walk every pointer lookup in `FocusEngine` takes: a child is
+    /// searched even where its parent's rect misses the point, because an
+    /// offset view is drawn, and clicked, outside the slot its parent
+    /// holds — only a scroll view's viewport stops the walk.
     private static func search(x: Int, y: Int, node: AttributeNode, path: inout [AttributeNode]) -> AttributeNode? {
-        guard node.rect.contains(x: x, y: y) else { return nil }
-
         path.append(node)
 
-        for child in node.childrenInDrawOrder.reversed() {
-            if let found = search(x: x, y: y, node: child, path: &path) {
-                return found
+        if FocusEngine.pointerReachesContent(of: node, x: x, y: y) {
+            for child in node.childrenInDrawOrder.reversed() {
+                if let found = search(x: x, y: y, node: child, path: &path) {
+                    return found
+                }
             }
         }
 
-        // No child contains the point — this node owns it
+        // No child contains the point — this node owns it, if it does.
+        guard node.rect.contains(x: x, y: y) else {
+            path.removeLast()
+            return nil
+        }
         return node
     }
 }
@@ -110,7 +118,7 @@ public struct HitResult {
             case .focusable: values.append(("modifier", "focusable"))
             case .focusScope(let id): values.append(("modifier", "focusScope(\(id))"))
             case .prefersDefaultFocus(let prefers): values.append(("modifier", "prefersDefaultFocus(\(prefers))"))
-            case .onKeyPress: values.append(("modifier", "onKeyPress"))
+            case .onKeyPress: values.append(("modifier", node.layoutEffect?.summary ?? "onKeyPress"))
             case .onAppear: values.append(("modifier", "onAppear"))
             case .onChange: values.append(("modifier", "onChange"))
             case .onDisappear: values.append(("modifier", "onDisappear"))
@@ -155,7 +163,7 @@ public struct HitResult {
                 case .focusable: return "focusable"
                 case .focusScope(let id): return "focusScope(\(id))"
                 case .prefersDefaultFocus(let prefers): return "prefersDefaultFocus(\(prefers))"
-                case .onKeyPress: return "onKeyPress"
+                case .onKeyPress: return ancestor.layoutEffect?.summary ?? "onKeyPress"
                 case .onAppear: return "onAppear"
                 case .onChange: return "onChange"
                 case .onDisappear: return "onDisappear"

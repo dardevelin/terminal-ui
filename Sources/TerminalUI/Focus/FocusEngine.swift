@@ -356,7 +356,8 @@ public final class FocusEngine: @unchecked Sendable {
     private func buildIndexRecursive(_ node: AttributeNode, prefersDefaultFocus: Bool = false) {
         // A row its list keeps past the window is not on screen, so nothing
         // in it is a Tab stop or takes a key — as if it had not been built.
-        guard !node.isHeldOutOfWindow else { return }
+        // Nor is anything in a hidden view.
+        guard !node.isHeldOutOfWindow, !node.isHidden else { return }
         nodeIndex[node.id] = node
         // Re-register handlers a cached update did not touch. The live loop
         // clears the handler tables each frame and relies on the graph update
@@ -1120,7 +1121,7 @@ public final class FocusEngine: @unchecked Sendable {
             guard case .layout(let info) = node.kind, case .split(let axis) = info.kind,
                   let resize = node._resizeSplit, node.rect.contains(x: x, y: y) else { return nil }
             let horizontal = axis == .horizontal
-            let panes = node.children.map(\.rect)
+            let panes = Layout.splitPanes(of: node, axis: axis, in: node.rect)
             guard let index = Layout.splitDividers(of: panes, axis: axis).firstIndex(of: horizontal ? x : y)
             else { return nil }
             let sizes = panes.map { horizontal ? $0.width : $0.height }
@@ -1401,6 +1402,7 @@ public final class FocusEngine: @unchecked Sendable {
     }
 
     private func collectFocusablesRecursive(_ node: AttributeNode, into result: inout [AttributeNode]) {
+        guard !node.isHidden else { return }
         if node.participatesInFocus {
             result.append(node)
         }

@@ -55,6 +55,25 @@ These work as SwiftUI's do, under the same names:
 - `Rectangle`, `RoundedRectangle`, `Circle`, `Ellipse`, `Capsule` and
   your own ``Shape``s, with `.fill` and `.stroke`. A shape with no colour
   takes the foreground.
+- `.offset(x:y:)`, in whole cells: the view is drawn moved and keeps its
+  slot. A terminal cell holds one character, so a view drawn after it
+  covers it with its blank cells too, where SwiftUI's would show through.
+- `.hidden()`: the view keeps its space, draws nothing, and takes no click
+  or focus. `.background(_:)` colours the cells its view draws, so on a
+  hidden view it colours none; SwiftUI's paints the hidden view's frame.
+- `.fixedSize()` and `.fixedSize(horizontal:vertical:)`: on a fixed axis
+  the view takes its ideal size, so a `Text` too long for its slot runs
+  past it on one line instead of wrapping. It runs on from the slot's
+  top-leading corner, over what lies beside it; SwiftUI's container grows
+  to hold it and places it by its alignment.
+- `.layoutPriority(_:)`: a `VStack` or `HStack` too small for its children
+  serves the higher priorities first. Within one priority the first child
+  takes what it measures before the next, as a stack here always has,
+  where SwiftUI shares the space out by how flexible each child is. And
+  what a lower priority keeps back is only a size it states or one
+  `.fixedSize` gives it; any other view, a `Text` included, can be cut to
+  nothing, where SwiftUI's keeps its minimum. A `ZStack` takes no notice
+  of priorities.
 
 ## Renamed
 
@@ -143,6 +162,10 @@ reports a view that tried to draw outside, because a control cut off that
 way can still hold focus where nobody can see it. Where reaching past the
 frame is the point, as with a shadow or a popover, say so with
 `.overflowOK()`.
+
+`.offset` and `.fixedSize` are the exceptions: drawing outside the slot is
+what they ask for, so what they move or size is drawn where it lands, past
+its frame and its parents', as in SwiftUI, and is not reported.
 
 ### A border takes cells
 

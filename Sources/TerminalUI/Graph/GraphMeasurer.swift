@@ -339,6 +339,11 @@ public enum GraphMeasurer {
             // of a `Form` behind a `.frame(height:)`, once per frame, for a
             // number nothing reads.
             if case .frame(_, let height, _, _, _, _, _) = effect, let height { return height }
+            // Fixed across, the child is laid out at its own width, not the
+            // one proposed, so that is the width its height is measured at.
+            if case .fixedSize(horizontal: true, _) = node.layoutEffect {
+                return measureHeight(child, proposedWidth: max(1, measureWidth(child)))
+            }
 
             // The child is laid out inside whatever this modifier takes off
             // the width — padding, a border's drawn edges, a frame's width —

@@ -2001,6 +2001,59 @@ struct GraphModifier {
     /// Closes the presentation: what a press outside a menu does, or
     /// choosing an item in it.
     var dismissal: (() -> Void)?
+    /// What a layout modifier does to its content's place or size.
+    var layoutEffect: LayoutEffect?
+}
+
+/// What `.offset`, `.hidden`, `.fixedSize` and `.layoutPriority` do to the
+/// place or size of the content they modify.
+///
+/// Not a case of the public ``ModifierEffect``: an app switching over that
+/// enum without a default would stop compiling at each new case. The node
+/// of such a modifier is a `.modifier(.onKeyPress)` — the effect that
+/// passes its content through untouched — carrying this beside it, as a
+/// foreground carries `foregroundYieldsToStated`.
+enum LayoutEffect: Equatable {
+    /// `.offset(x:y:)` — the child is laid out and drawn moved by whole
+    /// cells while the node keeps the slot its container gave it. The
+    /// child draws outside every rect above it, which do not clip it.
+    case offset(x: Int, y: Int)
+    /// `.hidden()` — the child keeps its space in layout and measurement,
+    /// and is not drawn: its subtree holds no rect, so no pointer lookup
+    /// reaches it, and nothing in it takes focus.
+    case hidden
+    /// `.fixedSize(horizontal:vertical:)` — on each fixed axis the child
+    /// is measured and laid out at its ideal size, from the node's
+    /// top-leading corner, whatever the node was given; what runs past is
+    /// drawn outside every rect above it, which do not clip it.
+    case fixedSize(horizontal: Bool, vertical: Bool)
+    /// `.layoutPriority(_:)` — the order in which the stack holding the
+    /// view serves it when it cannot serve every child; no effect of its
+    /// own on layout or drawing.
+    case priority(Double)
+
+    /// How the debug tools name it.
+    var name: String {
+        switch self {
+        case .offset: "offset"
+        case .hidden: "hidden"
+        case .fixedSize: "fixedSize"
+        case .priority: "layoutPriority"
+        }
+    }
+
+    /// Its name and values on one line, as the hit-test report shows them.
+    var summary: String { detail.isEmpty ? name : "\(name)(\(detail))" }
+
+    /// Its values, as the debug tools show them.
+    var detail: String {
+        switch self {
+        case .offset(let x, let y): "x=\(x) y=\(y)"
+        case .hidden: ""
+        case .fixedSize(let horizontal, let vertical): "horizontal=\(horizontal) vertical=\(vertical)"
+        case .priority(let value): "\(value)"
+        }
+    }
 }
 
 /// Where a presentation is drawn: a dialog centred over the dimmed screen,

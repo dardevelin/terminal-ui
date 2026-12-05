@@ -55,6 +55,9 @@ public class AttributeNode: @unchecked Sendable {
     /// Closes this node's presentation, when it is a menu: see
     /// `GraphModifier.dismissal`.
     var presentationDismissal: (() -> Void)?
+    /// What this modifier node does to its content's place or size, when
+    /// it is one of the layout modifiers; see ``LayoutEffect``.
+    var layoutEffect: LayoutEffect?
 
     /// Takes a modifier's effect and what rides with it.
     func apply(_ modifier: GraphModifier) {
@@ -62,6 +65,7 @@ public class AttributeNode: @unchecked Sendable {
         foregroundYieldsToStated = modifier.foregroundYieldsToStated
         presentationPlacement = modifier.placement
         presentationDismissal = modifier.dismissal
+        layoutEffect = modifier.layoutEffect
     }
 
     /// Identifier of the nearest enclosing focus scope, or nil if not in one.
@@ -399,7 +403,7 @@ public class AttributeNode: @unchecked Sendable {
     #if DEBUG
     /// What the debug tools call this node: its kind's name, or `Canvas`.
     var debugName: String {
-        canvas == nil ? kind.debugName : "Canvas"
+        canvas == nil ? layoutEffect?.name ?? kind.debugName : "Canvas"
     }
     #endif
 
@@ -436,6 +440,11 @@ public class AttributeNode: @unchecked Sendable {
 
     /// Whether this node is a row its list keeps but does not draw.
     var isHeldOutOfWindow: Bool { _rowWindowLines == 0 }
+
+    /// Whether this node is a `.hidden()` view: measured and given its
+    /// space, never drawn, and as absent as a held-out row to the pointer
+    /// and to focus.
+    var isHidden: Bool { layoutEffect == .hidden }
 
     /// Creates a node, dirty by default so the first update evaluates it,
     /// and snapshots the focus granularity in force at the construction
@@ -878,11 +887,38 @@ extension ModifierEffect {
         // a layering effect is a compile error here instead of silently
         // inheriting whichever style happened to be the fallback.
         case .foreground, .background, .bold, .italic, .underline,
-             .padding, .border, .frame, .flexible, .explicitID,
+             .padding, .border, .frame, .flexible,
+             .explicitID,
              .focusable, .focusScope, .prefersDefaultFocus, .onKeyPress, .onAppear, .onChange,
              .onDisappear, .onClick, .onHover, .onPaste, .actions,
              .environment, .task:
             .opaque
+        }
+    }
+
+    /// Whether a node with this effect is found where its content is
+    /// drawn: it draws nothing of its own and hands its child its whole
+    /// rect — or, with a ``LayoutEffect``, moves it, or sizes it to its
+    /// ideal size, past the rect if need be — so the cells its content
+    /// covers are the only cells that are its own.
+    ///
+    /// The render walk gives such a node its child's rect once the child is
+    /// drawn, so a handler on it — `.offset(x: 4).onTapGesture { … }` puts
+    /// the tap on the offset's node — is reached where the view is drawn,
+    /// not in the slot it left. A node that draws, insets or frames its
+    /// content keeps the rect its container gave it.
+    var isWhereItsContentIs: Bool {
+        switch self {
+        case .foreground, .background, .bold, .italic, .underline,
+             .flexible, .explicitID,
+             .focusable, .focusScope, .prefersDefaultFocus, .onKeyPress, .onAppear, .onChange,
+             .onDisappear, .onClick, .onHover, .onPaste, .actions,
+             .environment, .task:
+            true
+        // A border draws, padding and a frame size the content, and the
+        // others draw a second subtree beside the first.
+        case .padding, .border, .frame, .overlay, .backgroundView, .modal:
+            false
         }
     }
 }
