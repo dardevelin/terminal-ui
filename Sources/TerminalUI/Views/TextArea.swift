@@ -24,9 +24,10 @@ public struct TextAreaSnapshot: Equatable, Sendable {
 /// Editing state for a ``TextArea``: cursor, scroll, selection, and undo
 /// history.
 ///
-/// Create one per editor instance and pass it as a `Binding` so the state
-/// persists across re-evaluations. The document itself lives in the
-/// separate `text` binding — keeping the two apart is what lets an app
+/// A ``TextArea`` made with `TextArea(text:)` keeps one of its own. Create
+/// one per editor and pass it as a `Binding` when the app reads or sets the
+/// caret, selection or history, or keeps them while the editor is away.
+/// The document itself lives in the separate `text` binding — keeping the two apart is what lets an app
 /// swap documents while preserving editor state, or reset the editor
 /// without touching the text.
 ///
@@ -165,17 +166,18 @@ public enum TextAreaArrowMode: Sendable, Equatable {
 /// `.focusable` machinery; while focused, printable keys edit the document,
 /// so they must not be claimed by global chords.
 ///
-/// The document lives in the `text` binding; everything else — cursor,
-/// scroll, selection, undo history — lives in a ``TextAreaState`` the app
-/// owns:
+/// The document lives in the `text` binding. Everything else — cursor,
+/// scroll, selection, undo history — is a ``TextAreaState``, which the
+/// editor keeps for itself unless the app binds one to read or set it:
 ///
 /// Usage:
 /// ```swift
 /// @TerminalState var source = ""
-/// @TerminalState var editorState = TextAreaState()
 ///
-/// TextArea(text: $source, state: $editorState)
+/// TextArea(text: $source)
 ///     .frame(width: 60, height: 20)
+///
+/// @TerminalState var editorState = TextAreaState()
 ///
 /// TextArea(text: $source, state: $editorState,
 ///          lineNumbers: true, visibleHeight: 6)
@@ -185,8 +187,14 @@ public struct TextArea: TerminalView {
     /// binding, so external mutation (load a file, apply a patch) is just a
     /// set — the editor re-clamps its cursor to the new content.
     public let text: Binding<String>
-    /// Cursor, scroll, selection, and undo state — see ``TextAreaState``.
-    public let state: Binding<TextAreaState>
+    /// Cursor, scroll, selection, and undo state — see ``TextAreaState``:
+    /// the binding the editor was given, or its own state when it was given
+    /// none.
+    public var state: Binding<TextAreaState> { stateBinding ?? $ownState }
+    /// The `state:` the app passed, if it passed one.
+    private let stateBinding: Binding<TextAreaState>?
+    /// The editing state of an editor made with ``init(text:lineNumbers:visibleHeight:arrowMode:highlighter:theme:)``.
+    @TerminalState private var ownState = TextAreaState()
     /// Draws a right-aligned line-number gutter (`  1 │ `) when true.
     public let lineNumbers: Bool
     /// Explicit visible height in rows. `nil` (default) fits to container.
@@ -247,8 +255,41 @@ public struct TextArea: TerminalView {
         highlighter: (any SyntaxHighlighter)? = nil,
         theme: SyntaxTheme? = nil
     ) {
+        self.init(text: text, stateBinding: state, lineNumbers: lineNumbers, visibleHeight: visibleHeight,
+                  arrowMode: arrowMode, highlighter: highlighter, theme: theme)
+    }
+
+    /// Creates an editor bound to its document that keeps its own editing
+    /// state, as SwiftUI's `TextEditor(text:)` does.
+    ///
+    /// The caret, selection, scroll and undo history live in the view, per
+    /// editor, for as long as it stays on screen, and start fresh when it
+    /// appears again. Pass a `state:` binding instead to read or set them,
+    /// or to keep them while the editor is away. The other parameters are
+    /// those of ``init(text:state:lineNumbers:visibleHeight:arrowMode:highlighter:theme:)``.
+    public init(
+        text: Binding<String>,
+        lineNumbers: Bool = false,
+        visibleHeight: Int? = nil,
+        arrowMode: TextAreaArrowMode = .logical,
+        highlighter: (any SyntaxHighlighter)? = nil,
+        theme: SyntaxTheme? = nil
+    ) {
+        self.init(text: text, stateBinding: nil, lineNumbers: lineNumbers, visibleHeight: visibleHeight,
+                  arrowMode: arrowMode, highlighter: highlighter, theme: theme)
+    }
+
+    private init(
+        text: Binding<String>,
+        stateBinding: Binding<TextAreaState>?,
+        lineNumbers: Bool,
+        visibleHeight: Int?,
+        arrowMode: TextAreaArrowMode,
+        highlighter: (any SyntaxHighlighter)?,
+        theme: SyntaxTheme?
+    ) {
         self.text = text
-        self.state = state
+        self.stateBinding = stateBinding
         self.lineNumbers = lineNumbers
         self.visibleHeight = visibleHeight
         self.arrowMode = arrowMode
@@ -266,8 +307,12 @@ public struct TextArea: TerminalView {
         // (`feedback_bindings_in_geometryreader.md`).
         let textEditing = self.textEditing
         let isEnabled = self.isEnabled
+        // Projected here, in `body`, where the view's own state is bound to
+        // its node.
+        let state = self.state
         return GeometryReader { size in
             self.renderEditor(
+                state: state,
                 containerWidth: size.width,
                 containerHeight: size.height,
                 textEditing: textEditing,
@@ -300,7 +345,8 @@ public struct TextArea: TerminalView {
         return max(1, containerWidth - gutter)
     }
 
-    private func renderEditor(containerWidth: Int,
+    private func renderEditor(state: Binding<TextAreaState>,
+                              containerWidth: Int,
                               containerHeight: Int,
                               textEditing: TextEditingContext,
                               isEnabled: Bool) -> some TerminalView {

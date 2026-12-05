@@ -335,10 +335,9 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                 }
                 """)
         case .textArea: return PageInfo(id: self, category: .input, name: "TextArea",
-            summary: "Multi-line text editor with cursor and selection.",
+            summary: "Multi-line text editor with cursor and selection. Like SwiftUI's `TextEditor(text:)`, it keeps its caret, selection, scroll and undo history itself; bind a `TextAreaState` with `state:` to read or set them.",
             code: """
                 TextArea(text: $content,
-                         state: $editorState,
                          lineNumbers: true,
                          visibleHeight: 6)
                 """)

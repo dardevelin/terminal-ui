@@ -729,6 +729,24 @@ def storybook_textarea_paste_splits_lines(app: Client) -> None:
         )
 
 
+def storybook_textarea_keeps_its_own_caret(app: Client) -> None:
+    """The TextArea page's editor is `TextArea(text:)`, bound to its document
+    and nothing else: the caret each key leaves is where the next lands, kept
+    in the editor's own state from frame to frame."""
+    app.goto_page("TextArea")
+    app.send_key("tab")
+    app.send_key("down")
+    app.send_key("end")
+    app.send_text("!!")
+    app.send_key("up")
+    app.send_text("?")
+    preview = app.preview_text()
+    assert_true("This is a TextArea.!!" in preview,
+                f"typing after Down and End should land at the end of the second line: {preview!r}")
+    assert_true("Hello?" in preview,
+                f"Up should take the caret to the end of the shorter first line: {preview!r}")
+
+
 def storybook_large_paste_does_not_corrupt_ui(app: Client) -> None:
     """A large multi-line paste must arrive intact AND collapse to a
     marker. Verifies that:
@@ -4111,6 +4129,7 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.textarea_accepts_input", "Storybook", storybook_textarea_accepts_input),
     SmokeCase("storybook.textinput_paste_inserts", "Storybook", storybook_textinput_paste_inserts),
     SmokeCase("storybook.textarea_paste_splits_lines", "Storybook", storybook_textarea_paste_splits_lines),
+    SmokeCase("storybook.textarea_keeps_its_own_caret", "Storybook", storybook_textarea_keeps_its_own_caret),
     SmokeCase("storybook.promptinput_paste_creates_logical_rows", "Storybook", storybook_promptinput_paste_creates_logical_rows),
     SmokeCase("storybook.large_paste_does_not_corrupt_ui", "Storybook", storybook_large_paste_does_not_corrupt_ui),
     SmokeCase("storybook.vstack_renders_three_rows", "Storybook", storybook_vstack_renders_three_rows),
