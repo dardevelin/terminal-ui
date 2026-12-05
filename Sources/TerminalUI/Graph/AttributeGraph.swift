@@ -2005,6 +2005,39 @@ struct GraphModifier {
     /// Closes the presentation: what a press outside a menu does, or
     /// choosing an item in it.
     var dismissal: (() -> Void)?
+    /// What a layout modifier does to its content's place.
+    var layoutEffect: LayoutEffect?
+}
+
+/// What `.offset` does to the place of the content it modifies.
+///
+/// Not a case of the public ``ModifierEffect``: an app switching over that
+/// enum without a default would stop compiling at each new case. The node
+/// of such a modifier is a `.modifier(.onKeyPress)` — the effect that
+/// passes its content through untouched — carrying this beside it, as a
+/// foreground carries `foregroundYieldsToStated`.
+enum LayoutEffect: Equatable {
+    /// `.offset(x:y:)` — the child is laid out and drawn moved by whole
+    /// cells while the node keeps the slot its container gave it. The
+    /// child draws outside every rect above it, which do not clip it.
+    case offset(x: Int, y: Int)
+
+    /// How the debug tools name it.
+    var name: String {
+        switch self {
+        case .offset: "offset"
+        }
+    }
+
+    /// Its name and values on one line, as the hit-test report shows them.
+    var summary: String { detail.isEmpty ? name : "\(name)(\(detail))" }
+
+    /// Its values, as the debug tools show them.
+    var detail: String {
+        switch self {
+        case .offset(let x, let y): "x=\(x) y=\(y)"
+        }
+    }
 }
 
 /// Where a presentation is drawn: a dialog centred over the dimmed screen,

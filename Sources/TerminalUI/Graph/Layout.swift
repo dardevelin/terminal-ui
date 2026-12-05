@@ -217,6 +217,13 @@ public enum Layout {
         }
     }
 
+    /// Lay each split child out in its pane.
+    private static func placeSplit(_ node: AttributeNode, axis: SplitAxis, in rect: Rect) {
+        for (child, pane) in zip(node.children, splitPanes(of: node, axis: axis, in: rect)) {
+            measureAndPlace(graph: child, in: pane)
+        }
+    }
+
     /// Distribute `rect` across split children along `axis`, weighted
     /// by `node.splitRatios`. Reserves one cell per sibling boundary
     /// for the divider; the remainder goes to children.
@@ -225,13 +232,14 @@ public enum Layout {
     /// ratios are honoured to the cell with the trailing child
     /// absorbing rounding error. See the comment block on the loop
     /// for why this beats `round` or Hamilton apportionment.
-    private static func placeSplit(_ node: AttributeNode, axis: SplitAxis, in rect: Rect) {
+    ///
+    /// Where the dividers are drawn and pressed is asked of the split
+    /// itself, never read back off the panes, whose own rects follow what
+    /// they draw: a pane moved by `.offset` would carry its divider along.
+    static func splitPanes(of node: AttributeNode, axis: SplitAxis, in rect: Rect) -> [Rect] {
         let n = node.children.count
-        guard n > 0 else { return }
-        if n == 1 {
-            measureAndPlace(graph: node.children[0], in: rect)
-            return
-        }
+        guard n > 0 else { return [] }
+        if n == 1 { return [rect] }
 
         // Normalize ratios — the public API allows any non-negative
         // doubles; we treat them as proportional weights. Empty or
@@ -302,24 +310,12 @@ public enum Layout {
             }
         }
 
-        var cursor: Int
-        switch axis {
-        case .horizontal:
-            cursor = rect.x
-            for (i, child) in node.children.enumerated() {
-                let childRect = Rect(x: cursor, y: rect.y, width: sizes[i], height: crossLength)
-                measureAndPlace(graph: child, in: childRect)
-                cursor += sizes[i]
-                if i < n - 1 { cursor += 1 }  // divider cell
-            }
-        case .vertical:
-            cursor = rect.y
-            for (i, child) in node.children.enumerated() {
-                let childRect = Rect(x: rect.x, y: cursor, width: crossLength, height: sizes[i])
-                measureAndPlace(graph: child, in: childRect)
-                cursor += sizes[i]
-                if i < n - 1 { cursor += 1 }  // divider cell
-            }
+        var cursor = axis == .horizontal ? rect.x : rect.y
+        return sizes.map { size in
+            defer { cursor += size + 1 }  // the pane, then its divider cell
+            return axis == .horizontal
+                ? Rect(x: cursor, y: rect.y, width: size, height: crossLength)
+                : Rect(x: rect.x, y: cursor, width: crossLength, height: size)
         }
     }
 
@@ -329,7 +325,8 @@ public enum Layout {
     /// specific rect transform before recursing.
     ///
     /// **Layer 2** (here): padding (inset by amount), border (inset
-    /// by 1), frame (clamp dimensions). These are pure rect arithmetic;
+    /// by 1), frame (clamp dimensions), offset (moved, the node itself
+    /// keeping its slot). These are pure rect arithmetic;
     /// they don't depend on env, sibling sizes, or content
     /// measurement. An overlay's or background's content is placed
     /// against its base by `layered`, which render reads too.
@@ -348,6 +345,10 @@ public enum Layout {
         var childRect = transformedRect(for: effect, parentRect: rect)
         childRect.width -= inspectorColumn(of: node, outerWidth: childRect.width)
         childRect = aligned(childRect, of: child, for: effect)
+        if case .offset(let x, let y) = node.layoutEffect {
+            childRect.x += x
+            childRect.y += y
+        }
         measureAndPlace(graph: child, in: childRect)
 
         // Overlay / backgroundView / modal carry a SECOND child

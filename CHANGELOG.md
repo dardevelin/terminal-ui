@@ -6,6 +6,17 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`.offset(x:y:)` draws a view moved, as SwiftUI's does.** The view is
+  drawn `x` columns right and `y` rows down — negative counts move it left
+  and up — while its slot, and every sibling, stay where its container laid
+  them out. Its drawing is not clipped to the slot or to the views around
+  it: a view drawn after it still covers it, and a scroll view still shows
+  it only through its viewport. The pointer and the focus ring find the
+  view where it is drawn, and so do handlers applied outside the offset:
+  `.offset(x: 4).onTapGesture { … }` is tapped where the view is.
+
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 
 A minor release over 2.11.0. An app writes its own modifiers as SwiftUI's

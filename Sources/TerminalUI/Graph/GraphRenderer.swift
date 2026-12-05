@@ -155,6 +155,14 @@ public enum GraphRenderer {
                         for child in node.children {
                             renderNode(child, into: &buffer, context: context)
                         }
+                        // A view is where its body is drawn, as a modifier
+                        // that draws nothing of its own is (see
+                        // `ModifierEffect.isWhereItsContentIs`). A reader
+                        // is a container its parent sizes, and keeps its rect.
+                        if node.geometryRebuilder == nil, node.rowWindowRebuilder == nil,
+                           node.children.count == 1 {
+                            node.rect = node.children[0].rect
+                        }
                     }
                 }
                 #if DEBUG
@@ -330,7 +338,7 @@ public enum GraphRenderer {
         case .scroll(let axis):
             renderScroll(node, axis: axis, children: children, into: &buffer, context: context)
         case .split(let axis):
-            renderSplit(axis: axis, children: children, into: &buffer, context: context)
+            renderSplit(node, axis: axis, children: children, into: &buffer, context: context)
         }
     }
 
@@ -357,6 +365,7 @@ public enum GraphRenderer {
     /// horizontal-axis splits (column gap), U+2500 BOX DRAWINGS LIGHT
     /// HORIZONTAL `─` for vertical-axis splits (row gap).
     private static func renderSplit(
+        _ node: AttributeNode,
         axis: SplitAxis,
         children: [AttributeNode],
         into buffer: inout CellBuffer,
@@ -368,7 +377,8 @@ public enum GraphRenderer {
 
         // Dividers sit in the 1-cell gap between adjacent child rects.
         let glyph: Character = axis == .horizontal ? "│" : "─"
-        for divider in Layout.splitDividers(of: children.map(\.rect), axis: axis) {
+        let panes = Layout.splitPanes(of: node, axis: axis, in: context.rect)
+        for divider in Layout.splitDividers(of: panes, axis: axis) {
             switch axis {
             case .horizontal:
                 for y in context.rect.y..<(context.rect.y + context.rect.height) {
@@ -735,7 +745,9 @@ public enum GraphRenderer {
             return node.children.first
         case .modifier(let effect):
             switch effect {
-            // Painting, lifecycle, focus and dispatch impose no size at all;
+            // Painting, lifecycle, focus and dispatch impose no size at all —
+            // nor does moving a view, which rides on
+            // `.onKeyPress` (see `LayoutEffect`);
             // insets add their own cells around whatever they are given
             // without choosing how much that is.
             case .foreground, .background, .bold, .italic, .underline,
@@ -1607,8 +1619,17 @@ public enum GraphRenderer {
 
         case .onKeyPress:
             // Handler is registered on FocusEngine during graph update,
-            // not during rendering. Just pass through.
-            renderNode(child, into: &buffer, context: ctx)
+            // not during rendering. Just pass through — unless the node is
+            // a layout modifier's, which rides on this effect.
+            switch node.layoutEffect {
+            case .offset:
+                // Layout stamped the child where it is drawn, which may be
+                // past this node's slot.
+                ctx.rect = child.rect
+                renderUnclipped(child, into: &buffer, context: ctx)
+            case nil:
+                renderNode(child, into: &buffer, context: ctx)
+            }
 
         case .onAppear:
             renderNode(child, into: &buffer, context: ctx)
@@ -1671,6 +1692,25 @@ public enum GraphRenderer {
             baseContext.rect.width -= Layout.inspectorColumn(of: node, outerWidth: ctx.rect.width)
             renderNode(child, into: &buffer, context: baseContext)
         }
+
+        if effect.isWhereItsContentIs {
+            node.rect = child.rect
+        }
+    }
+
+    /// Draw `child` free of the clip every rect above it imposes: the
+    /// content of a modifier asked to draw it outside its slot. The clip is
+    /// there to keep a view's mistakes inside the rect it was given, and
+    /// drawing outside is what this content was asked to do — clipped, an
+    /// offset view was cut off by the slot it had left. What `child` draws
+    /// is still held to its own rect, and to the buffer it is drawn into: a
+    /// scroll view's content buffer, a presentation's layer, the screen.
+    private static func renderUnclipped(_ child: AttributeNode, into buffer: inout CellBuffer,
+                                        context: RenderContext) {
+        let enclosing = buffer.clipRect
+        buffer.clipRect = nil
+        renderNode(child, into: &buffer, context: context)
+        buffer.clipRect = enclosing
     }
 
     private static func compositePresentation(

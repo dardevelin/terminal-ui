@@ -43,6 +43,9 @@ These work as SwiftUI's do, under the same names:
   with `.modifier(_:)`, holding state of its own.
 - `.onSubmit`, `.keyboardShortcut`, and `onKeyPress` for one key, a set of
   keys or a set of characters.
+- `.offset(x:y:)`, in whole cells: the view is drawn moved and keeps its
+  slot. A terminal cell holds one character, so a view drawn after it
+  covers it with its blank cells too, where SwiftUI's would show through.
 
 ## Renamed
 
@@ -124,6 +127,10 @@ reports a view that tried to draw outside, because a control cut off that
 way can still hold focus where nobody can see it. Where reaching past the
 frame is the point, as with a shadow or a popover, say so with
 `.overflowOK()`.
+
+`.offset` is the exception: drawing outside the slot is what it asks for,
+so what it moves is drawn where it lands, past its frame and its parents',
+as in SwiftUI.
 
 ### A border takes cells
 

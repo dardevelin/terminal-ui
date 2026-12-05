@@ -1118,7 +1118,7 @@ public final class FocusEngine: @unchecked Sendable {
             guard case .layout(let info) = node.kind, case .split(let axis) = info.kind,
                   let resize = node._resizeSplit, node.rect.contains(x: x, y: y) else { return nil }
             let horizontal = axis == .horizontal
-            let panes = node.children.map(\.rect)
+            let panes = Layout.splitPanes(of: node, axis: axis, in: node.rect)
             guard let index = Layout.splitDividers(of: panes, axis: axis).firstIndex(of: horizontal ? x : y)
             else { return nil }
             let sizes = panes.map { horizontal ? $0.width : $0.height }

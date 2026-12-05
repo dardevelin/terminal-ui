@@ -411,7 +411,11 @@ public final class DebugPanel {
             case .focusable: kind = "fcs"; detail = ""
             case .focusScope(let id): kind = "scope"; detail = id
             case .prefersDefaultFocus(let prefers): kind = "dflt"; detail = "\(prefers)"
-            case .onKeyPress: kind = "key"; detail = ""
+            case .onKeyPress:
+                switch node.layoutEffect {
+                case .offset(let x, let y): kind = "ofs"; detail = "\(x),\(y)"
+                case nil: kind = "key"; detail = ""
+                }
             case .onAppear: kind = "app"; detail = ""
             case .onChange: kind = "chg"; detail = ""
             case .onDisappear: kind = "dis"; detail = ""
