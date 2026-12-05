@@ -1397,8 +1397,8 @@ public final class TerminalRuntime<RootView: TerminalView> {
             case .vstack: kind = "VStack[\(node.children.count)]"
             case .hstack: kind = "HStack[\(node.children.count)]"
             case .zstack: kind = "ZStack[\(node.children.count)]"
-            case .scroll(let axis):
-                kind = "ScrollView(\(axis == .horizontal ? "H" : "V"))[\(node.children.count)]"
+            case .scroll(let axes):
+                kind = "ScrollView(\(axes.letters))[\(node.children.count)]"
             case .split(let axis):
                 kind = "SplitView(\(axis == .horizontal ? "H" : "V"))[\(node.children.count)]"
             }

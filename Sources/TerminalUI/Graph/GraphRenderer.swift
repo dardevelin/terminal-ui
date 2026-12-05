@@ -327,8 +327,8 @@ public enum GraphRenderer {
             withDividers(.horizontal, in: &buffer) {
                 renderZStack(children, into: &$0, context: context)
             }
-        case .scroll(let axis):
-            renderScroll(node, axis: axis, children: children, into: &buffer, context: context)
+        case .scroll(let axes):
+            renderScroll(node, axes: axes, children: children, into: &buffer, context: context)
         case .split(let axis):
             renderSplit(axis: axis, children: children, into: &buffer, context: context)
         }
@@ -550,8 +550,8 @@ public enum GraphRenderer {
     /// background-filling row depend on that — but asking for `.center` or
     /// `.trailing` is asking for the child to be *placed*, which is only
     /// meaningful once its own width is known, so that case measures.
-    private static func vstackChildWidth(_ child: AttributeNode, available: Int,
-                                         alignment: HorizontalAlignment) -> Int {
+    static func vstackChildWidth(_ child: AttributeNode, available: Int,
+                                 alignment: HorizontalAlignment) -> Int {
         if let declared = declaredWidth(of: child) { return max(1, min(available, declared)) }
         if fillsHorizontally(child) { return available }
         guard alignment != .leading else { return available }
@@ -640,7 +640,7 @@ public enum GraphRenderer {
     private static func isVFlexChild(_ node: AttributeNode) -> Bool {
         if node.readerSizing == .proposal || node.canvas != nil { return true }
         if case .primitive(.spacer) = node.kind { return true }
-        if case .layout(let info) = node.kind, case .scroll(.vertical) = info.kind { return true }
+        if case .layout(let info) = node.kind, case .scroll(let axes) = info.kind, axes.contains(.vertical) { return true }
         if case .modifier(.flexible(let axes, _)) = node.kind, axes.contains(.vertical) { return true }
         if case .modifier(.frame(_, _, _, _, _, let maxH, _)) = node.kind, maxH == .infinity { return true }
         if let child = flexBearingChild(of: node) { return isVFlexChild(child) }
@@ -867,9 +867,9 @@ public enum GraphRenderer {
     /// The vertical twin of `vstackChildWidth` — how tall a child sits across
     /// an `HStack`. Height needs the child's own width to measure against,
     /// since wrapping makes it width-dependent.
-    private static func hstackChildHeight(_ child: AttributeNode, available: Int,
-                                          proposedWidth: Int,
-                                          alignment: VerticalAlignment) -> Int {
+    static func hstackChildHeight(_ child: AttributeNode, available: Int,
+                                  proposedWidth: Int,
+                                  alignment: VerticalAlignment) -> Int {
         if let declared = declaredHeight(of: child) { return max(1, min(available, declared)) }
         // Not `fillsVertically`: that also answers a ZStack, where a divider
         // rules across and claims no height.
@@ -897,7 +897,7 @@ public enum GraphRenderer {
     private static func isFlexChild(_ node: AttributeNode) -> Bool {
         if node.geometryRebuilder != nil || node.canvas != nil { return true }
         if case .primitive(.spacer) = node.kind { return true }
-        if case .layout(let info) = node.kind, case .scroll(.horizontal) = info.kind { return true }
+        if case .layout(let info) = node.kind, case .scroll(let axes) = info.kind, axes.contains(.horizontal) { return true }
         if case .modifier(.flexible(let axes, _)) = node.kind, axes.contains(.horizontal) { return true }
         if case .modifier(.frame(_, _, _, let maxW, _, _, _)) = node.kind, maxW == .infinity { return true }
         if let child = flexBearingChild(of: node) { return isFlexChild(child) }
@@ -932,8 +932,9 @@ public enum GraphRenderer {
 
     // MARK: - Scroll
 
-    /// Render a scroll container: render content into a local buffer at natural size,
-    /// then blit the visible slice (offset by scrollOffset) into the main buffer.
+    /// Render a scroll container: render content into a local buffer at natural size
+    /// along its scroll axes, then blit the visible slice (offset by the scroll
+    /// offsets) into the main buffer.
     ///
     /// Two-phase approach prevents content bleeding past the viewport boundary
     /// (e.g. into border columns). The local buffer acts as a clip mask.
@@ -942,19 +943,25 @@ public enum GraphRenderer {
     /// viewport cell of each direction that has scrollable content remaining
     ///. Indicator visibility is controlled by the `scrollIndicators`
     /// environment value.
-    static func renderScroll(_ node: AttributeNode, axis: ScrollAxis, children: [AttributeNode],
+    static func renderScroll(_ node: AttributeNode, axes: Axis.Set, children: [AttributeNode],
                              into buffer: inout CellBuffer, context: RenderContext) {
         guard let contentChild = node.children.first else { return }
         let viewport = context.rect
         let environment = scrollEnvironment(of: node)
-        let affordance = ScrollAffordance(environment: environment)
+        let affordance = ScrollAffordance(environment: environment, node: node)
         let showIndicators = affordance.isVisible
         // Claimed below only if a track is actually painted; a pane whose
         // content fits must not swallow clicks meant for what is under it.
-        node.scrollAffordanceRect = nil
+        node.scrollAffordanceRects = PerAxis(nil)
+        let layout = scrollLayout(of: contentChild, axes: axes,
+                                  viewport: Size(width: viewport.width, height: viewport.height),
+                                  showIndicators: showIndicators)
+        node.scrollLayout = layout
 
-        switch axis {
-        case .horizontal:
+        if axes == [.horizontal, .vertical] {
+            renderScrollBothWays(node, content: contentChild, layout: layout, environment: environment,
+                                 affordance: affordance, into: &buffer, context: context)
+        } else if axes == .horizontal {
             let contentWidth = measureWidth(contentChild)
             guard contentWidth > 0, viewport.width > 0, viewport.height > 0 else { return }
 
@@ -975,10 +982,10 @@ public enum GraphRenderer {
 
             // See the vertical branch: drawn, not declared.
             let drawnWidth = lastDrawnColumn(in: contentBuffer).map { $0 + 1 } ?? 0
-            node.scrollDrawnExtent = drawnWidth
+            node.scrollDrawnExtents.horizontal = drawnWidth
             followAnchor(environment.scrollAnchor?.horizontal.offset(for: viewport.width, in: drawnWidth),
-                         of: node)
-            let offset = node.scrollOffset
+                         of: node, along: .horizontal)
+            let offset = node.scrollOffsets.horizontal
 
             // Blit visible slice: source x range [offset ..< offset+viewportWidth]
             let srcStartX = max(0, offset)
@@ -1023,8 +1030,8 @@ public enum GraphRenderer {
                                               content: drawnWidth,
                                               offset: offset) {
                     let trackY = viewport.y + viewport.height - 1
-                    node.scrollAffordanceRect = Rect(x: viewport.x, y: trackY,
-                                                     width: viewport.width, height: 1)
+                    node.scrollAffordanceRects.horizontal = Rect(x: viewport.x, y: trackY,
+                                                                 width: viewport.width, height: 1)
                     for x in 0..<viewport.width {
                         buffer[viewport.x + x, trackY] = Cell(character: affordance.glyphs.horizontalTrack,
                                                               style: affordance.trackStyle)
@@ -1036,10 +1043,8 @@ public enum GraphRenderer {
                 }
             }
 
-        case .vertical:
-            let contentWidth = verticalContentWidth(of: contentChild, viewport: viewport,
-                                                    showIndicators: showIndicators)
-            node.scrollContentWidth = (viewport.width, contentWidth)
+        } else {
+            let contentWidth = layout.width
             let contentHeight = measureHeight(contentChild, proposedWidth: contentWidth)
             guard contentHeight > 0, viewport.width > 0, viewport.height > 0 else { return }
 
@@ -1059,10 +1064,10 @@ public enum GraphRenderer {
             // sitting on its last row kept promising ▼ and kept scrolling into
             // blank space, which reads as a stuck pane rather than as an end.
             let drawnHeight = lastDrawnRow(in: contentBuffer).map { $0 + 1 } ?? 0
-            node.scrollDrawnExtent = drawnHeight
+            node.scrollDrawnExtents.vertical = drawnHeight
             followAnchor(environment.scrollAnchor?.vertical.offset(for: viewport.height, in: drawnHeight),
-                         of: node)
-            let offset = node.scrollOffset
+                         of: node, along: .vertical)
+            let offset = node.scrollOffsets.vertical
 
             let srcStartY = max(0, offset)
             let srcEndY = min(contentHeight, offset + viewport.height)
@@ -1080,56 +1085,120 @@ public enum GraphRenderer {
             offsetRects(of: contentChild, dx: viewport.x, dy: viewport.y - offset)
 
             if showIndicators {
-                // ▲ when content extends above the viewport's top row,
-                // ▼ when content extends below the bottom row. Painted in the
-                // top/bottom-right cell of the viewport — right edge keeps
-                // the indicator out of the way of content readers scanning
-                // left-to-right.
-                let markers = affordance.glyphs.edgeMarkers
-                let marksTop = markers != nil && offset > 0
-                let marksBottom = markers != nil && drawnHeight > offset + viewport.height
-                if let markers, marksTop {
-                    buffer[viewport.x + viewport.width - 1, viewport.y] = Cell(character: markers.up,
-                                                                               style: affordance.edgeStyle)
-                }
-                if let markers, marksBottom {
-                    buffer[viewport.x + viewport.width - 1, viewport.y + viewport.height - 1] = Cell(character: markers.down,
-                                                                                                     style: affordance.edgeStyle)
-                }
+                // The rightmost column — the right edge keeps the bar out of
+                // the way of content readers scanning left-to-right.
+                paintBar(.vertical, in: Rect(x: viewport.x + viewport.width - 1, y: viewport.y,
+                                             width: 1, height: viewport.height),
+                         offset: offset, drawn: drawnHeight, affordance: affordance, of: node, into: &buffer)
+            }
+        }
+    }
 
-                // Vertical thumb-track on the rightmost column: track
-                // top-to-bottom, thumb at the proportional start. Edge
-                // markers above win at the corners; track and thumb skip the
-                // cells they already hold. Without markers the bar runs the
-                // full height. Skipped when content fits (scrollbarThumb
-                // returns nil).
-                if let thumb = scrollbarThumb(viewport: viewport.height,
-                                              content: drawnHeight,
-                                              offset: offset) {
-                    let trackX = viewport.x + viewport.width - 1
-                    node.scrollAffordanceRect = Rect(x: trackX, y: viewport.y,
-                                                     width: 1, height: viewport.height)
-                    for y in 0..<viewport.height {
-                        // Don't paint over the ▲/▼ edge glyphs; they
-                        // sit at trackY = top/bottom of the column and
-                        // were already drawn by the block above.
-                        let trackY = viewport.y + y
-                        let isTopGlyph = y == 0 && marksTop
-                        let isBottomGlyph = y == viewport.height - 1 && marksBottom
-                        if isTopGlyph || isBottomGlyph { continue }
-                        buffer[trackX, trackY] = Cell(character: affordance.glyphs.verticalTrack,
-                                                      style: affordance.trackStyle)
-                    }
-                    for i in 0..<thumb.length {
-                        let y = thumb.start + i
-                        let trackY = viewport.y + y
-                        let isTopGlyph = y == 0 && marksTop
-                        let isBottomGlyph = y == viewport.height - 1 && marksBottom
-                        if isTopGlyph || isBottomGlyph { continue }
-                        buffer[trackX, trackY] = Cell(character: affordance.glyphs.verticalThumb,
-                                                      style: affordance.thumbStyle)
-                    }
+    /// Render a scroll view that scrolls both ways: the content laid out at
+    /// its natural width — or the viewport's, when that is wider — and the
+    /// height it takes there, then the slice at both offsets.
+    ///
+    /// Each axis that overflows gets a bar in a row or column of its own,
+    /// rather than one painted over the content's last, so the last line
+    /// and column can still be scrolled into sight. The corner where the
+    /// two bars meet belongs to neither and stays blank.
+    private static func renderScrollBothWays(_ node: AttributeNode, content contentChild: AttributeNode,
+                                             layout: ScrollLayout, environment: EnvironmentValues,
+                                             affordance: ScrollAffordance,
+                                             into buffer: inout CellBuffer, context: RenderContext) {
+        let viewport = context.rect
+        let visible = layout.visible
+        let contentHeight = measureHeight(contentChild, proposedWidth: layout.width)
+        guard layout.width > 0, contentHeight > 0, visible.width > 0, visible.height > 0 else { return }
+
+        var contentBuffer = CellBuffer(width: layout.width, height: contentHeight)
+        let contentRect = Rect(x: 0, y: 0, width: layout.width, height: contentHeight)
+        Layout.measureAndPlace(graph: contentChild, in: contentRect)
+        withContentEnvironment(environment) {
+            renderNode(contentChild, into: &contentBuffer,
+                       context: RenderContext(style: context.style, rect: contentRect))
+        }
+
+        // Drawn, not declared, on both axes: see the vertical branch.
+        let drawn = PerAxis(horizontal: lastDrawnColumn(in: contentBuffer).map { $0 + 1 } ?? 0,
+                            vertical: lastDrawnRow(in: contentBuffer).map { $0 + 1 } ?? 0)
+        node.scrollDrawnExtents = PerAxis(horizontal: drawn.horizontal, vertical: drawn.vertical)
+        let anchor = environment.scrollAnchor
+        followAnchor(anchor?.horizontal.offset(for: visible.width, in: drawn.horizontal),
+                     of: node, along: .horizontal)
+        followAnchor(anchor?.vertical.offset(for: visible.height, in: drawn.vertical),
+                     of: node, along: .vertical)
+        let offset = node.scrollOffsets
+
+        for y in 0..<visible.height {
+            let srcY = y + offset.vertical
+            guard srcY >= 0, srcY < contentHeight else { continue }
+            for x in 0..<visible.width {
+                let srcX = x + offset.horizontal
+                guard srcX >= 0, srcX < layout.width else { continue }
+                let cell = contentBuffer[srcX, srcY]
+                if cell != .empty {
+                    buffer[viewport.x + x, viewport.y + y] = cell
                 }
+            }
+        }
+
+        offsetRects(of: contentChild, dx: viewport.x - offset.horizontal, dy: viewport.y - offset.vertical)
+
+        if visible.width < viewport.width {
+            paintBar(.vertical, in: Rect(x: viewport.x + visible.width, y: viewport.y,
+                                         width: 1, height: visible.height),
+                     offset: offset.vertical, drawn: drawn.vertical, affordance: affordance,
+                     of: node, into: &buffer)
+        }
+        if visible.height < viewport.height {
+            paintBar(.horizontal, in: Rect(x: viewport.x, y: viewport.y + visible.height,
+                                           width: visible.width, height: 1),
+                     offset: offset.horizontal, drawn: drawn.horizontal, affordance: affordance,
+                     of: node, into: &buffer)
+        }
+    }
+
+    /// Paint `axis`'s scrollbar along `track`, a column or a row, and claim
+    /// its cells for the pointer.
+    ///
+    /// An edge marker sits at each end the content continues past —
+    /// ▲/▼ or ◀/▶ — and wins its cell; the track and the thumb, placed in
+    /// proportion to the offset, fill the rest. Without markers the bar runs
+    /// the track's whole length. No track when the content fits.
+    private static func paintBar(_ axis: Axis, in track: Rect, offset: Int, drawn: Int,
+                                 affordance: ScrollAffordance, of node: AttributeNode,
+                                 into buffer: inout CellBuffer) {
+        let length = axis == .vertical ? track.height : track.width
+        guard length > 0 else { return }
+        func paint(_ index: Int, _ character: Character, _ style: Style) {
+            if axis == .vertical {
+                buffer[track.x, track.y + index] = Cell(character: character, style: style)
+            } else {
+                buffer[track.x + index, track.y] = Cell(character: character, style: style)
+            }
+        }
+        let markers = affordance.glyphs.edgeMarkers
+        let marksStart = markers != nil && offset > 0
+        let marksEnd = markers != nil && drawn > offset + length
+        if let markers, marksStart {
+            paint(0, axis == .vertical ? markers.up : markers.left, affordance.edgeStyle)
+        }
+        if let markers, marksEnd {
+            paint(length - 1, axis == .vertical ? markers.down : markers.right, affordance.edgeStyle)
+        }
+        guard let thumb = scrollbarThumb(viewport: length, content: drawn, offset: offset) else { return }
+        node.scrollAffordanceRects[axis] = track
+        let glyphs = affordance.glyphs
+        let thumbCells = thumb.start..<(thumb.start + thumb.length)
+        for index in 0..<length {
+            if (index == 0 && marksStart) || (index == length - 1 && marksEnd) { continue }
+            if thumbCells.contains(index) {
+                paint(index, axis == .vertical ? glyphs.verticalThumb : glyphs.horizontalThumb,
+                      affordance.thumbStyle)
+            } else {
+                paint(index, axis == .vertical ? glyphs.verticalTrack : glyphs.horizontalTrack,
+                      affordance.trackStyle)
             }
         }
     }
@@ -1168,15 +1237,64 @@ public enum GraphRenderer {
         let thumbStyle: Style
         let trackStyle: Style
 
-        init(environment: EnvironmentValues) {
+        init(environment: EnvironmentValues, node: AttributeNode) {
             let theme = environment.theme
-            isVisible = environment.scrollIndicators == .visible
+            isVisible = showsIndicators(node, in: environment)
             glyphs = environment.scrollbarStyle
             edgeStyle = Style(foreground: theme.borderActive, background: nil,
                               bold: true, italic: false, underline: false)
             thumbStyle = edgeStyle
             trackStyle = Style(foreground: theme.separator, background: nil,
                                bold: false, italic: false, underline: false)
+        }
+    }
+
+    /// Whether a scroll view draws its bars. The view's own
+    /// `showsIndicators: false` is nearer to it than any modifier and wins;
+    /// `true` leaves it to `.scrollIndicators(_:)`.
+    static func showsIndicators(_ node: AttributeNode, in environment: EnvironmentValues) -> Bool {
+        node.scrollShowsIndicators && environment.scrollIndicators == .visible
+    }
+
+    /// How a scroll view along `axes` lays `content` out in `viewport`.
+    static func scrollLayout(of content: AttributeNode, axes: Axis.Set, viewport: Size,
+                             showIndicators: Bool) -> ScrollLayout {
+        if axes == [.horizontal, .vertical] {
+            return bothWaysLayout(of: content, viewport: viewport, showIndicators: showIndicators)
+        }
+        if axes == .horizontal {
+            return ScrollLayout(viewport: viewport, width: 0, visible: viewport)
+        }
+        let width = verticalContentWidth(of: content,
+                                         viewport: Rect(x: 0, y: 0, width: viewport.width, height: viewport.height),
+                                         showIndicators: showIndicators)
+        return ScrollLayout(viewport: viewport, width: width,
+                            visible: Size(width: width, height: viewport.height))
+    }
+
+    /// The both-ways layout: which bars show, and the width the content is
+    /// laid out at once they have.
+    ///
+    /// A bar shows when its axis overflows what the other bar leaves, so
+    /// one bar can bring on the other: content one row too tall takes a
+    /// column for its bar, and then may be one column too wide. Each pass
+    /// only adds bars, so it settles in at most three.
+    private static func bothWaysLayout(of content: AttributeNode, viewport: Size,
+                                       showIndicators: Bool) -> ScrollLayout {
+        let naturalWidth = measureWidth(content)
+        var bars = PerAxis(false)
+        while true {
+            let visible = Size(width: max(0, viewport.width - (bars.vertical ? 1 : 0)),
+                               height: max(0, viewport.height - (bars.horizontal ? 1 : 0)))
+            let width = max(naturalWidth, visible.width)
+            let layout = ScrollLayout(viewport: viewport, width: width, visible: visible)
+            guard showIndicators else { return layout }
+            let needed = PerAxis(
+                horizontal: bars.horizontal || (viewport.height > 1 && naturalWidth > visible.width),
+                vertical: bars.vertical
+                    || (viewport.width > 1 && measureHeight(content, proposedWidth: width) > visible.height))
+            if needed == bars { return layout }
+            bars = needed
         }
     }
 
@@ -1235,15 +1353,15 @@ public enum GraphRenderer {
     /// it. Any other offset was set by the reader — a wheel, a key, the
     /// scrollbar — and is left alone, until they scroll back to where the
     /// anchor is. A first frame has nothing to compare and opens there.
-    private static func followAnchor(_ anchored: Int?, of node: AttributeNode) {
+    private static func followAnchor(_ anchored: Int?, of node: AttributeNode, along axis: Axis) {
         guard let anchored else {
-            node.scrollAnchoredOffset = nil
+            node.scrollAnchoredOffsets[axis] = nil
             return
         }
-        if node.scrollAnchoredOffset.map({ $0 == node.scrollOffset }) ?? true {
-            node.scrollOffset = anchored
+        if node.scrollAnchoredOffsets[axis].map({ $0 == node.scrollOffsets[axis] }) ?? true {
+            node.scrollOffsets[axis] = anchored
         }
-        node.scrollAnchoredOffset = anchored
+        node.scrollAnchoredOffsets[axis] = anchored
     }
 
     /// The horizontal twin of `lastDrawnRow`.
@@ -1287,8 +1405,8 @@ public enum GraphRenderer {
         while let parent = current.parent {
             if let content = ScrollContent(of: parent, environment: scrollEnvironment(of: parent),
                                            fallback: Size(width: viewportWidth, height: viewportHeight)),
-               let (start, size) = content.position(of: focusedID) {
-                adjustScrollOffset(node: parent, content: content, focusedStart: start, focusedSize: size)
+               let placement = content.position(of: focusedID) {
+                adjustScrollOffset(node: parent, content: content, showing: placement)
             }
             current = parent
         }
@@ -1335,8 +1453,8 @@ public enum GraphRenderer {
            let contentChild = isScroll ? node.children.first : nil,
            let targetNode = findExplicitlyIDedNode(in: contentChild, matching: targetID.id),
            let content = ScrollContent(of: node, environment: currentEnv, fallback: fallback),
-           let (start, size) = content.position(of: targetNode.id) {
-            adjustScrollOffset(node: node, content: content, focusedStart: start, focusedSize: size)
+           let placement = content.position(of: targetNode.id) {
+            adjustScrollOffset(node: node, content: content, showing: placement)
         }
         if isScroll, let position = currentEnv.scrollPosition {
             followScrollPosition(position, of: node) {
@@ -1365,26 +1483,36 @@ public enum GraphRenderer {
     public static func reportScrollTargetVisibility(root: AttributeNode?) {
         guard let root else { return }
         if case .layout(let info) = root.kind,
-           case .scroll(let axis) = info.kind,
+           case .scroll(let axes) = info.kind,
            let visibility = root._resolvedEnv?.scrollTargetVisibility,
            let content = root.children.first
         {
-            reportVisibleTargets(visibility, of: root, axis: axis, content: content)
+            reportVisibleTargets(visibility, of: root, axes: axes, content: content)
         }
         for child in root.children {
             reportScrollTargetVisibility(root: child)
         }
     }
 
+    /// A view's share is what shows of it along each axis the view scrolls,
+    /// multiplied: on both axes, the share of its area. The viewport is what
+    /// the bars leave of the scroll view.
     private static func reportVisibleTargets(_ visibility: ScrollTargetVisibility, of node: AttributeNode,
-                                             axis: ScrollAxis, content: AttributeNode) {
+                                             axes: Axis.Set, content: AttributeNode) {
+        let visible = node.scrollLayout?.visible
+        let viewport = Rect(x: node.rect.x, y: node.rect.y,
+                            width: visible?.width ?? node.rect.width,
+                            height: visible?.height ?? node.rect.height)
         var seen: [AnyHashable] = []
         forEachTaggedView(in: content) { id, rect in
-            let shown = rect.intersected(with: node.rect)
-            let (shownSize, size) = axis == .horizontal
-                ? (shown.width, rect.width)
-                : (shown.height, rect.height)
-            if shownSize > 0, Double(shownSize) >= visibility.threshold * Double(size) {
+            let shown = rect.intersected(with: viewport)
+            let share = axes.members.reduce(1.0) { share, axis in
+                let (shownSize, size) = axis == .horizontal
+                    ? (shown.width, rect.width)
+                    : (shown.height, rect.height)
+                return shownSize > 0 ? share * Double(shownSize) / Double(size) : 0
+            }
+            if share > 0, share >= visibility.threshold {
                 seen.append(id)
             }
         }
@@ -1437,76 +1565,96 @@ public enum GraphRenderer {
                                              content makeContent: () -> ScrollContent?) {
         let bound = position.get()
         if let seen = node.scrollPositionSeen, seen.id == bound {
-            guard node.scrollOffset != seen.offset, let content = makeContent() else { return }
-            let reported = taggedID(at: node.scrollOffset, anchor: position.anchor, content: content)
-            node.scrollPositionSeen = (reported, node.scrollOffset)
+            guard node.scrollOffsets != seen.offsets, let content = makeContent() else { return }
+            let reported = taggedID(at: node.scrollOffsets, anchor: position.anchor, content: content)
+            node.scrollPositionSeen = (reported, node.scrollOffsets)
             if reported != bound { position.set(reported) }
             return
         }
         if let bound, let content = makeContent(),
            let target = findExplicitlyIDedNode(in: content.root, matching: bound),
-           let (start, size) = content.position(of: target.id) {
+           let placement = content.position(of: target.id) {
             if let anchor = position.anchor {
                 // Where the view sits in the viewport is where an anchor places
                 // a view of its size there — the alignment arithmetic layout
                 // uses, run backwards to an offset.
-                let inset = content.axis == .horizontal
-                    ? anchor.horizontal.offset(for: size, in: content.viewportSize)
-                    : anchor.vertical.offset(for: size, in: content.viewportSize)
-                node.scrollOffset = max(0, min(start - inset, content.total - content.viewportSize))
+                for axis in content.scrolledAxes {
+                    let (start, size) = placement[axis]
+                    let viewportSize = content.viewportSize(axis)
+                    let inset = axis == .horizontal
+                        ? anchor.horizontal.offset(for: size, in: viewportSize)
+                        : anchor.vertical.offset(for: size, in: viewportSize)
+                    node.scrollOffsets[axis] = max(0, min(start - inset, content.total(axis) - viewportSize))
+                }
             } else {
-                adjustScrollOffset(node: node, content: content, focusedStart: start, focusedSize: size)
+                adjustScrollOffset(node: node, content: content, showing: placement)
             }
         }
-        node.scrollPositionSeen = (bound, node.scrollOffset)
+        node.scrollPositionSeen = (bound, node.scrollOffsets)
     }
 
     /// The id of the tagged view at `anchor` in a viewport scrolled to
-    /// `offset` — the top without an anchor. The innermost tag covering that
-    /// row wins; where none covers it (a header between tagged rows), the
-    /// next tagged view after it, then the last before it.
-    private static func taggedID(at offset: Int, anchor: Alignment?, content: ScrollContent) -> AnyHashable? {
-        let inset = anchor.map { anchor in
-            content.axis == .horizontal
-                ? anchor.horizontal.offset(for: 1, in: content.viewportSize)
-                : anchor.vertical.offset(for: 1, in: content.viewportSize)
-        } ?? 0
-        let point = offset + inset
+    /// `offsets` — the top-leading corner without an anchor. The innermost
+    /// tag covering that point wins; where none covers it (a header between
+    /// tagged rows), the next tagged view after it in reading order, then
+    /// the last before it.
+    private static func taggedID(at offsets: PerAxis<Int>, anchor: Alignment?,
+                                 content: ScrollContent) -> AnyHashable? {
+        let axes = content.scrolledAxes
+        var point = offsets
+        if let anchor {
+            for axis in axes {
+                point[axis] += axis == .horizontal
+                    ? anchor.horizontal.offset(for: 1, in: content.viewportSize(axis))
+                    : anchor.vertical.offset(for: 1, in: content.viewportSize(axis))
+            }
+        }
         let extents = content.taggedExtents()
-        if let covering = extents.last(where: { $0.start <= point && point < $0.end }) {
+        if let covering = extents.last(where: { extent in
+            axes.allSatisfy { extent.spans[$0].contains(point[$0]) }
+        }) {
             return covering.id
         }
-        return extents.first(where: { $0.start > point })?.id ?? extents.last?.id
+        // Reading order: down first, then across.
+        let after = extents.first { extent in
+            for axis in axes.reversed() {
+                let span = extent.spans[axis]
+                if span.lowerBound > point[axis] { return true }
+                if !span.contains(point[axis]) { return false }
+            }
+            return false
+        }
+        return after?.id ?? extents.last?.id
     }
 
-    /// Adjust a scroll node's offset to keep the focused element visible within the viewport.
+    /// Adjust a scroll node's offsets by the least that shows the placed
+    /// view, along each axis the node scrolls.
     private static func adjustScrollOffset(node: AttributeNode, content: ScrollContent,
-                                           focusedStart: Int, focusedSize: Int) {
-        let viewportSize = content.viewportSize
-        guard viewportSize > 0 else { return }
-        let totalContent = content.total
+                                           showing placement: PerAxis<(start: Int, size: Int)>) {
+        for axis in content.scrolledAxes {
+            let viewportSize = content.viewportSize(axis)
+            guard viewportSize > 0 else { continue }
+            let totalContent = content.total(axis)
 
-        // Content fits in viewport — no scroll needed
-        guard totalContent > viewportSize else {
-            node.scrollOffset = 0
-            return
+            // Content fits in viewport — no scroll needed
+            guard totalContent > viewportSize else {
+                node.scrollOffsets[axis] = 0
+                continue
+            }
+
+            let (start, size) = placement[axis]
+            var offset = node.scrollOffsets[axis]
+            // Past the trailing edge, scroll forward; before the leading
+            // edge, back — the leading edge wins a view larger than the
+            // viewport.
+            if start + size > offset + viewportSize {
+                offset = start + size - viewportSize
+            }
+            if start < offset {
+                offset = start
+            }
+            node.scrollOffsets[axis] = max(0, min(offset, totalContent - viewportSize))
         }
-
-        let focusedEnd = focusedStart + focusedSize
-        var offset = node.scrollOffset
-
-        // Focused element past the right/bottom edge — scroll forward
-        if focusedEnd > offset + viewportSize {
-            offset = focusedEnd - viewportSize
-        }
-
-        // Focused element before the left/top edge — scroll backward
-        if focusedStart < offset {
-            offset = focusedStart
-        }
-
-        let maxOffset = max(0, totalContent - viewportSize)
-        node.scrollOffset = max(0, min(offset, maxOffset))
     }
 
     /// Find a node by ID via tree walk.

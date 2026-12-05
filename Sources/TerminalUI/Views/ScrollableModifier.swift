@@ -87,54 +87,81 @@ public enum _ScrollMath {
     /// a press on the scrollbar track means. The inverse of the placement
     /// `scrollbarThumb` computes, so pressing where the thumb is leaves it
     /// where it is.
+    ///
+    /// `axis` names the bar pressed: on a scroll view that scrolls both
+    /// ways, `.horizontal` moves it across and anything else moves it down.
     public static func jump(toFraction fraction: Double, axis: ScrollAxis, node: AttributeNode) {
         guard node.children.first != nil else { return }
-        let viewport = node.rect
-        let viewportExtent = axis == .vertical ? viewport.height : viewport.width
-        let maxOffset = max(0, contentExtent(of: node, axis: axis) - viewportExtent)
+        let moved = primary(of: axis)
+        let maxOffset = maxOffset(of: node, along: moved)
         let target = (Double(maxOffset) * max(0, min(1, fraction))).rounded()
-        node.scrollOffset = max(0, min(maxOffset, Int(target)))
+        node.scrollOffsets[moved] = max(0, min(maxOffset, Int(target)))
     }
 
-    /// How far the content reaches along the scroll axis.
+    /// The axis paging and Home/End move: down, unless the view scrolls
+    /// only across.
+    private static func primary(of axes: ScrollAxis) -> Axis {
+        axes.contains(.vertical) || !axes.contains(.horizontal) ? .vertical : .horizontal
+    }
+
+    /// The cells the content shows through along `axis`: the viewport, less
+    /// a bar's row or column on a view that scrolls both ways.
+    private static func viewportExtent(of node: AttributeNode, along axis: Axis) -> Int {
+        if let visible = node.scrollLayout?.visible,
+           node.scrollLayout?.viewport == Size(width: node.rect.width, height: node.rect.height) {
+            return axis == .vertical ? visible.height : visible.width
+        }
+        return axis == .vertical ? node.rect.height : node.rect.width
+    }
+
+    private static func maxOffset(of node: AttributeNode, along axis: Axis) -> Int {
+        max(0, contentExtent(of: node, along: axis) - viewportExtent(of: node, along: axis))
+    }
+
+    /// How far the content reaches along `axis`.
     ///
     /// The render stamps what it actually drew; the measurement is the
     /// fallback for the first frame, before there is a stamp. They differ
     /// whenever content is padded out by a fixed frame or a trailing spacer,
     /// and the drawn extent is the honest one — scrolling into rows that draw
     /// nothing is scrolling into nothing.
-    private static func contentExtent(of node: AttributeNode, axis: ScrollAxis) -> Int {
-        if let drawn = node.scrollDrawnExtent { return drawn }
-        guard let content = node.children.first else { return 0 }
-        guard axis == .vertical else { return GraphMeasurer.measureWidth(content) }
-        let showIndicators = GraphRenderer.scrollEnvironment(of: node).scrollIndicators == .visible
-        let width = GraphRenderer.verticalContentWidth(of: content, viewport: node.rect,
-                                                       showIndicators: showIndicators)
-        return GraphMeasurer.measureHeight(content, proposedWidth: width)
+    private static func contentExtent(of node: AttributeNode, along axis: Axis) -> Int {
+        if let drawn = node.scrollDrawnExtents[axis] { return drawn }
+        let environment = GraphRenderer.scrollEnvironment(of: node)
+        let fallback = Size(width: node.rect.width, height: node.rect.height)
+        return ScrollContent(of: node, environment: environment, fallback: fallback)?.total(axis) ?? 0
     }
 
+    /// Move `node`'s offset for a key: an arrow along its own axis, when
+    /// the view scrolls that way; PageUp/PageDown and Home/End along the
+    /// primary axis — down, unless the view scrolls only across.
     @discardableResult
     public static func mutateOffset(event: KeyEvent, axis: ScrollAxis, node: AttributeNode) -> KeyEventResult {
         guard node.children.first != nil else { return .ignored }
-        let viewport = node.rect
-        let viewportExtent = axis == .vertical ? viewport.height : viewport.width
-        let maxOffset = max(0, contentExtent(of: node, axis: axis) - viewportExtent)
-        let pageStep = max(1, viewportExtent - 1)
-
-        let delta: Int?
-        switch (axis, event.key) {
-        case (.vertical, .up), (.horizontal, .left): delta = -1
-        case (.vertical, .down), (.horizontal, .right): delta = 1
-        case (_, .pageUp): delta = -pageStep
-        case (_, .pageDown): delta = pageStep
-        case (_, .home): node.scrollOffset = 0; return .handled
-        case (_, .end): node.scrollOffset = maxOffset; return .handled
-        default: return .ignored
+        let moved: Axis
+        let delta: Int
+        switch event.key {
+        case .up, .down:
+            guard axis.contains(.vertical) else { return .ignored }
+            moved = .vertical
+            delta = event.key == .up ? -1 : 1
+        case .left, .right:
+            guard axis.contains(.horizontal) else { return .ignored }
+            moved = .horizontal
+            delta = event.key == .left ? -1 : 1
+        case .pageUp, .pageDown, .home, .end:
+            moved = primary(of: axis)
+            let pageStep = max(1, viewportExtent(of: node, along: moved) - 1)
+            switch event.key {
+            case .home: node.scrollOffsets[moved] = 0; return .handled
+            case .end: node.scrollOffsets[moved] = maxOffset(of: node, along: moved); return .handled
+            default: delta = event.key == .pageUp ? -pageStep : pageStep
+            }
+        default:
+            return .ignored
         }
-        if let delta {
-            node.scrollOffset = max(0, min(maxOffset, node.scrollOffset + delta))
-            return .handled
-        }
-        return .ignored
+        let maxOffset = maxOffset(of: node, along: moved)
+        node.scrollOffsets[moved] = max(0, min(maxOffset, node.scrollOffsets[moved] + delta))
+        return .handled
     }
 }

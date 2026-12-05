@@ -37,7 +37,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // category group below.
     //
     // Layout
-    case vstack, hstack, zstack, spacer, divider, scrollview, geometryreader, widthReader, splitView, alignment
+    case vstack, hstack, zstack, spacer, divider, scrollview, scrollBothWays, geometryreader, widthReader, splitView, alignment
     // Primitives
     case text, gradient, forEach, subCell, timeline, timelineView, asyncTask, capabilities
     // Input
@@ -144,6 +144,24 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                     }
                 }
                 .frame(height: 6)
+                """)
+        case .scrollBothWays: return PageInfo(id: self, category: .layout, name: "Scroll both ways",
+            summary: "ScrollView([.horizontal, .vertical]) lays its content out at its natural size and scrolls it either way: ←/→ and Shift+wheel move across; ↑/↓, the wheel, PageUp/PageDown and Home/End move down. Each axis that overflows gets a bar of its own, and the corner where they meet stays blank.",
+            code: """
+                ScrollView([.horizontal, .vertical]) {
+                    VStack(spacing: 0) {
+                        ForEachWithID(Array(1...30), id: \\.self) { row in
+                            HStack(spacing: 1) {
+                                ForEachWithID(Array("ABCDEFGHIJKL"), id: \\.self) { column in
+                                    Text("\\(column)\\(row)".padding(toLength: 4, withPad: " ", startingAt: 0))
+                                        .foreground(row % 2 == 0 ? .cyan : .default)
+                                }
+                            }
+                        }
+                    }
+                }
+                .scrollable()
+                .frame(width: 40, height: 8)
                 """)
         case .geometryreader: return PageInfo(id: self, category: .layout, name: "GeometryReader",
             summary: "Fills the space it is given and hands that size to its content — greedy, as in SwiftUI. Measured by a content-sized parent, it claims nothing: give it a frame or a flexible slot.",

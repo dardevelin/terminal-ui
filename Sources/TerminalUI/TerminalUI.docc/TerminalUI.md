@@ -94,6 +94,7 @@ Write a modifier of your own, with its own state, as in SwiftUI.
 - ``Spacer``
 - ``Divider``
 - ``ScrollView``
+- ``Axis``
 - ``ScrollbarStyle``
 - ``GeometryReader``
 - ``WidthReader``
