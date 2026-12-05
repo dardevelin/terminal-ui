@@ -351,13 +351,19 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                 }
                 """)
         case .disclosureGroup: return PageInfo(id: self, category: .input, name: "DisclosureGroup",
-            summary: "A label that folds its content away. Enter, Space or a click flips it; → opens, ← closes. Closed, the content takes no rows and what follows moves up — a pane of a stacked panel folds with one.",
+            summary: "A label that folds its content away. Enter, Space or a click flips it; → opens, ← closes. Closed, the content takes no rows and what follows moves up — a pane of a stacked panel folds with one. Without a binding it keeps its own state and starts closed.",
             code: """
-                DisclosureGroup(isExpanded: $showsFiles) {
-                    Text("Sources/App.swift")
-                    Text("README.md")
-                } label: {
-                    Text("2 files changed")
+                VStack {
+                    DisclosureGroup(isExpanded: $showsFiles) {
+                        Text("  Sources/App.swift      +3 −1")
+                        Text("  README.md              +2 −0")
+                    } label: {
+                        Text("2 files changed")
+                    }
+                    Text("— below: moves up when the group folds —").foreground(.gray)
+                    DisclosureGroup("Notes") {
+                        Text("  Keeps its own state; starts closed.")
+                    }
                 }
                 """)
         case .picker: return PageInfo(id: self, category: .input, name: "Picker",
