@@ -6,6 +6,19 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`AnyView` erases a view's type, as SwiftUI's does.** `AnyView(view)`
+  or `AnyView(erasing: view)` holds a view of any type behind one, for an
+  array of different views, a function that returns one of several, or
+  `ForEach` rows that draw differently. The wrapped type is its identity,
+  as an `if`'s branch is: while it stays the same from one update to the
+  next, the view is updated in place and keeps its `@TerminalState`, focus
+  and scroll; when it changes, the old view's `onDisappear` runs, then the
+  new one is built afresh and its `onAppear` runs. A `List` sees through
+  it: a wrapped `ForEach` gives a row per element, and a `.tag(_:)` on the
+  wrapped view makes its row selectable.
+
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 
 A minor release over 2.11.0. An app writes its own modifiers as SwiftUI's
