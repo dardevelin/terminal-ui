@@ -199,9 +199,9 @@ struct ForEachFormsTests {
         #expect(render(keyPath, height: 3) == render(keyed, height: 3))
         let before = rows(of: keyPath)
 
-        let changed = keyPath.update(from: Plain(names: names))
+        let renderRequested = keyPath.update(from: Plain(names: names))
 
-        #expect(!changed)
+        #expect(renderRequested)
         #expect(rows(of: keyPath).elementsEqual(before, by: ===), "each duplicate keeps its own node")
     }
 

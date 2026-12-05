@@ -32,9 +32,6 @@ public final class AttributeGraph: @unchecked Sendable {
     /// The tree's root node; nil until the first ``update(from:)`` builds it.
     public var root: AttributeNode?
 
-    /// Set during update() — tracks whether any primitive values actually changed.
-    var changed = false
-
     /// Counts ``update(from:)`` calls. State only changes between updates,
     /// so a subtree built from the same inputs within one generation is the
     /// same subtree — what lets a `WidthReader` skip rebuilding at a width it
@@ -148,8 +145,15 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     /// Re-evaluate every node that became dirty since the last drain.
-    /// Returns `true` if any work was done. Walks NO part of the tree
-    /// outside the dirty nodes themselves — that's the parity claim.
+    /// Walks NO part of the tree outside the dirty nodes themselves —
+    /// that's the parity claim.
+    ///
+    /// - Returns: Whether a frame should be drawn: `true` when anything was
+    ///   due — a body to re-evaluate, a `Canvas` whose renderer must run
+    ///   again, or work left for an enclosing drain to take — and `false`
+    ///   when nothing was. It does not say that the drawn frame will
+    ///   differ: a body may build what it built before, and what reaches
+    ///   the screen is decided when the frame is compared with the last.
     @discardableResult
     public func drain() -> Bool {
         if !draining { frame += 1 }
@@ -244,7 +248,13 @@ public final class AttributeGraph: @unchecked Sendable {
     // MARK: - Public API
 
     /// Build or update the graph from a view tree.
-    /// Returns true if any node values actually changed.
+    ///
+    /// - Returns: Always `true`: a frame should be drawn after an update. A
+    ///   new modifier value, a padding or a value read from the environment
+    ///   changes what a frame shows without changing any node's value, so
+    ///   the graph cannot know that the frame is the same until it is drawn
+    ///   and compared with the last. In 2.12 and earlier this reported
+    ///   whether a node's value changed, and missed those.
     @discardableResult
     public func update<V: TerminalView>(from view: V) -> Bool {
         frame += 1
@@ -255,18 +265,14 @@ public final class AttributeGraph: @unchecked Sendable {
         #if DEBUG
         rootWalkCount += 1
         #endif
-        let result: Bool
         if let existing = root, canUpdateInPlaceTyped(existing, from: view) {
-            changed = false
             updateNode(existing, from: view)
-            result = changed
         } else {
             // A root of another type is another view, rebuilt as a child of
             // another type is (`replaceChild`): the outgoing tree disappears
             // before the incoming one appears.
             if let existing = root { fireDisappear(on: existing) }
             root = constructNode(for: view, id: .root)
-            result = true
         }
         // The walk re-evaluated what it reached; anything it left dirty
         // still belongs to the next drain.
@@ -283,7 +289,7 @@ public final class AttributeGraph: @unchecked Sendable {
         if let r = root {
             stampSubtree(r)
         }
-        return result
+        return true
     }
 
     /// Recompute and store `_containsViewBody` and `_readsEnvironmentBelow`
@@ -497,11 +503,7 @@ public final class AttributeGraph: @unchecked Sendable {
             node.children = [childNode]
         }
 
-        // If the body produced different output, mark changed
-        if node.isDirty {
-            changed = true
-            node.isDirty = false
-        }
+        node.isDirty = false
     }
 
     // MARK: - In-Place Update
@@ -584,14 +586,12 @@ public final class AttributeGraph: @unchecked Sendable {
                             extraChild.parent = node
                             node.children.append(extraChild)
                             invalidateMeasurementCache(from: node)
-                            changed = true
                         }
                     } else if hadExtra {
                         // Remove extra child (e.g., modal dismissed)
                         fireDisappear(on: node.children[1])
                         node.children.removeLast()
                         invalidateMeasurementCache(from: node)
-                        changed = true
                     }
                 }
 
@@ -719,7 +719,6 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     /// Update primitive values in place — no allocation.
-    /// Only sets `changed` if the value actually differs.
     /// Always clears isDirty after a successful match.
     func updatePrimitive<V: TerminalView>(_ node: AttributeNode, from view: V) -> Bool {
         if let text = view as? Text {
@@ -737,7 +736,6 @@ public final class AttributeGraph: @unchecked Sendable {
                     // ricocheting back into reconciliation paths that read
                     // dirtiness as a structural-change signal.
                     invalidateMeasurementCache(from: node)
-                    changed = true
                 }
                 node.isDirty = false
                 return true
@@ -755,7 +753,6 @@ public final class AttributeGraph: @unchecked Sendable {
                     node.kind = .primitive(.progressBar(
                         value: bar.value, label: bar.label, filled: bar.filled, empty: bar.empty
                     ))
-                    changed = true
                 }
                 node.isDirty = false
                 return true
@@ -765,7 +762,6 @@ public final class AttributeGraph: @unchecked Sendable {
             if case .primitive(.spinner(let oldFrame, _)) = node.kind {
                 if oldFrame != spinner.frame {
                     node.kind = .primitive(.spinner(frame: spinner.frame, style: spinner.style))
-                    changed = true
                 }
                 node.isDirty = false
                 return true
@@ -779,7 +775,6 @@ public final class AttributeGraph: @unchecked Sendable {
                     node.canvas = nil
                     node.canvasRaster = nil
                     invalidateMeasurementCache(from: node)
-                    changed = true
                 }
                 node.isDirty = false
                 return true
@@ -795,7 +790,6 @@ public final class AttributeGraph: @unchecked Sendable {
                 // one is taken, and draws the next frame.
                 node.canvas = canvas
                 node.canvasRaster?.needsRender = true
-                changed = true
                 node.isDirty = false
                 return true
             }
@@ -832,7 +826,6 @@ public final class AttributeGraph: @unchecked Sendable {
                 node.children.append(childNode)
             }
             invalidateMeasurementCache(from: node)
-            changed = true
         }
         node.isDirty = false
     }
@@ -894,7 +887,6 @@ public final class AttributeGraph: @unchecked Sendable {
         if inserted.isEmpty, kept.count == node.children.count {
             guard !kept.elementsEqual(node.children, by: ===) else { return }
             node.children = kept
-            changed = true
             invalidateMeasurementCache(from: node)
             return
         }
@@ -919,7 +911,6 @@ public final class AttributeGraph: @unchecked Sendable {
         }
         merged.append(contentsOf: kept[nextKept...])
         node.children = merged
-        changed = true
         invalidateMeasurementCache(from: node)
     }
 
@@ -1178,7 +1169,6 @@ public final class AttributeGraph: @unchecked Sendable {
         fresh.parent = parent
         parent.children[index] = fresh
         invalidateMeasurementCache(from: parent)
-        changed = true
     }
 
     /// Check if an existing node is structurally compatible with a new view.
@@ -1737,7 +1727,6 @@ public final class AttributeGraph: @unchecked Sendable {
         if node.splitRatios != ratios {
             node.splitRatios = ratios
             invalidateMeasurementCache(from: node)
-            changed = true
         }
         guard node.children.count == children.count else {
             for old in node.children {
@@ -1745,7 +1734,6 @@ public final class AttributeGraph: @unchecked Sendable {
             }
             node.children = constructSplitChildren(of: node, from: children, state: state, path: path)
             invalidateMeasurementCache(from: node)
-            changed = true
             return
         }
         for (i, child) in children.enumerated() {

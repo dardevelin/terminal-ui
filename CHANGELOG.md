@@ -6,6 +6,20 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Changed
+
+- **`AttributeGraph.update(from:)` always returns `true`: a frame is due.**
+  It reported whether a node's value changed, and said `false` when an
+  update changed only a modifier's colour, a padding or a value a body
+  read from the environment — frames that did look different. Whether a
+  frame differs is known only once it is drawn, and the compositor already
+  compares it with the last one cell by cell, so the graph no longer
+  guesses: the runtime draws after every update, as it already did.
+  `drain()` keeps its answer, now documented as whether anything was due —
+  a body, a `Canvas` whose renderer runs again — rather than whether the
+  frame will differ. Code that skipped a draw on `update`'s `false` now
+  draws; nothing else changes, and both still return `Bool`.
+
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 
 A minor release over 2.11.0. An app writes its own modifiers as SwiftUI's

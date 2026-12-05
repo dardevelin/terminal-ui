@@ -63,20 +63,20 @@ struct AttributeGraphTests {
         #expect(graph.root?.children[0] === firstChild0)
     }
 
-    @Test("second update with identical view reports no change")
-    func reconcileReportsNoChange() {
+    @Test("a second update with an identical view still asks for a frame")
+    func reconcileOfTheSameViewAsksForAFrame() {
         let graph = AttributeGraph()
         graph.update(from: Text("hello"))
-        let changed = graph.update(from: Text("hello"))
-        #expect(changed == false)
+        let renderRequested = graph.update(from: Text("hello"))
+        #expect(renderRequested)
     }
 
-    @Test("second update with different text reports change")
-    func reconcileDetectsTextChange() {
+    @Test("a second update with different text asks for a frame")
+    func reconcileOfNewTextAsksForAFrame() {
         let graph = AttributeGraph()
         graph.update(from: Text("hello"))
-        let changed = graph.update(from: Text("world"))
-        #expect(changed == true)
+        let renderRequested = graph.update(from: Text("world"))
+        #expect(renderRequested)
     }
 }
 
