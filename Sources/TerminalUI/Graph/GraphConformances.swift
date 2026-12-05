@@ -382,7 +382,6 @@ extension AnyView: _GraphConditional {
             childNode.parent = node
             node.children = [childNode]
             graph.invalidateMeasurementCache(from: node)
-            graph.changed = true
         } else {
             graph.replaceChild(at: 0, of: node) {
                 graph.constructNode(for: view, id: node.id.appending(component))

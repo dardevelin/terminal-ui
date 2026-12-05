@@ -746,7 +746,6 @@ public final class AttributeGraph: @unchecked Sendable {
                 if node.spacerMinLength != spacer.minLength {
                     node.spacerMinLength = spacer.minLength
                     invalidateMeasurementCache(from: node)
-                    changed = true
                 }
                 node.isDirty = false
                 return true
