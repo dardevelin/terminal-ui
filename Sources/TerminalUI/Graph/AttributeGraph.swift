@@ -753,19 +753,20 @@ public final class AttributeGraph: @unchecked Sendable {
             }
         }
         if let bar = view as? ProgressBar {
-            if case .primitive(.progressBar(let oldVal, _, _, _)) = node.kind {
-                if oldVal != bar.value {
+            if case .primitive(.progressBar(let value, let label, let filled, let empty)) = node.kind {
+                if value != bar.value || label != bar.label || filled != bar.filled || empty != bar.empty {
                     node.kind = .primitive(.progressBar(
                         value: bar.value, label: bar.label, filled: bar.filled, empty: bar.empty
                     ))
+                    if label != bar.label { invalidateMeasurementCache(from: node) }
                 }
                 node.isDirty = false
                 return true
             }
         }
         if let spinner = view as? Spinner {
-            if case .primitive(.spinner(let oldFrame, _)) = node.kind {
-                if oldFrame != spinner.frame {
+            if case .primitive(.spinner(let frame, let style)) = node.kind {
+                if frame != spinner.frame || style != spinner.style {
                     node.kind = .primitive(.spinner(frame: spinner.frame, style: spinner.style))
                 }
                 node.isDirty = false

@@ -169,6 +169,11 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Fixed
 
+- **A progress bar or spinner changed in place shows what it was given.**
+  A `ProgressBar` took a new view's properties only when its value moved,
+  and a `Spinner` only when its frame did, so a new label or new glyphs on
+  a bar at the same value, or a new style on a spinner at the same frame,
+  kept the first view's.
 - **A frame that states one axis leaves the other to what it holds.** A
   view that takes what it is offered, such as a `Color` or a scroll view,
   lost that on both axes under any `.frame`: `Color.gray.frame(height: 1)`
