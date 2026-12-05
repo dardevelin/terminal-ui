@@ -37,7 +37,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // category group below.
     //
     // Layout
-    case vstack, hstack, zstack, spacer, divider, scrollview, geometryreader, widthReader, splitView, alignment
+    case vstack, hstack, zstack, spacer, divider, scrollview, geometryreader, widthReader, splitView, alignment, layoutModifiers
     // Primitives
     case text, gradient, forEach, subCell, timeline, timelineView, asyncTask, capabilities
     // Input
@@ -108,6 +108,48 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                 Text("card")
                     .frame(width: 10, height: 2)
                     .backgroundView(alignment: .bottomTrailing) { Text("◢") }
+                """)
+        case .layoutModifiers: return PageInfo(id: self, category: .layout, name: "Layout modifiers",
+            summary: ".offset draws a view moved and keeps its slot; click it where it is. .hidden keeps the space and lets clicks through. .fixedSize runs past a narrow slot instead of wrapping. .layoutPriority(1) keeps the status whole when the row is short.",
+            code: """
+                struct LayoutModifiers: TerminalView {
+                    @TerminalState var moved = 0
+                    @TerminalState var under = 0
+                    @TerminalState var hidden = 0
+
+                    var body: some TerminalView {
+                        VStack {
+                            Text(".offset(x: 6)").foreground(.cyan)
+                            HStack(spacing: 1) {
+                                Text("slot:")
+                                Text("[ moved ]").offset(x: 6).onTapGesture { moved += 1 }
+                            }
+                            Text(".hidden()").foreground(.cyan)
+                            ZStack {
+                                Text("[ under ]").onTapGesture { under += 1 }
+                                Text("[ hidden! ]").hidden().onTapGesture { hidden += 1 }
+                            }
+                            Text("moved: \\(moved)   under: \\(under)   hidden: \\(hidden)")
+                                .foreground(.gray)
+                            Text(".fixedSize()").foreground(.cyan)
+                            Text("a long status line").frame(width: 10)
+                            Text("a long status line").fixedSize().frame(width: 10)
+                            Text(".layoutPriority(1)").foreground(.cyan)
+                            HStack(spacing: 1) {
+                                Text("a label too long for this row")
+                                Text("[OK]")
+                            }
+                            .frame(width: 24)
+                            HStack(spacing: 1) {
+                                Text("a label too long for this row")
+                                Text("[OK]").layoutPriority(1)
+                            }
+                            .frame(width: 24)
+                        }
+                    }
+                }
+
+                LayoutModifiers()
                 """)
         case .spacer: return PageInfo(id: self, category: .layout, name: "Spacer",
             summary: "Flexible empty space that consumes available axis room.",
