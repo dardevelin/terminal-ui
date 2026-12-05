@@ -714,7 +714,14 @@ public enum GraphRenderer {
         if case .primitive(.spacer) = node.kind { return true }
         if case .layout(let info) = node.kind, case .scroll(let axes) = info.kind, axes.contains(.vertical) { return true }
         if case .modifier(.flexible(let axes, _)) = node.kind, axes.contains(.vertical) { return true }
-        if case .modifier(.frame(_, _, _, _, _, let maxH, _)) = node.kind, maxH == .infinity { return true }
+        if case .modifier(.frame(_, let height, _, _, let minH, let maxH, _)) = node.kind {
+            if maxH == .infinity { return true }
+            // A frame that states nothing down leaves the height to what it
+            // holds, as `claimsOffered` has it: `Color.blue.frame(width: 2)`
+            // still takes the rows a VStack leaves.
+            guard height == nil, minH == nil, maxH == nil else { return false }
+            return node.children.first.map(isVFlexChild) ?? false
+        }
         if let fixed = fixedAxes(of: node) {
             return !fixed.down && node.children.first.map(isVFlexChild) ?? false
         }
@@ -1096,7 +1103,13 @@ public enum GraphRenderer {
         if case .primitive(.spacer) = node.kind { return true }
         if case .layout(let info) = node.kind, case .scroll(let axes) = info.kind, axes.contains(.horizontal) { return true }
         if case .modifier(.flexible(let axes, _)) = node.kind, axes.contains(.horizontal) { return true }
-        if case .modifier(.frame(_, _, _, let maxW, _, _, _)) = node.kind, maxW == .infinity { return true }
+        if case .modifier(.frame(let width, _, let minW, let maxW, _, _, _)) = node.kind {
+            if maxW == .infinity { return true }
+            // The width twin of `isVFlexChild`'s rule: `Color.gray.frame(height: 1)`
+            // takes the columns an HStack leaves.
+            guard width == nil, minW == nil, maxW == nil else { return false }
+            return node.children.first.map(isFlexChild) ?? false
+        }
         // Fixed across, a view takes its ideal width, not what it is offered.
         if let fixed = fixedAxes(of: node) {
             return !fixed.across && node.children.first.map(isFlexChild) ?? false

@@ -169,6 +169,12 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Fixed
 
+- **A frame that states one axis leaves the other to what it holds.** A
+  view that takes what it is offered, such as a `Color` or a scroll view,
+  lost that on both axes under any `.frame`: `Color.gray.frame(height: 1)`
+  in an `HStack` took one column where SwiftUI's takes the rest of the row,
+  and `.frame(width:)` kept a view from the rows a `VStack` left it. A frame
+  now passes the question to its content on an axis it states nothing for.
 - **Two tabs whose panes are of one type no longer share their state.** A
   `TabView` kept the pane's views when the tab chosen had a pane of the
   same type, so the second tab showed the first one's `@TerminalState`. A

@@ -49,6 +49,25 @@ struct ColourViewTests {
         #expect(painted(buffer, row: 3, blue) == ".....")
     }
 
+    @Test func aFrameThatStatesOnlyAHeightLeavesTheWidthToWhatItHolds() {
+        let buffer = renderedBuffer(HStack {
+            Text("ab")
+            blue.frame(height: 1)
+        }, width: 6, height: 2)
+        #expect(painted(buffer, row: 0, blue) == "..####")
+        #expect(painted(buffer, row: 1, blue) == "......")
+    }
+
+    @Test func aFrameThatStatesOnlyAWidthLeavesTheHeightToWhatItHolds() {
+        let buffer = renderedBuffer(VStack {
+            Text("top")
+            blue.frame(width: 2)
+        }, width: 5, height: 3)
+        #expect(painted(buffer, row: 0, blue) == ".....")
+        #expect(painted(buffer, row: 1, blue) == "##...")
+        #expect(painted(buffer, row: 2, blue) == "##...")
+    }
+
     @Test func aColourTakesWhatAHorizontalStackLeaves() {
         let buffer = renderedBuffer(HStack {
             Text("ab")
