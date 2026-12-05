@@ -218,6 +218,11 @@ struct ListRowsBuilder {
             source.addRows(to: &self, at: path)
             return
         }
+        addRow(view, at: path)
+    }
+
+    /// Adds `view` as one row, selectable by the tag on it.
+    mutating func addRow(_ view: Any, at path: [Int]) {
         let value = tag(of: view).flatMap(tagValue)
         let row = _ListRow(id: AnyHashable(ListRowKey(path: path, element: nil)), value: value) {
             // Every value a builder holds is a view; `Any` only because the
@@ -227,20 +232,25 @@ struct ListRowsBuilder {
         runs.append(ListRowRun(count: 1, row: { _ in row }, value: { _ in value }))
     }
 
-    /// The tag on `view`, looking through the modifiers applied after it,
-    /// as SwiftUI's tags are found.
+    /// The tag on `view`, looking through the modifiers applied after it
+    /// and any ``AnyView`` around it, as SwiftUI's tags are found.
     func tag(of view: Any) -> (any Hashable)? {
         var current = view
         while true {
             if let tagged = current as? any _TaggedViewProtocol { return tagged.pickerTag }
-            guard let modified = current as? any _ModifiedContentSource else { return nil }
-            current = modified.modifiedContent
+            if let erased = current as? AnyView {
+                current = erased.view
+            } else if let modified = current as? any _ModifiedContentSource {
+                current = modified.modifiedContent
+            } else {
+                return nil
+            }
         }
     }
 }
 
 /// A view that contributes rows of its own to a list's builder content
-/// rather than being one row: a builder's tuple, its `if`s, ``Group``,
+/// rather than being one row: a builder's tuple, its `if`s, ``Group``, ``AnyView``,
 /// ``EmptyView`` and ``ForEach``.
 protocol _ListRowsSource {
     func addRows(to builder: inout ListRowsBuilder, at path: [Int])
@@ -250,6 +260,19 @@ extension TupleView: _ListRowsSource {
     func addRows(to builder: inout ListRowsBuilder, at path: [Int]) {
         for (position, child) in children().enumerated() {
             builder.add(child, at: path + [position])
+        }
+    }
+}
+
+// The rows of what it wraps, when that gives rows of its own; otherwise one
+// row that draws the eraser itself, so the row keeps the identity by type
+// the eraser gives it anywhere else.
+extension AnyView: _ListRowsSource {
+    func addRows(to builder: inout ListRowsBuilder, at path: [Int]) {
+        if view is any _ListRowsSource {
+            builder.add(view, at: path)
+        } else {
+            builder.addRow(self, at: path)
         }
     }
 }

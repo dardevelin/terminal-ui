@@ -295,6 +295,27 @@ def storybook_focus_state_moves_between_fields(app: Client) -> None:
                 f"Tab out of the form should clear the state: {app.preview_text()!r}")
 
 
+def storybook_any_view_replaces_a_view_of_another_type(app: Client) -> None:
+    """The AnyView page's counter keeps its taps while its type stays, and
+    starts again after the switch shows the note, a view of another type,
+    and then the counter again."""
+    app.goto_page("AnyView")
+    app.send_key("tab")
+    app.send_key("tab")
+    app.send_key("enter")
+    app.send_key("enter")
+    assert_true("tapped 2 times" in app.preview_text(),
+                f"the counter should keep its taps: {app.preview_text()!r}")
+    app.send_key("tab", "shift")
+    app.send_key("enter")
+    preview = app.preview_text()
+    assert_true("a note, another type" in preview and "tapped" not in preview,
+                f"the note should replace the counter: {preview!r}")
+    app.send_key("enter")
+    assert_true("tapped 0 times" in app.preview_text(),
+                f"the counter should start again: {app.preview_text()!r}")
+
+
 def storybook_theme_switch_reaches_unchanged_views(app: Client) -> None:
     """The `.environment(\\.theme)` page's swatch takes no inputs and draws
     with the theme, so only the theme can change it. Regression: the update
@@ -4107,6 +4128,8 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.tab_crosses_to_preview", "Storybook", storybook_tab_crosses_to_preview),
     SmokeCase("storybook.focusable_rows_read_their_focus", "Storybook", storybook_focusable_rows_read_their_focus),
     SmokeCase("storybook.focus_state_moves_between_fields", "Storybook", storybook_focus_state_moves_between_fields),
+    SmokeCase("storybook.any_view_replaces_a_view_of_another_type", "Storybook",
+              storybook_any_view_replaces_a_view_of_another_type),
     SmokeCase("storybook.theme_switch_reaches_unchanged_views", "Storybook", storybook_theme_switch_reaches_unchanged_views),
     SmokeCase("storybook.scroll_position_binds_both_ways", "Storybook", storybook_scroll_position_binds_both_ways),
     SmokeCase("storybook.scroll_target_visibility_follows_the_scroll", "Storybook",

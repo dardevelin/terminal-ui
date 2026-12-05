@@ -115,6 +115,10 @@ extension TerminalView {
     }
 }
 
+extension AnyView: _ViewTreeChildren {
+    func treeChildren() -> [Any] { [view] }
+}
+
 extension ConditionalView: _ViewTreeChildren {
     /// Only the taken branch contributes — the untaken one is not on screen
     /// and must not be selectable.

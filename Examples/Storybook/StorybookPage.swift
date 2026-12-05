@@ -39,7 +39,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // Layout
     case vstack, hstack, zstack, spacer, divider, scrollview, geometryreader, widthReader, splitView, alignment
     // Primitives
-    case text, gradient, forEach, subCell, timeline, timelineView, asyncTask, capabilities
+    case text, gradient, forEach, anyView, subCell, timeline, timelineView, asyncTask, capabilities
     // Input
     case button, textInput, textArea, toggle, disclosureGroup, picker, slider, stepper, gauge, form, navigationStack, promptInput
     // Display
@@ -238,6 +238,37 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                         Text(" ")
                     }
                 }
+                """)
+        case .anyView: return PageInfo(id: self, category: .primitives, name: "AnyView",
+            summary: "A view of any type behind one type, as SwiftUI's AnyView. The wrapped type is its identity: while it stays the same the view keeps its state; when it changes the old view leaves and the new one starts afresh. Tap the counter, then switch to the note and back.",
+            code: """
+                struct TapCounter: TerminalView {
+                    @TerminalState var taps = 0
+                    var body: some TerminalView {
+                        Button("tapped \\(taps) times") { taps += 1 }
+                    }
+                }
+
+                struct Switcher: TerminalView {
+                    @TerminalState var showsCounter = true
+
+                    var content: AnyView {
+                        showsCounter
+                            ? AnyView(TapCounter())
+                            : AnyView(Text("a note, another type").foreground(.gray))
+                    }
+
+                    var body: some TerminalView {
+                        VStack(alignment: .leading) {
+                            Button(showsCounter ? "Show the note" : "Show the counter") {
+                                showsCounter.toggle()
+                            }
+                            content
+                        }
+                    }
+                }
+
+                Switcher()
                 """)
         case .subCell: return PageInfo(id: self, category: .primitives, name: "SubCellGlyph",
             summary: "Sub-cell precision atlas: full / halves / quadrants / eighths / shade / braille glyphs. Used by Image circle clip + chart precision + .disabled() alpha overlay.",

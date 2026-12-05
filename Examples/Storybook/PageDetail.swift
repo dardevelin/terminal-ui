@@ -198,6 +198,8 @@ struct PreviewPane: TerminalView {
                     Text(" ")
                 }
             }
+        case .anyView:
+            StorybookSwitcher()
         case .subCell:
             // Show one glyph per major case so the visual atlas is
             // immediate. Cases left out (eighthVertical other levels,
@@ -1507,6 +1509,35 @@ struct StorybookCollapsible: ViewModifier {
         VStack {
             Button((isOpen ? "▾ " : "▸ ") + title) { isOpen.toggle() }
             if isOpen { content.padding(.leading, 2) }
+        }
+    }
+}
+
+/// The AnyView page's counter, which keeps its taps in its own state.
+struct StorybookTapCounter: TerminalView {
+    @TerminalState var taps = 0
+    var body: some TerminalView {
+        Button("tapped \(taps) times") { taps += 1 }
+    }
+}
+
+/// The AnyView page's content: a counter or a note behind one type, so
+/// switching between them replaces the view and the counter starts again.
+struct StorybookSwitcher: TerminalView {
+    @TerminalState var showsCounter = true
+
+    var content: AnyView {
+        showsCounter
+            ? AnyView(StorybookTapCounter())
+            : AnyView(Text("a note, another type").foreground(.gray))
+    }
+
+    var body: some TerminalView {
+        VStack(alignment: .leading) {
+            Button(showsCounter ? "Show the note" : "Show the counter") {
+                showsCounter.toggle()
+            }
+            content
         }
     }
 }

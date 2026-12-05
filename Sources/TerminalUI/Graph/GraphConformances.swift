@@ -352,6 +352,45 @@ extension ConditionalView: _GraphConditional {
     }
 }
 
+// MARK: - AnyView
+
+// A conditional over types rather than over two branches: one child, named
+// by the type it was built from, so a view of another type is another child,
+// built afresh after the old one's `onDisappear`, and a view of the same
+// type is the same child, updated in place. Both paths open the existential
+// with a generic call, so a frame costs no cast past the dispatch that
+// reaches every conditional.
+extension AnyView: _GraphConditional {
+    private var childComponent: PathComponent {
+        .explicit(AnyHashable(ObjectIdentifier(type(of: view))))
+    }
+
+    func constructConditionalNode(id: NodeID, graph: AttributeGraph) -> AttributeNode {
+        let node = AttributeNode(id: id, kind: .viewBody(ViewBodyInfo(viewTypeName: "AnyView")))
+        let childNode = graph.constructNode(for: view, id: id.appending(childComponent))
+        childNode.parent = node
+        node.children = [childNode]
+        return node
+    }
+
+    func updateConditionalNode(_ node: AttributeNode, graph: AttributeGraph) {
+        let component = childComponent
+        if let child = node.children.first, child.id.path.last == component {
+            graph.updateNode(child, from: view)
+        } else if node.children.isEmpty {
+            let childNode = graph.constructNode(for: view, id: node.id.appending(component))
+            childNode.parent = node
+            node.children = [childNode]
+            graph.invalidateMeasurementCache(from: node)
+            graph.changed = true
+        } else {
+            graph.replaceChild(at: 0, of: node) {
+                graph.constructNode(for: view, id: node.id.appending(component))
+            }
+        }
+    }
+}
+
 // MARK: - ZStack
 
 extension ZStack: _GraphZStack {

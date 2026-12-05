@@ -221,7 +221,7 @@ Return activates the `.default` action, Escape the `.cancel` one, and a
 ## Not here yet
 
 SwiftUI has some APIs that TerminalUI doesn't yet: `PreferenceKey`,
-`withAnimation` and transitions, `AnyView`, and a `List`'s sections of
+`withAnimation` and transitions, and a `List`'s sections of
 selectable rows. SwiftUI's
 `@Entry` macro has no counterpart, because a macro would make the package
 depend on swift-syntax and TerminalUI depends on nothing. Write the

@@ -44,6 +44,16 @@ All notable changes to TerminalUI are documented here. Format based on
   Bind one with `TextArea(text:state:)`, as before, to read or set the
   caret from the app or keep the history while the editor is away.
   `TextArea.state` is now that binding or the editor's own.
+- **`AnyView` erases a view's type, as SwiftUI's does.** `AnyView(view)`
+  or `AnyView(erasing: view)` holds a view of any type behind one, for an
+  array of different views, a function that returns one of several, or
+  `ForEach` rows that draw differently. The wrapped type is its identity,
+  as an `if`'s branch is: while it stays the same from one update to the
+  next, the view is updated in place and keeps its `@TerminalState`, focus
+  and scroll; when it changes, the old view's `onDisappear` runs, then the
+  new one is built afresh and its `onAppear` runs. A `List` sees through
+  it: a wrapped `ForEach` gives a row per element, and a `.tag(_:)` on the
+  wrapped view makes its row selectable.
 
 ### Changed
 
