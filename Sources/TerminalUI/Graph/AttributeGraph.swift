@@ -2009,8 +2009,8 @@ struct GraphModifier {
     var layoutEffect: LayoutEffect?
 }
 
-/// What `.offset`, `.hidden` and `.fixedSize` do to the place or size of
-/// the content they modify.
+/// What `.offset`, `.hidden`, `.fixedSize` and `.layoutPriority` do to the
+/// place or size of the content they modify.
 ///
 /// Not a case of the public ``ModifierEffect``: an app switching over that
 /// enum without a default would stop compiling at each new case. The node
@@ -2031,6 +2031,10 @@ enum LayoutEffect: Equatable {
     /// top-leading corner, whatever the node was given; what runs past is
     /// drawn outside every rect above it, which do not clip it.
     case fixedSize(horizontal: Bool, vertical: Bool)
+    /// `.layoutPriority(_:)` — the order in which the stack holding the
+    /// view serves it when it cannot serve every child; no effect of its
+    /// own on layout or drawing.
+    case priority(Double)
 
     /// How the debug tools name it.
     var name: String {
@@ -2038,6 +2042,7 @@ enum LayoutEffect: Equatable {
         case .offset: "offset"
         case .hidden: "hidden"
         case .fixedSize: "fixedSize"
+        case .priority: "layoutPriority"
         }
     }
 
@@ -2050,6 +2055,7 @@ enum LayoutEffect: Equatable {
         case .offset(let x, let y): "x=\(x) y=\(y)"
         case .hidden: ""
         case .fixedSize(let horizontal, let vertical): "horizontal=\(horizontal) vertical=\(vertical)"
+        case .priority(let value): "\(value)"
         }
     }
 }

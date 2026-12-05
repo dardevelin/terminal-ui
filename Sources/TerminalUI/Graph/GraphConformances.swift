@@ -172,6 +172,8 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
         case let fixed as FixedSizeModifier:
             GraphModifier(effect: .onKeyPress,
                           layoutEffect: .fixedSize(horizontal: fixed.horizontal, vertical: fixed.vertical))
+        case let priority as LayoutPriorityModifier:
+            GraphModifier(effect: .onKeyPress, layoutEffect: .priority(priority.value))
         default:
             GraphModifier(effect: otherEffect)
         }

@@ -418,6 +418,7 @@ public final class DebugPanel {
                 case .fixedSize(let h, let v):
                     kind = "fix"
                     detail = h && v ? "↔↕" : (h ? "↔" : (v ? "↕" : ""))
+                case .priority(let p): kind = "pri"; detail = "\(p)"
                 case nil: kind = "key"; detail = ""
                 }
             case .onAppear: kind = "app"; detail = ""

@@ -33,6 +33,20 @@ All notable changes to TerminalUI are documented here. Format based on
   does not report it as overflow. A view that would take all it is offered
   — a `Spacer`, a `.frame(maxWidth: .infinity)` — takes its ideal size on a
   fixed axis instead, and still fills an axis left free.
+- **`.layoutPriority(_:)` sets the order in which a stack serves its
+  children, as SwiftUI's does.** A `VStack` or `HStack` too small for its
+  children takes out its gaps, then serves the highest priority first,
+  from what is left once every lower-priority child's due is kept back: a
+  length it states with `.frame`, or the ideal length `.fixedSize` gives
+  it, and nothing for any other. Within a priority, children that size
+  themselves take what they measure, in order, and flexible ones share the
+  rest by their `grow` weights; then the next priority down is served from
+  what is left. So `HStack { Text(label); Text("STATUS").layoutPriority(1) }`
+  keeps the status whole and wraps the label in what remains, where the
+  label used to push the status out of the row. A priority set on a view
+  reaches its stack through the modifiers around it and from a view's
+  body. While every child of a stack has the same priority — and none set
+  is 0 for all — the stack divides its space exactly as before.
 
 ## [2.12.0] — 2026-12-03 — Modifiers, focus and shortcuts
 

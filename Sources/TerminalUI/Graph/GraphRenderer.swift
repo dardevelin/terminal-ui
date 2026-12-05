@@ -476,10 +476,17 @@ public enum GraphRenderer {
         return sizes
     }
 
-    static func renderVStack(_ children: [AttributeNode], info: LayoutInfo,
-                             into buffer: inout CellBuffer, context: RenderContext) {
-        let spacing = info.spacing
-        let gaps = spacing * max(0, children.count - 1)
+    /// Row height a `VStack` `availableHeight` tall and `width` wide
+    /// allocates to each child, in child order: the vertical twin of
+    /// `hstackChildWidths`.
+    private static func vstackChildHeights(_ children: [AttributeNode], info: LayoutInfo,
+                                           availableHeight: Int, width: Int) -> [Int] {
+        let gaps = info.spacing * max(0, children.count - 1)
+        if prioritiesDiffer(children) {
+            return prioritizedLengths(children, available: max(0, availableHeight - gaps),
+                                      horizontal: false,
+                                      measure: { measureHeight($0, proposedWidth: width) })
+        }
         var flexIndices: [Int] = []
         var flexWeights: [Int] = []
         for (i, child) in children.enumerated() {
@@ -495,7 +502,7 @@ public enum GraphRenderer {
             if isVFlexChild(child) {
                 childHeights.append(0)
             } else {
-                let h = measureHeight(child, proposedWidth: context.rect.width)
+                let h = measureHeight(child, proposedWidth: width)
                 childHeights.append(h)
                 totalContentHeight += h
             }
@@ -503,17 +510,25 @@ public enum GraphRenderer {
 
         // Gaps are spent before the flexible children divide what is left,
         // or a spacer would swallow the space the author asked to keep empty.
-        let remaining = max(0, context.rect.height - totalContentHeight - gaps)
+        let remaining = max(0, availableHeight - totalContentHeight - gaps)
         let perFlex = weightedDistribution(weights: flexWeights, available: remaining)
-        var flexHeightByIndex: [Int: Int] = [:]
         for (slot, idx) in flexIndices.enumerated() {
-            flexHeightByIndex[idx] = perFlex[slot]
+            childHeights[idx] = perFlex[slot]
         }
+        return childHeights
+    }
+
+    static func renderVStack(_ children: [AttributeNode], info: LayoutInfo,
+                             into buffer: inout CellBuffer, context: RenderContext) {
+        let spacing = info.spacing
+        let childHeights = vstackChildHeights(children, info: info,
+                                              availableHeight: context.rect.height,
+                                              width: context.rect.width)
 
         var y = context.rect.y
         for (i, child) in children.enumerated() {
             if isVFlexChild(child) {
-                let flexHeight = flexHeightByIndex[i] ?? 0
+                let flexHeight = childHeights[i]
                 if case .primitive(.spacer) = child.kind {
                     // Drawn as nothing, but placed all the same: the layout
                     // pass left it the whole stack, and hit testing, which
@@ -758,7 +773,7 @@ public enum GraphRenderer {
         case .modifier(let effect):
             switch effect {
             // Painting, lifecycle, focus and dispatch impose no size at all —
-            // nor does moving or hiding a view, which rides on
+            // nor does moving, hiding or ranking a view, which rides on
             // `.onKeyPress` (see `LayoutEffect`);
             // insets add their own cells around whatever they are given
             // without choosing how much that is.
@@ -811,6 +826,10 @@ public enum GraphRenderer {
     static func hstackChildWidths(_ children: [AttributeNode], info: LayoutInfo,
                                   availableWidth: Int) -> [Int] {
         let gaps = info.spacing * max(0, children.count - 1)
+        if prioritiesDiffer(children) {
+            return prioritizedLengths(children, available: max(0, availableWidth - gaps),
+                                      horizontal: true, measure: measureWidth)
+        }
         // Identify flex children + their grow weights. Spacers, scroll
         // views, `.flexible(.horizontal)`, and `.frame(maxWidth: .infinity)`
         // all qualify; only `.flexible(grow:)` carries a non-default weight.
@@ -839,10 +858,114 @@ public enum GraphRenderer {
         return childWidths
     }
 
+    // MARK: - Layout priority
+
+    /// The first answer `read` gives for a modifier met on the way down
+    /// from `node`, through each modifier's content and into each view's
+    /// body: what SwiftUI carries up from the view a modifier was set on to
+    /// the stack around it. `fallback` when the walk meets a container — a
+    /// stack, a reader — or a leaf first.
+    private static func carried<Answer>(from node: AttributeNode, _ fallback: Answer,
+                                        _ read: (LayoutEffect) -> Answer?) -> Answer {
+        var current = node
+        while true {
+            switch current.kind {
+            case .modifier:
+                if let effect = current.layoutEffect, let answer = read(effect) { return answer }
+            case .viewBody where current.readerSizing == nil:
+                break
+            default:
+                return fallback
+            }
+            guard let next = current.children.first else { return fallback }
+            current = next
+        }
+    }
+
+    /// The `.layoutPriority` `node` was given, 0 when none was.
+    private static func layoutPriority(of node: AttributeNode) -> Double {
+        carried(from: node, 0) { effect in
+            if case .priority(let value) = effect { value } else { nil }
+        }
+    }
+
+    /// Whether some of `children` have a priority the others do not. While
+    /// none do, a stack divides its space as it did before priorities.
+    private static func prioritiesDiffer(_ children: [AttributeNode]) -> Bool {
+        guard let first = children.first.map(layoutPriority(of:)) else { return false }
+        return children.dropFirst().contains { layoutPriority(of: $0) != first }
+    }
+
     /// The axes `node` fixes when it is a `.fixedSize`; nil for any other.
     private static func fixedAxes(of node: AttributeNode) -> (across: Bool, down: Bool)? {
         guard case .fixedSize(let across, let down) = node.layoutEffect else { return nil }
         return (across, down)
+    }
+
+    /// Whether `.fixedSize` gave `node` its ideal size along an axis.
+    private static func isFixed(_ node: AttributeNode, horizontal: Bool) -> Bool {
+        carried(from: node, false) { effect in
+            if case .fixedSize(let fixedAcross, let fixedDown) = effect {
+                horizontal ? fixedAcross : fixedDown
+            } else {
+                nil
+            }
+        }
+    }
+
+    /// How long each of a stack's `children` is along its axis, from the
+    /// `available` cells its gaps left, when they do not all share one
+    /// priority.
+    ///
+    /// The priorities are served highest first. Each is served from what
+    /// is left once every lower-priority child's due is kept back — the
+    /// length it states, or the ideal length `.fixedSize` fixes it at;
+    /// nothing for any other, which can be cut to nothing, as a SwiftUI
+    /// `Text` can to its ellipsis. Within a priority, the children that
+    /// size themselves take what they `measure`, in order, as far as that
+    /// reaches — the rule a stack of one priority already follows when it
+    /// runs out — and the flexible ones share what is then left by their
+    /// grow weights. What a priority leaves serves the next one down.
+    ///
+    /// Each length is within what was left, so a stack drawing them from
+    /// its leading edge fits them all.
+    private static func prioritizedLengths(_ children: [AttributeNode], available: Int,
+                                           horizontal: Bool,
+                                           measure: (AttributeNode) -> Int) -> [Int] {
+        let priorities = children.map(layoutPriority(of:))
+        let isFlexible = horizontal ? isFlexChild : isVFlexChild
+        let grow = horizontal ? flexGrow : vFlexGrow
+        func due(_ child: AttributeNode) -> Int {
+            if let stated = declaredExtent(of: child, horizontal: horizontal) { return stated }
+            return isFixed(child, horizontal: horizontal) ? measure(child) : 0
+        }
+
+        var lengths = Array(repeating: 0, count: children.count)
+        var left = available
+        for priority in Set(priorities).sorted(by: >) {
+            let keptBack = children.indices.reduce(0) { kept, index in
+                priorities[index] < priority ? kept + due(children[index]) : kept
+            }
+            let budget = max(0, left - keptBack)
+            var remaining = budget
+            var flexible: [Int] = []
+            for index in children.indices where priorities[index] == priority {
+                if isFlexible(children[index]) {
+                    flexible.append(index)
+                } else {
+                    lengths[index] = min(measure(children[index]), remaining)
+                    remaining -= lengths[index]
+                }
+            }
+            let shares = weightedDistribution(weights: flexible.map { grow(children[$0]) },
+                                              available: remaining)
+            for (index, share) in zip(flexible, shares) {
+                lengths[index] = share
+                remaining -= share
+            }
+            left -= budget - remaining
+        }
+        return lengths
     }
 
     static func renderHStack(_ children: [AttributeNode], info: LayoutInfo,
@@ -1649,8 +1772,9 @@ public enum GraphRenderer {
                 // its ideal size, which may run past this node's slot.
                 ctx.rect = child.rect
                 renderUnclipped(child, into: &buffer, context: ctx)
-            case .hidden, nil:
+            case .hidden, .priority, nil:
                 // A hidden node never gets here: `renderNode` stops at it.
+                // A priority is read by the stack around it.
                 renderNode(child, into: &buffer, context: ctx)
             }
 

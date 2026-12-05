@@ -54,6 +54,14 @@ These work as SwiftUI's do, under the same names:
   past it on one line instead of wrapping. It runs on from the slot's
   top-leading corner, over what lies beside it; SwiftUI's container grows
   to hold it and places it by its alignment.
+- `.layoutPriority(_:)`: a `VStack` or `HStack` too small for its children
+  serves the higher priorities first. Within one priority the first child
+  takes what it measures before the next, as a stack here always has,
+  where SwiftUI shares the space out by how flexible each child is. And
+  what a lower priority keeps back is only a size it states or one
+  `.fixedSize` gives it; any other view, a `Text` included, can be cut to
+  nothing, where SwiftUI's keeps its minimum. A `ZStack` takes no notice
+  of priorities.
 
 ## Renamed
 
