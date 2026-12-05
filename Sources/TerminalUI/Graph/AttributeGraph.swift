@@ -620,6 +620,7 @@ public final class AttributeGraph: @unchecked Sendable {
         // ScrollView — update single child
         if let scroll = view as? any _GraphScrollView {
             if case .layout(let info) = node.kind, case .scroll = info.kind {
+                node.scrollShowsIndicators = scroll.showsIndicators
                 if let child = node.children.first {
                     updateAnyView(child, from: scroll.graphChild())
                 }
@@ -1195,7 +1196,7 @@ public final class AttributeGraph: @unchecked Sendable {
         if view is any _GraphHStack { return node.kind.isLayout(.hstack) }
         if view is any _GraphZStack { return node.kind.isLayout(.zstack) }
         if let scroll = view as? any _GraphScrollView {
-            return node.kind.isLayout(.scroll(scroll.scrollAxis))
+            return node.kind.isLayout(.scroll(scroll.scrollAxes))
         }
         // SplitView's kind match is on the axis at the *root* of the
         // current SplitState tree. If the consumer reassigns root from
@@ -1758,7 +1759,8 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     func constructScrollView(_ scroll: any _GraphScrollView, id: NodeID) -> AttributeNode {
-        let node = AttributeNode(id: id, kind: .layout(LayoutInfo(kind: .scroll(scroll.scrollAxis))))
+        let node = AttributeNode(id: id, kind: .layout(LayoutInfo(kind: .scroll(scroll.scrollAxes))))
+        node.scrollShowsIndicators = scroll.showsIndicators
         let childID = id.appending(.index(0))
         let childNode = constructAnyView(scroll.graphChild(), id: childID)
         childNode.parent = node
@@ -2052,7 +2054,8 @@ protocol _GraphForEach {
 }
 
 protocol _GraphScrollView {
-    var scrollAxis: ScrollAxis { get }
+    var scrollAxes: Axis.Set { get }
+    var showsIndicators: Bool { get }
     func graphChild() -> Any
 }
 

@@ -500,7 +500,7 @@ public final class DebugStream: Sendable {
             case .vstack: kind = "vstack"
             case .hstack: kind = "hstack"
             case .zstack: kind = "zstack"
-            case .scroll(let axis): kind = axis == .horizontal ? "scroll(h)" : "scroll(v)"
+            case .scroll(let axes): kind = "scroll(\(axes.letters.lowercased()))"
             case .split(let axis): kind = axis == .horizontal ? "split(h)" : "split(v)"
             }
             value = "\(node.children.count) children"

@@ -1,14 +1,22 @@
-/// A view that scrolls its content along a single axis.
+/// A view that scrolls its content along one axis or both.
 ///
-/// Measures inner content at unlimited size in the scroll axis, then clips
-/// to the available viewport. Scroll offset auto-adjusts to keep the
+/// Measures inner content at unlimited size along the scroll axes, then
+/// clips to the available viewport. Scroll offset auto-adjusts to keep the
 /// keyboard-focused child visible (scroll-to-focused).
 ///
 /// The viewport is whatever rect the parent hands the scroll view — in
 /// practice you carve a fixed window with `.frame(height:)` (or let it
 /// fill the container) and content beyond it is clipped to whole cells.
-/// Edge glyphs advertise clipped content in each direction; hide them via
-/// ``ScrollIndicatorVisibility`` with `.scrollIndicators(.hidden)`.
+/// Edge glyphs advertise clipped content in each direction; hide them with
+/// `showsIndicators: false`, or with `.scrollIndicators(.hidden)` around it.
+///
+/// `ScrollView([.horizontal, .vertical])` lays its content out at its
+/// natural size — no line wraps at the viewport's width — and scrolls it
+/// either way: ←/→ and a sideways wheel move it across, ↑/↓, the wheel,
+/// PageUp/PageDown and Home/End move it down. Each axis that overflows
+/// gets a bar in a row or column of its own, and the corner where two
+/// bars meet stays blank. A position, an anchor, focus and the
+/// visibility report all work on both axes.
 ///
 /// Four ways the offset moves:
 /// - **Focus.** Tabbing to a focusable descendant outside the viewport
@@ -41,20 +49,29 @@
 /// .frame(height: 6)
 /// ```
 public struct ScrollView<Content: TerminalView>: TerminalView {
-    /// The single axis this view scrolls along; the cross axis clips.
-    public let axes: ScrollAxis
-    /// The content measured at unlimited size in the scroll axis.
+    /// The axes this view scrolls along; an axis left out clips.
+    public let axes: Axis.Set
+    /// Whether the view draws its scrollbars and edge markers. `false`
+    /// hides them whatever `.scrollIndicators(_:)` around it says; `true`
+    /// leaves the choice to that modifier.
+    public let showsIndicators: Bool
+    /// The content measured at unlimited size along the scroll axes.
     public let content: Content
 
     /// Creates a scroll view over overflowing content.
     ///
     /// - Parameters:
-    ///   - axes: the scroll axis, `.vertical` by default.
+    ///   - axes: the axes it scrolls along, `.vertical` by default;
+    ///     `[.horizontal, .vertical]` scrolls both ways.
+    ///   - showsIndicators: whether it draws its scrollbars, `true` by
+    ///     default. `false` gives their row and column to the content.
     ///   - content: the scrollable content. Give it focusable descendants,
     ///     or pair the scroll view with `.scrollable()`, so keyboard users
     ///     can reach what's past the first viewport.
-    public init(_ axes: ScrollAxis = .vertical, @TerminalViewBuilder content: () -> Content) {
+    public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true,
+                @TerminalViewBuilder content: () -> Content) {
         self.axes = axes
+        self.showsIndicators = showsIndicators
         self.content = content()
     }
 
@@ -62,14 +79,10 @@ public struct ScrollView<Content: TerminalView>: TerminalView {
     public var body: Never { fatalError() }
 }
 
-/// Scroll direction — horizontal or vertical.
-/// Separate from layout axis to avoid name collision with TerminalUI.Axis if one exists.
-public enum ScrollAxis: Sendable, Equatable {
-    /// Content scrolls left/right; height clips to the viewport.
-    case horizontal
-    /// Content scrolls up/down; width clips to the viewport. The default.
-    case vertical
-}
+/// The axes a scroll view scrolls along — the same set as ``Axis/Set``,
+/// under the name it had when a scroll view took one axis. Prefer
+/// `Axis.Set`, SwiftUI's spelling.
+public typealias ScrollAxis = Axis.Set
 
 /// Whether the framework paints the small edge glyphs that tell the user
 /// "there is more content in this direction." Default `.visible` — the user
@@ -247,10 +260,11 @@ extension TerminalView {
     /// `.bottom` is a chat transcript's tail: the view opens on the latest
     /// entry and follows new ones in. Scroll away and it stays where it was
     /// left while entries keep arriving; scroll back to the end and it
-    /// follows again. Only the anchor's position along the scroll axis
+    /// follows again. Only the anchor's position along the scroll axes
     /// counts — `.bottom`, `.bottomLeading` and `.bottomTrailing` are the
-    /// same anchor to a vertical scroll view. Pass `nil` to clear an
-    /// inherited anchor.
+    /// same anchor to a vertical scroll view, while one that scrolls both
+    /// ways opens `.bottomTrailing` on the end of its last line. Pass `nil`
+    /// to clear an inherited anchor.
     ///
     /// SwiftUI parity: `View.defaultScrollAnchor(_:)` (iOS 17+ / macOS 14+),
     /// with `Alignment` standing in for `UnitPoint`: a cell grid scrolls by
@@ -266,7 +280,8 @@ extension TerminalView {
     /// Set the binding and the scroll view brings that view into sight — at
     /// `anchor`, or by the least movement that shows it when `anchor` is
     /// `nil`. Scroll it, by wheel, key or scrollbar, and the binding is set
-    /// to the id of the view now at the anchor (the top, without one). The
+    /// to the id of the view now at the anchor (the top, or the top-leading
+    /// corner of a view that scrolls both ways, without one). The
     /// view is moved only when the bound id changes, so a reader is free to
     /// scroll away from it, and setting it again brings it back.
     ///

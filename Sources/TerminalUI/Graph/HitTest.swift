@@ -85,8 +85,8 @@ public struct HitResult {
             case .vstack: values.append(("type", "VStack"))
             case .hstack: values.append(("type", "HStack"))
             case .zstack: values.append(("type", "ZStack"))
-            case .scroll(let axis):
-                values.append(("type", axis == .horizontal ? "ScrollView(H)" : "ScrollView(V)"))
+            case .scroll(let axes):
+                values.append(("type", "ScrollView(\(axes.letters))"))
             case .split(let axis):
                 values.append(("type", axis == .horizontal ? "SplitView(H)" : "SplitView(V)"))
             }

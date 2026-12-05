@@ -34,3 +34,19 @@ TerminalUI: API breakage: accessor ModifiedView.body.Get() has return type chang
 TerminalUI: API breakage: protocol ViewModifier has generic signature change from  to <Self.Body : TerminalUI.TerminalView>
 TerminalUI: API breakage: typealias ModifiedView.Body has underlying type change from Swift.Never to Modifier.Body
 TerminalUI: API breakage: var ModifiedView.body has declared type change from Swift.Never to Modifier.Body
+
+# Still compiles, with one exception: `ScrollView` takes SwiftUI's
+# `Axis.Set`, so it scrolls both ways, and `ScrollAxis` is now a name for
+# that set (`FrameAxes`) rather than an enum. `ScrollView(.vertical)`,
+# `ScrollView(axis)` with a `ScrollAxis`, `view.axes == .horizontal` and
+# `let axis: ScrollAxis = view.axes` compile as before; the new
+# `showsIndicators:` parameter has a default, which the digester counts as
+# the old initialiser removed. The exception is a `switch` over a
+# `ScrollAxis` that lists `.horizontal` and `.vertical` with no `default`:
+# a set is not an enum, so the switch needs one. Keeping the enum beside
+# the set would break more: `axes` must be a set to hold both axes, so
+# `let axis: ScrollAxis = view.axes` would stop compiling, and two types
+# would name one thing.
+TerminalUI: API breakage: accessor ScrollView.axes.Get() has return type change from TerminalUI.ScrollAxis to TerminalUI.Axis.Set
+TerminalUI: API breakage: constructor ScrollView.init(_:content:) has been removed
+TerminalUI: API breakage: var ScrollView.axes has declared type change from TerminalUI.ScrollAxis to TerminalUI.Axis.Set

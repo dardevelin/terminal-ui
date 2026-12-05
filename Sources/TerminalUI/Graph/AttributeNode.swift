@@ -189,48 +189,84 @@ public class AttributeNode: @unchecked Sendable {
     /// initially focused node.
     public var focusGranularity: FocusGranularity?
 
-    /// Scroll offset for scroll layout nodes — persisted across frames.
+    /// Scroll offset for scroll layout nodes along their primary axis — the
+    /// vertical one when they scroll both ways — persisted across frames.
     /// Positive values scroll content left (horizontal) or up (vertical).
-    public var scrollOffset: Int = 0
+    public var scrollOffset: Int {
+        get { scrollOffsets[primaryScrollAxis] }
+        set { scrollOffsets[primaryScrollAxis] = newValue }
+    }
+
+    /// Scroll offset along each axis. An axis the node does not scroll
+    /// stays at 0.
+    var scrollOffsets = PerAxis(0)
+
+    /// The axis `scrollOffset`, `scrollDrawnExtent` and
+    /// `scrollAffordanceRect` speak for: vertical, unless the node scrolls
+    /// horizontally only.
+    var primaryScrollAxis: Axis {
+        if case .layout(let info) = kind, case .scroll(let axes) = info.kind,
+           !axes.contains(.vertical), axes.contains(.horizontal) {
+            return .horizontal
+        }
+        return .vertical
+    }
 
     /// The offset a `.defaultScrollAnchor(_:)` put this scroll node at on the
-    /// last render, nil before one has. While the offset is still there, the
-    /// reader has not scrolled away from the anchor.
-    var scrollAnchoredOffset: Int?
+    /// last render, per axis, nil before one has. While the offset is still
+    /// there, the reader has not scrolled away from the anchor.
+    var scrollAnchoredOffsets = PerAxis<Int?>(nil)
 
     /// For a scroll node under `.scrollPosition(id:anchor:)` with a binding:
-    /// the position it last agreed with the app on — the id, and the offset
+    /// the position it last agreed with the app on — the id, and the offsets
     /// that id meant. A bound id that differs is the app moving the view; an
     /// offset that differs is the reader moving it.
-    var scrollPositionSeen: (id: AnyHashable?, offset: Int)?
+    var scrollPositionSeen: (id: AnyHashable?, offsets: PerAxis<Int>)?
 
     /// For a scroll node under `.onScrollTargetVisibilityChange`: the ids last
     /// reported as seen, so an unchanged set is not reported again.
     var scrollVisibleSeen: [AnyHashable]?
 
-    /// How far the scroll content actually *draws* along its axis, as opposed
-    /// to how tall it declares itself. Stamped each render, nil until then.
+    /// How far the scroll content actually *draws* along its primary axis,
+    /// as opposed to how tall it declares itself. Stamped each render, nil
+    /// until then.
     ///
     /// Content padded out by a fixed frame or a trailing spacer measures taller
     /// than it draws, and an affordance derived from the measurement promises
     /// content that is not there: a list sitting on its last row still showed
     /// ▼ and still scrolled, into blank space, which reads as a stuck pane
     /// rather than as the end of the list.
-    public var scrollDrawnExtent: Int?
+    public var scrollDrawnExtent: Int? {
+        get { scrollDrawnExtents[primaryScrollAxis] }
+        set { scrollDrawnExtents[primaryScrollAxis] = newValue }
+    }
 
-    /// For a vertical scroll node: the width render last laid its content
-    /// out at, and the viewport width it chose that for. The passes that
-    /// place the offset before render measure at it.
-    var scrollContentWidth: (viewport: Int, content: Int)?
+    /// How far the scroll content draws along each axis it scrolls.
+    var scrollDrawnExtents = PerAxis<Int?>(nil)
 
-    /// The cells this frame's render painted with a scrollbar and its edge
-    /// indicators, or nil when the content fits and nothing was drawn.
+    /// How render last laid a scroll node's content out, for the passes that
+    /// place the offset before render to measure the same way.
+    var scrollLayout: ScrollLayout?
+
+    /// The cells this frame's render painted with the primary axis's
+    /// scrollbar and its edge indicators, or nil when the content fits and
+    /// nothing was drawn.
     ///
     /// Stamped by the renderer rather than re-derived at click time so the
     /// cells that respond are exactly the cells the user can see. The two
     /// would have to agree on the viewport, the content extent and whether
     /// indicators are visible at all — three chances to drift apart.
-    public var scrollAffordanceRect: Rect?
+    public var scrollAffordanceRect: Rect? {
+        get { scrollAffordanceRects[primaryScrollAxis] }
+        set { scrollAffordanceRects[primaryScrollAxis] = newValue }
+    }
+
+    /// The cells each axis's scrollbar was painted in this frame.
+    var scrollAffordanceRects = PerAxis<Rect?>(nil)
+
+    /// `ScrollView(showsIndicators:)`: false hides the bars whatever the
+    /// environment says.
+    var scrollShowsIndicators = true
 
     /// Per-child ratios for SplitView (LayoutKind.split). Populated
     /// at graph construction; consumed by Layout.measureAndPlace to
@@ -565,8 +601,8 @@ extension NodeKind {
             case .vstack: "VStack"
             case .hstack: "HStack"
             case .zstack: "ZStack"
-            case .scroll(let axis):
-                axis == .horizontal ? "ScrollView(H)" : "ScrollView(V)"
+            case .scroll(let axes):
+                "ScrollView(\(axes.letters))"
             case .split(let axis):
                 axis == .horizontal ? "SplitView(H)" : "SplitView(V)"
             }
@@ -680,7 +716,7 @@ public enum LayoutKind: Equatable {
     /// Children overlaid in declaration order, later ones drawn on top.
     case zstack
     /// A viewport over content larger than the assigned rect, offset along
-    /// the given axis by the node's persisted `scrollOffset`.
+    /// the given axes by the node's persisted scroll offsets.
     case scroll(ScrollAxis)
     /// Resizable split container with explicit per-child ratios.
     /// Children laid side-by-side (`.horizontal`) or stacked

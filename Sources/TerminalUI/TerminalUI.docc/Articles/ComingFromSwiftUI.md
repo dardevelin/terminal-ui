@@ -26,6 +26,9 @@ These work as SwiftUI's do, under the same names:
   `GeometryReader`, `List`, `Form`, `Section`, `Picker`, `Toggle`,
   `TabView`, `NavigationStack` with `NavigationLink` and
   `.navigationDestination(for:)`.
+- `ScrollView` along one axis or both — `ScrollView([.horizontal,
+  .vertical])` — with `showsIndicators:`. `Axis.Set` is ``FrameAxes``,
+  which `.flexible(_:)` takes too.
 - `Text`, with `.lineLimit`, `.truncationMode` and
   `.multilineTextAlignment`.
 - `Button`, with a text or a view label and a `ButtonRole`.

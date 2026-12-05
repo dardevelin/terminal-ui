@@ -25,7 +25,7 @@ Show
 
 # Layout — dwell on VStack, walk to SplitView
 Sleep 2.5s
-Down@250ms 8
+Down@250ms 9
 # page: splitView
 Sleep 2s
 

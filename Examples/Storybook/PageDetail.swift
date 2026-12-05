@@ -148,6 +148,21 @@ struct PreviewPane: TerminalView {
             }
             .scrollable()
             .frame(height: 6)
+        case .scrollBothWays:
+            ScrollView([.horizontal, .vertical]) {
+                VStack(spacing: 0) {
+                    ForEachWithID(Array(1...30), id: \.self) { row in
+                        HStack(spacing: 1) {
+                            ForEachWithID(Array("ABCDEFGHIJKL"), id: \.self) { column in
+                                Text("\(column)\(row)".padding(toLength: 4, withPad: " ", startingAt: 0))
+                                    .foreground(row % 2 == 0 ? .cyan : .default)
+                            }
+                        }
+                    }
+                }
+            }
+            .scrollable()
+            .frame(width: 40, height: 8)
         case .geometryreader:
             GeometryReader { size in
                 Text("proposed: \(size.width)×\(size.height)")

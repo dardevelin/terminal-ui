@@ -92,6 +92,27 @@ All notable changes to TerminalUI are documented here. Format based on
   `Color.primary`, `.secondary` and `.accentColor` are left out: each
   would be a new case of the `Color` enum, and a `switch` over it in an app
   would stop compiling. The theme's roles say the same.
+- **`ScrollView` scrolls both ways, and takes SwiftUI's `Axis.Set`.**
+  `ScrollView([.horizontal, .vertical]) { … }` lays its content out at its
+  natural size — no line wraps at the viewport's width — and scrolls it
+  either way, so a wide table, a map or a log of long lines can be read to
+  its last column as well as its last row. ←/→ move it across and ↑/↓
+  down; PageUp/PageDown and Home/End page down, as in a vertical scroll
+  view; the wheel moves it down and, with Shift or a tilting wheel, across.
+  Each axis that overflows gets a bar in a row or column of its own, so
+  the bars never cover the last line or column, and the corner where they
+  meet stays blank; each bar takes presses for its own axis.
+  `.scrollPosition(id:anchor:)`, `.defaultScrollAnchor(_:)`,
+  `.onScrollTargetVisibilityChange` and scroll-to-focus work on both axes:
+  `.bottomTrailing` opens on the end of the last line, a bound id is
+  brought into sight across and down, and a view counts as seen by the
+  share of its area that shows. `ScrollView(_:showsIndicators:content:)`
+  hides the bars of one view; its `false` wins over a `.scrollIndicators`
+  around it. `Axis`, with `Axis.Set`, is SwiftUI's; the set is
+  `FrameAxes`, which `.flexible(_:)` already took, and `ScrollAxis` is now a
+  name for it, so `ScrollView(.vertical)` and code holding a `ScrollAxis`
+  compile as before — except a `switch` over a `ScrollAxis` with no
+  `default`, which a set needs.
 
 ### Changed
 

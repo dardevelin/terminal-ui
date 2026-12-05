@@ -741,7 +741,7 @@ public final class FocusEngine: @unchecked Sendable {
         guard let focusedID = keyboardFocusID,
               let focused = findNode(id: focusedID, in: root) else { return false }
 
-        let wantedAxis: ScrollAxis = (direction == .up || direction == .down)
+        let wantedAxis: Axis.Set = (direction == .up || direction == .down)
             ? .vertical
             : .horizontal
         let key: Key
@@ -756,10 +756,10 @@ public final class FocusEngine: @unchecked Sendable {
         while let node = ancestor {
             defer { ancestor = node.parent }
             guard case .layout(let info) = node.kind,
-                  case .scroll(let axis) = info.kind, axis == wantedAxis else { continue }
-            let before = node.scrollOffset
-            _ScrollMath.mutateOffset(event: KeyEvent(key: key), axis: axis, node: node)
-            return node.scrollOffset != before
+                  case .scroll(let axes) = info.kind, axes.contains(wantedAxis) else { continue }
+            let before = node.scrollOffsets
+            _ScrollMath.mutateOffset(event: KeyEvent(key: key), axis: axes, node: node)
+            return node.scrollOffsets != before
         }
         return false
     }
@@ -797,7 +797,7 @@ public final class FocusEngine: @unchecked Sendable {
         policy: MouseFocusPolicy,
         steps: Int = 1
     ) -> Bool {
-        let wantedAxis: ScrollAxis
+        let wantedAxis: Axis.Set
         let direction: ScrollWheelEvent.Direction
         switch event.key {
         case .up: (wantedAxis, direction) = (.vertical, .up)
@@ -826,11 +826,12 @@ public final class FocusEngine: @unchecked Sendable {
                     location: Point(x: x - current.rect.x, y: y - current.rect.y))
                 movers.append { handler(step) }
             }
-            if case .layout(let info) = current.kind, case .scroll(let axis) = info.kind, axis == wantedAxis {
+            if case .layout(let info) = current.kind, case .scroll(let axes) = info.kind,
+               axes.contains(wantedAxis) {
                 movers.append {
-                    let before = current.scrollOffset
-                    _ = _ScrollMath.mutateOffset(event: event, axis: axis, node: current)
-                    return current.scrollOffset != before
+                    let before = current.scrollOffsets
+                    _ = _ScrollMath.mutateOffset(event: event, axis: axes, node: current)
+                    return current.scrollOffsets != before
                 }
             }
             node = current.parentWithinPresentation
@@ -1039,14 +1040,15 @@ public final class FocusEngine: @unchecked Sendable {
         }
         let position = axis == .vertical ? y - affordance.y : x - affordance.x
         let extent = axis == .vertical ? affordance.height : affordance.width
+        let bar = Axis.Set(axis)
         switch position {
         case 0:
             _ScrollMath.mutateOffset(
-                event: KeyEvent(key: axis == .vertical ? .up : .left), axis: axis, node: node
+                event: KeyEvent(key: axis == .vertical ? .up : .left), axis: bar, node: node
             )
         case extent - 1:
             _ScrollMath.mutateOffset(
-                event: KeyEvent(key: axis == .vertical ? .down : .right), axis: axis, node: node
+                event: KeyEvent(key: axis == .vertical ? .down : .right), axis: bar, node: node
             )
         default:
             // The ends are the step buttons, so the track the press maps onto
@@ -1054,7 +1056,7 @@ public final class FocusEngine: @unchecked Sendable {
             func jump(to position: Int) {
                 _ScrollMath.jump(
                     toFraction: Double(position - 1) / Double(max(1, extent - 3)),
-                    axis: axis, node: node
+                    axis: bar, node: node
                 )
             }
             jump(to: position)
@@ -1133,16 +1135,19 @@ public final class FocusEngine: @unchecked Sendable {
         }
     }
 
-    /// The deepest scroll node whose painted scrollbar covers (x, y).
+    /// The deepest scroll node whose painted scrollbar covers (x, y), with
+    /// the axis of that bar.
     private func findScrollAffordanceAt(x: Int, y: Int, in root: AttributeNode)
-        -> (AttributeNode, ScrollAxis, Rect)?
+        -> (AttributeNode, Axis, Rect)?
     {
         deepest(x: x, y: y, in: root) { node in
-            guard case .layout(let info) = node.kind, case .scroll(let axis) = info.kind,
-                  let affordance = node.scrollAffordanceRect,
-                  affordance.contains(x: x, y: y)
-            else { return nil }
-            return (node, axis, affordance)
+            guard case .layout(let info) = node.kind, case .scroll = info.kind else { return nil }
+            for axis in Axis.allCases {
+                if let affordance = node.scrollAffordanceRects[axis], affordance.contains(x: x, y: y) {
+                    return (node, axis, affordance)
+                }
+            }
+            return nil
         }
     }
 
@@ -1561,10 +1566,10 @@ public final class FocusEngine: @unchecked Sendable {
     /// owner. Mutation logic lives in `_ScrollMath.mutateOffset` so
     /// both paths share the same axis / page-step / max-offset rules.
     public func dispatchWheelToScrollNode(_ node: AttributeNode, event: KeyEvent) {
-        guard case .layout(let info) = node.kind, case .scroll(let axis) = info.kind else {
+        guard case .layout(let info) = node.kind, case .scroll(let axes) = info.kind else {
             return
         }
-        _ = _ScrollMath.mutateOffset(event: event, axis: axis, node: node)
+        _ = _ScrollMath.mutateOffset(event: event, axis: axes, node: node)
     }
 }
 

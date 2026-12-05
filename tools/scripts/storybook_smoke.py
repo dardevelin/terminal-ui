@@ -333,6 +333,32 @@ def storybook_theme_switch_reaches_unchanged_views(app: Client) -> None:
                 f"switching back should too: {app.preview_text()!r}")
 
 
+def storybook_scroll_both_ways_moves_right_and_down(app: Client) -> None:
+    """The "Scroll both ways" page's sheet scrolls across and down: → and ↓
+    move each axis, Shift turns the wheel sideways, and each axis that
+    overflows shows a bar of its own."""
+    app.goto_page("Scroll both ways")
+    preview = app.preview_text()
+    assert_true(re.search(r"\bA1\s+B1\b", preview) is not None and re.search(r"\bL1\b", preview) is None,
+                f"the sheet should open on its top-leading corner: {preview!r}")
+    assert_true("▼" in preview and "▶" in preview, f"both axes overflow, so both bars show: {preview!r}")
+    app.send_key("tab")
+    app.press_many("right", 5)
+    app.press_many("down", 3)
+    preview = app.preview_text()
+    assert_true(re.search(r"\bB4\s+C4\b", preview) is not None,
+                f"five columns across and three rows down, B4 is the corner cell: {preview!r}")
+    assert_true(re.search(r"\bA\d+\b|\b[A-L][1-3]\b", preview) is None,
+                f"column A and rows 1-3 should be out of sight: {preview!r}")
+    assert_true("◀" in preview and "▲" in preview, f"each bar should mark the content it hides: {preview!r}")
+    rows = app.text().split("\n")
+    y = next(index for index, row in enumerate(rows) if re.search(r"\bB4\b", row))
+    app.mouse_wheel("down", rows[y].index("B4"), y, "shift")
+    preview = app.preview_text()
+    assert_true(re.search(r"\bB4\b", preview) is None and re.search(r"\bE4\b", preview) is not None,
+                f"Shift with the wheel should move the sheet across: {preview!r}")
+
+
 def storybook_anchored_scroll_follows_its_tail(app: Client) -> None:
     """The `.defaultScrollAnchor` page's log opens on its last line and keeps
     the newest in view as lines are appended."""
@@ -4175,6 +4201,8 @@ CASES: list[SmokeCase] = [
               storybook_scroll_target_visibility_follows_the_scroll),
     SmokeCase("storybook.sidebar_scrolls_away_from_the_selection", "Storybook", storybook_sidebar_scrolls_away_from_the_selection),
     SmokeCase("storybook.textinput_cursor_follows_focus", "Storybook", storybook_textinput_cursor_follows_focus),
+    SmokeCase("storybook.scroll_both_ways_moves_right_and_down", "Storybook",
+              storybook_scroll_both_ways_moves_right_and_down),
     SmokeCase("storybook.anchored_scroll_follows_its_tail", "Storybook", storybook_anchored_scroll_follows_its_tail),
     SmokeCase("storybook.button_arrows_traverse_siblings", "Storybook", storybook_button_arrows_traverse_siblings),
     SmokeCase("storybook.button_click_updates_message", "Storybook", storybook_button_click_updates_message),

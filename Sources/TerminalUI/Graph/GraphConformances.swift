@@ -117,7 +117,7 @@ extension HStack: _GraphHStack {
 // MARK: - ScrollView
 
 extension ScrollView: _GraphScrollView {
-    var scrollAxis: ScrollAxis { axes }
+    var scrollAxes: Axis.Set { axes }
 
     func graphChild() -> Any { content }
 }
