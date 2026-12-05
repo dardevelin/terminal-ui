@@ -24,6 +24,17 @@ All notable changes to TerminalUI are documented here. Format based on
   closed while its parent's body runs again, for as long as it keeps its
   place in the tree. Enter, Space, the arrows and a click flip it as they
   flip a bound group, and the `isExpanded:` forms are unchanged.
+- **`TerminalState()` makes an optional state that starts at `nil`, as
+  SwiftUI's `State()` does.** An initializer that assigns its wrapper by
+  hand writes `_selection = TerminalState()` for an `Int?`, or any value
+  written `nil`, and the slot is keyed where it is written, as
+  `TerminalState(wrappedValue:)`'s is. `@TerminalState var selection: Int?`
+  with no `= nil` already compiled and started at `nil` — Swift starts a
+  wrapped optional that way — and tests now hold it to that: in a view with
+  an initializer of its own that never assigns it, each such state keeps a
+  slot of its own, keyed by its declaration, and a key handler reaches it
+  however rarely the body reads it. A memberwise initializer still takes
+  the state's first value, `Chooser(selection: 3)`.
 
 ### Changed
 
