@@ -27,17 +27,19 @@ that checks them, and recorded by the framework itself.
   ``assets/debug.gif``, the debug tools opening in the Demo app
   (``scenes.README_DEBUG``). Each recorded from a debug build to
   ``assets/recordings/<name>.tuirec``, as the chapter films are.
-- **The maps films**, ``assets/maps.gif`` and ``assets/maps-3d.gif``:
-  ``assets/maps.tape`` and ``assets/maps-3d.tape``, the Maps example on its
-  sample town — the second its 3D view — copied into TerminalUIMaps'
-  documentation catalog as well.
-- **Showcase GIFs**: ``assets/3d.tape`` and ``assets/canvas.tape``, the
-  ``Showcase`` example's chapters, from vhs's frames (see
-  ``record_showcase``).
+- **The films**, ``assets/maps.gif``, ``assets/maps-3d.gif``,
+  ``assets/3d.gif`` and ``assets/canvas.gif``: the Maps example on its
+  sample town, flat and in 3D, and the ``Showcase`` example's chapters,
+  each driven over its control socket by ``tools/terminalui/films.py`` and
+  recorded by the framework, its log kept as
+  ``assets/recordings/<film>.tuirec`` and rendered as a GIF, which is
+  copied into the documentation catalog that shows it as well.
 
 A recording's times differ from run to run, so a step recorded again whose
 pictures come out the same, byte for byte, leaves its committed log as it
-was: recording twice leaves ``git status`` clean. ``render`` draws every
+was: recording twice leaves ``git status`` clean. A film with live spans —
+the Maps drives, which play on the wall clock — is never the same twice,
+so it is kept while its held screens are. ``render`` draws every
 picture again from the committed logs without running an app — all a
 change of renderer, palette or font needs — and ``--formats`` adds the
 formats no page shows (an SVG still, a cast, a GIF of each log) under
@@ -46,17 +48,14 @@ formats no page shows (an SVG still, a cast, a GIF of each log) under
 Run::
 
     python3 tools/scripts/record_media.py [previews|cards|render|gifs|readme|maps|showcase|all]
-        [--only STEP|CHAPTER] [--formats png,svg,cast,gif] [--swtui PATH] [--jobs N] [--no-build]
+        [--only STEP|CHAPTER|FILM] [--formats png,svg,cast,gif] [--swtui PATH] [--jobs N] [--no-build]
 
-The previews, cards, chapter GIFs, README films and ``render`` need nothing
-installed. The maps and showcase films still need vhs (with ttyd and
-ffmpeg).
+Nothing needs installing beyond the Swift toolchain.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
 import subprocess
@@ -68,12 +67,10 @@ from typing import Callable, Iterable, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from terminalui import films  # noqa: E402
 from terminalui.process import usable_cpus  # noqa: E402
-# vhs's shell inherits the environment of the terminal this script was
-# started in, and an app would then detect that terminal's features rather
-# than xterm.js's; ttyd sets `TERM` itself.
 from terminalui import scenes  # noqa: E402
-from terminalui.recording import Recording, recording_environment  # noqa: E402
+from terminalui.recording import Recording  # noqa: E402
 from terminalui.scenes import (  # noqa: E402
     CHAPTER_SCENES, README_DEBUG, README_SCENES, README_WALK, Scene, SceneFailed, SpinMissed,
 )
@@ -118,11 +115,19 @@ SCALES = ((1, ""), (2, "@2x"))
 # The chapter films are held to the design's 150 KB each; recorded at the
 # check's window, with every screen held rather than captured, they come to
 # 9–35 KB, where vhs's took 31–105 KB.
+#
+# The films' budgets are about a tenth over the vhs films they replace
+# (3d.gif 2.74 MB, canvas.gif 0.64 MB, maps.gif 2.98 MB, maps-3d.gif 2.05
+# MB): the frame rates in films.py were chosen to keep to them.
 BUDGETS: dict[tuple[str, bool], int] = {
     ("preview-", False): 20_000,
     ("preview-", True): 40_000,
     ("card-", False): 25_000,
     ("card-", True): 80_000,
+    ("3d.", False): 3_000_000,
+    ("canvas.", False): 720_000,
+    ("maps.", False): 3_300_000,
+    ("maps-3d.", False): 2_300_000,
     ("demo-ch", False): 150_000,
     # The README's walk was 3.3 MB from vhs, the debug tour 0.94 MB; the
     # framework's are about 1.6 MB and 0.3 MB, and the landing's SVG of the
@@ -140,13 +145,34 @@ ANIMATED_SVG = ("--format", "svg")
 class Picture:
     """A file the documentation shows, rendered from the committed log
     ``assets/recordings/<log>.tuirec`` with ``swtui record render
-    <arguments>``. ``boxes``: the characters no bundled font has that it
-    may draw as hollow boxes; any other is refused, as every glyph of every
-    other picture is."""
+    <arguments>``, and copied to each of ``copies``: a catalog shows only
+    what its own Resources hold. ``boxes``: the characters no bundled font
+    has that it may draw as hollow boxes; any other is refused, as every
+    glyph of every other picture is."""
     log: str
     output: Path
     arguments: tuple[str, ...]
+    copies: tuple[Path, ...] = ()
     boxes: str = ""
+
+    @property
+    def destinations(self) -> tuple[Path, ...]:
+        return (self.output, *self.copies)
+
+    def shows(self, drawn: Path) -> bool:
+        """Whether every place this picture is shown holds `drawn`."""
+        content = drawn.read_bytes()
+        return all(path.exists() and path.read_bytes() == content for path in self.destinations)
+
+    def put(self, drawn: Path) -> bool:
+        """`drawn` put wherever this picture is shown; whether any changed."""
+        changed = False
+        for path in self.destinations:
+            if not path.exists() or path.read_bytes() != drawn.read_bytes():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(drawn, path)
+                changed = True
+        return changed
 
 
 def preview_pictures(step: Step) -> list[Picture]:
@@ -178,14 +204,24 @@ README_PICTURES = [
 ]
 
 
+def film_pictures(only: Optional[str] = None, names: Iterable[str] = films.FILMS) -> list[Picture]:
+    """Each film's GIF, of `names`, or the one `only` names (`maps-3d`, or
+    a Showcase chapter by its own name, `3d`)."""
+    return [Picture(name, film.gif, ("--format", "gif", "--font-size", films.FONT_SIZE, *film.render),
+                    copies=film.copies)
+            for name in names for film in (films.FILMS[name],)
+            if only in (None, name, name.removeprefix("showcase-"))]
+
+
 def pictures(only: Optional[str] = None) -> list[Picture]:
-    """Every picture rendered from a recording, or those of one step or
-    chapter."""
+    """Every picture rendered from a recording, or those of one step,
+    chapter or film."""
     chapters = [chapter for chapter in CARD_STEP if only in (None, str(chapter))]
     return ([picture for step in STEPS if wanted(step, only) for picture in preview_pictures(step)]
             + [picture for chapter in chapters for picture in card_pictures(chapter)]
             + [picture for chapter in chapters for picture in chapter_pictures(chapter)]
-            + (README_PICTURES if only is None else []))
+            + (README_PICTURES if only is None else [])
+            + film_pictures(only))
 
 
 def budget(picture: Picture) -> int:
@@ -249,30 +285,60 @@ def drawn(log: Path, picture: Picture, draw: Draw, staging: Path) -> Path:
     return output
 
 
-def install(recorded: Path, log: Path, pictures: Sequence[Picture], draw: Draw) -> bool:
+# Whether a fresh recording (the first path) shows what the committed log
+# (the second) does.
+Same = Callable[[Path, Path], bool]
+
+
+def install(recorded: Path, log: Path, pictures: Sequence[Picture], draw: Draw, same: Optional[Same] = None) -> bool:
     """A fresh recording put in place as `log`, with every picture drawn
     from it — unless the pictures are the committed ones byte for byte,
     when nothing changes: a recording's times differ from run to run, and
-    what it shows should not. Whether anything changed."""
+    what it shows should not. A recording with live spans is never drawn
+    the same twice, so `same` decides for it; the committed log then
+    stays, and its pictures are drawn from it. Whether anything changed."""
     staging = recorded.parent / f"{recorded.stem}.pictures"
+    if same is not None and log.exists() and same(recorded, log):
+        for picture in pictures:
+            picture.put(drawn(log, picture, draw, staging))
+        return False
     fresh = [(picture, drawn(recorded, picture, draw, staging)) for picture in pictures]
-    if log.exists() and all(picture.output.exists() and picture.output.read_bytes() == output.read_bytes()
-                            for picture, output in fresh):
+    if same is None and log.exists() and all(picture.shows(output) for picture, output in fresh):
         return False
     log.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(recorded, log)
     for picture, output in fresh:
-        picture.output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(output, picture.output)
+        picture.put(output)
     return True
+
+
+def same_held_screens(draw: Draw, staging: Path) -> Same:
+    """Whether two recordings of a film hold the same screens, by name and
+    for as long, each drawn alike — what a film shows, whatever its live
+    spans did. A screen is compared as an SVG still: every cell's glyph
+    and colours, without rasterising."""
+    def same(fresh: Path, committed: Path) -> bool:
+        marks = films.held_marks(fresh)
+        if marks != films.held_marks(committed):
+            return False
+        staging.mkdir(parents=True, exist_ok=True)
+        for label, _ in marks:
+            still = Picture(fresh.stem, staging / "screen.svg", ("--format", "svg", "--at", label))
+            screens = []
+            for log, name in ((fresh, "fresh.svg"), (committed, "committed.svg")):
+                draw(log, still, staging / name)
+                screens.append((staging / name).read_bytes())
+            if screens[0] != screens[1]:
+                return False
+        return True
+    return same
 
 
 def render(pictures: Iterable[Picture], draw: Draw, jobs: int) -> None:
     """Every picture drawn again from its committed log."""
     def one(picture: Picture) -> None:
         output = drawn(LOGS / f"{picture.log}.tuirec", picture, draw, WORK / "rendered")
-        if not picture.output.exists() or picture.output.read_bytes() != output.read_bytes():
-            shutil.copyfile(output, picture.output)
+        if picture.put(output):
             print(f"{picture.output.relative_to(REPO_ROOT)}: drawn anew", flush=True)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(one, pictures))
@@ -286,12 +352,12 @@ EXTRA_FORMATS = {
     "cast": ("--format", "cast"),
     "gif": FILM,
 }
-SCENE_LOGS = {scene.name for scene in (*CHAPTER_SCENES.values(), *README_SCENES)}
+SCENE_LOGS = {scene.name for scene in (*CHAPTER_SCENES.values(), *README_SCENES)} | set(films.FILMS)
 
 
 def extra_arguments(log: str, extension: str) -> tuple[str, ...]:
-    """How the format ``extension`` is drawn from ``log``: a scene has no
-    preview, and its SVG is the film."""
+    """How the format ``extension`` is drawn from ``log``: a scene or a
+    film has no preview, and its SVG is the film."""
     if extension == "svg" and log in SCENE_LOGS:
         return ANIMATED_SVG
     return EXTRA_FORMATS[extension]
@@ -420,16 +486,9 @@ def swtui_binary(given: Optional[str]) -> Path:
     return WORK / "app" / "debug" / "swtui"
 
 
-# MARK: - vhs
-
-
-def run(command: list[str], cwd: Path = REPO_ROOT, env: dict[str, str] | None = None) -> None:
+def run(command: list[str], cwd: Path = REPO_ROOT) -> None:
     print("$", " ".join(command), flush=True)
-    subprocess.run(command, cwd=cwd, check=True, env=env)
-
-
-def run_vhs(tape: Path | str) -> None:
-    run(["vhs", str(tape)], env=recording_environment(dict(os.environ)))
+    subprocess.run(command, cwd=cwd, check=True)
 
 
 # The step each chapter's card shows: its last, except where the chapter's
@@ -447,135 +506,22 @@ CARD_STEP = {
 }
 
 
-# Where the maps film is shown besides the README: the getting-started
-# article of TerminalUIMaps' catalog, which embeds it by name.
-MAPS_DOCS = REPO_ROOT / "Sources" / "TerminalUIMaps" / "TerminalUIMaps.docc" / "Resources"
-# The 3D view's film, made from vhs's frames: its shaded buildings take
-# hundreds of colours, which vhs's own encoder dithers.
-MAPS_3D_FRAMES = WORK / "maps-3d"
+# MARK: - Films
 
 
-def record_maps() -> None:
-    """The Maps example's films — the town, and its 3D view — from its
-    release build, recorded, and copied into the documentation catalog."""
-    # Apart from .build, whose lock a developer's own `swift run` holds.
-    run(["swift", "build", "-c", "release", "--product", "Maps", "--scratch-path", str(WORK / "app")])
-    MAPS_DOCS.mkdir(parents=True, exist_ok=True)
-    run_vhs("assets/maps.tape")
-    shutil.copyfile(REPO_ROOT / "assets" / "maps.gif", MAPS_DOCS / "maps.gif")
-    shutil.rmtree(MAPS_3D_FRAMES, ignore_errors=True)
-    run_vhs("assets/maps-3d.tape")
-    output = REPO_ROOT / "assets" / "maps-3d.gif"
-    showcase_gif(captured_frames(MAPS_3D_FRAMES), ShowcaseEncoding(frame_rate="10", colours=128), output)
-    print(f"{output.relative_to(REPO_ROOT)}: {output.stat().st_size / 1e6:.2f} MB", flush=True)
-    shutil.copyfile(output, MAPS_DOCS / "maps-3d.gif")
-# The Showcase example's chapters, each recorded as its own GIF.
-#
-# vhs's GIF will not do for them. Its browser terminal takes up to a quarter
-# of a second to capture a frame of a thousand colours, so at the app's own
-# pace it falls behind, drops frames and plays the rest too fast; and its
-# encoder dithers, which turned twenty seconds of 3D into 11 MB. So each tape
-# plays the app at the pace its TERMINALUI_SHOWCASE_PACE names, an eighth of
-# its speed, and keeps vhs's frames rather than a GIF, and the GIF is made
-# here: each frame held for as long as it was on screen, scaled back to life,
-# sampled at the chapter's frame rate, in one palette with no dither.
-SHOWCASE_FRAMES = WORK / "showcase"
-
-
-@dataclass(frozen=True)
-class ShowcaseEncoding:
-    """How a chapter's GIF is sampled. GIF delays are whole hundredths of a
-    second, so a frame rate is 100 over a whole number: twenty a second is
-    five hundredths, 16⅔ six."""
-    frame_rate: str
-    colours: int
-
-
-# The 3D chapter changes nearly every pixel on nearly every frame, and at
-# twenty frames a second in 256 colours it came to 4.4 MB; the canvas
-# changes a few columns at a time, and keeps both.
-SHOWCASE_CHAPTERS = {
-    "3d": ShowcaseEncoding(frame_rate="50/3", colours=192),
-    "canvas": ShowcaseEncoding(frame_rate="20", colours=256),
-}
-# The app draws twenty frames to a second of its own time.
-SHOWCASE_APP_FRAME_RATE = 20
-PACE = re.compile(r"TERMINALUI_SHOWCASE_PACE=([0-9.]+)")
-
-
-def showcase_pace(tape: str) -> float:
-    match = PACE.search(tape)
-    if not match:
-        raise SystemExit("a showcase tape must set TERMINALUI_SHOWCASE_PACE")
-    return float(match.group(1))
-
-
-def showcase_frames(frames: Path, pace: float) -> list[tuple[Path, float]]:
-    """vhs's frames of the screen, each with the seconds it stood for, in
-    the app's own time. vhs writes each as it captures it, so a frame's time
-    is its file's; the cursor is a layer of its own, and the app hides it."""
-    captured = captured_frames(frames)
-    # A frame the app drew and vhs never captured is a jump in the motion.
-    longest, drawn = max(seconds for _, seconds in captured), 1 / (SHOWCASE_APP_FRAME_RATE * pace)
-    if longest > drawn:
-        raise SystemExit(f"vhs fell behind: {longest:.3f}s between captures, longer than the "
-                         f"{drawn:.3f}s between the app's frames; record at a slower pace")
-    return [(path, seconds * pace) for path, seconds in captured]
-
-
-def captured_frames(frames: Path) -> list[tuple[Path, float]]:
-    """vhs's frames of the screen in `frames`, each with the seconds it was
-    on screen: vhs writes each as it captures it, so a frame's time is its
-    file's. The cursor is a layer of its own, and the app hides it."""
-    captured = sorted(frames.glob("frame-text-*.png"))
-    if len(captured) < 2:
-        raise SystemExit(f"vhs captured no frames into {frames}")
-    times = [path.stat().st_mtime for path in captured]
-    gaps = [later - earlier for earlier, later in zip(times, times[1:])]
-    return list(zip(captured, gaps + [gaps[-1]]))
-
-
-def showcase_gif(frames: list[tuple[Path, float]], encoding: ShowcaseEncoding, output: Path) -> None:
-    listing = SHOWCASE_FRAMES / f"{output.stem}.txt"
-    listing.parent.mkdir(parents=True, exist_ok=True)
-    lines = []
-    for path, seconds in frames:
-        lines += [f"file '{path}'", f"duration {seconds:.4f}"]
-    # The concat demuxer takes the last frame's duration only from a repeat.
-    lines.append(f"file '{frames[-1][0]}'")
-    listing.write_text("\n".join(lines) + "\n")
-    run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-         "-vf", f"fps={encoding.frame_rate},split[frames][again];"
-                f"[frames]palettegen=max_colors={encoding.colours}[palette];"
-                f"[again][palette]paletteuse=dither=none:diff_mode=rectangle",
-         str(output)])
-
-
-def record_showcase(only: str | None) -> None:
-    run(["swift", "build", "-c", "release", "--scratch-path", str(WORK / "app"), "--product", "Showcase"])
-    for chapter, encoding in SHOWCASE_CHAPTERS.items():
-        if only not in (None, chapter):
-            continue
-        tape = REPO_ROOT / "assets" / f"{chapter}.tape"
-        frames = SHOWCASE_FRAMES / chapter
-        # vhs writes its frames only into a folder it makes itself, in one
-        # that is already there.
-        shutil.rmtree(frames, ignore_errors=True)
-        frames.parent.mkdir(parents=True, exist_ok=True)
-        run_vhs(tape)
-        output = REPO_ROOT / "assets" / f"{chapter}.gif"
-        showcase_gif(showcase_frames(frames, showcase_pace(tape.read_text())), encoding, output)
-        print(f"{output.relative_to(REPO_ROOT)}: {output.stat().st_size / 1e6:.2f} MB", flush=True)
-        shutil.copyfile(output, SHOWCASE_DOCS[chapter])
-
-
-# Where the documentation shows each chapter: a catalog's own Resources, as
-# the tutorials keep theirs, since an article can show only what its
-# catalog holds.
-SHOWCASE_DOCS = {
-    "3d": REPO_ROOT / "Sources" / "TerminalUI3D" / "TerminalUI3D.docc" / "Resources" / "showcase-3d.gif",
-    "canvas": RESOURCES / "showcase-canvas.gif",
-}
+def record_films(names: Sequence[str], draw: Draw, no_build: bool) -> None:
+    """Each film of `names` driven, recorded with its app's debug build —
+    the recorder and the control socket are debug only — and its GIF put
+    in place, unless it shows what the committed one does."""
+    builds = {app: examples_build(app, no_build) for app in sorted({films.FILMS[name].app for name in names})}
+    for name in names:
+        film = films.FILMS[name]
+        recorded = films.record(film, builds[film.app], FRESH_LOGS / f"{name}.tuirec")
+        same = same_held_screens(draw, FRESH_LOGS / f"{name}.screens") if film.live else None
+        changed = install(recorded, LOGS / f"{name}.tuirec", film_pictures(names=[name]), draw, same)
+        size = film.gif.stat().st_size / 1e6
+        print(f"{film.gif.relative_to(REPO_ROOT)}: {'recorded anew' if changed else 'unchanged'}, {size:.2f} MB",
+              flush=True)
 
 
 def wanted(step: Step, only: str | None) -> bool:
@@ -586,7 +532,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", nargs="?", default="all",
                         choices=["previews", "cards", "render", "gifs", "readme", "maps", "showcase", "all"])
-    parser.add_argument("--only", help="one step (tasks2-03-01), chapter number, or showcase chapter (3d)")
+    parser.add_argument("--only", help="one step (tasks2-03-01), chapter number, or film (maps-3d, or 3d)")
     parser.add_argument("--no-build", action="store_true", help="reuse the last build of the steps")
     parser.add_argument("--formats", default="png",
                         help="render: png (what the pages show), and any of svg, cast, gif besides")
@@ -600,7 +546,7 @@ def main() -> int:
         parser.error(f"--formats takes png, {', '.join(EXTRA_FORMATS)}; not {', '.join(unknown)}")
 
     failed = 0
-    if args.what in ("previews", "cards", "render", "gifs", "readme", "all"):
+    if args.what in ("previews", "cards", "render", "gifs", "readme", "maps", "showcase", "all"):
         draw = drawing_with(swtui_binary(args.swtui))
         if args.what in ("previews", "gifs", "all") and not args.no_build:
             build()
@@ -618,10 +564,10 @@ def main() -> int:
             if "png" in formats:
                 render(pictures(args.only), draw, jobs)
             render_extras((picture.log for picture in pictures(args.only)), formats, draw, jobs)
-    if args.what in ("maps", "all"):
-        record_maps()
-    if args.what in ("showcase", "all"):
-        record_showcase(args.only)
+        for command, names in (("maps", films.MAPS_FILMS), ("showcase", films.SHOWCASE_FILMS)):
+            if args.what in (command, "all"):
+                chosen = [picture.log for picture in film_pictures(args.only, names)]
+                record_films(chosen, draw, args.no_build)
     return 1 if failed else 0
 
 

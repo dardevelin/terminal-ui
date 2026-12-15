@@ -15,8 +15,8 @@ enum ShowcaseLook: String {
 }
 
 // The colours are Catppuccin's (catppuccin.com/palette): Mocha for the dark
-// look, Latte for the light, so a recording made in vhs's Catppuccin Mocha
-// theme has no seam between the app's ground and the terminal's padding.
+// look, Latte for the light, so a recording rendered in the Catppuccin Mocha
+// palette has no seam between the app's ground and the picture's padding.
 
 /// Catppuccin Mocha.
 struct ShowcaseDarkTheme: Theme {
