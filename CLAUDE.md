@@ -84,6 +84,8 @@ tools/scripts/kanban.py lessons
 # when judging success — the pipeline reports tail's exit code, not swift's.
 docker run --rm -v $(pwd):/app -w /app swift:6.2 swift build --scratch-path .build-linux
 docker run --rm -v $(pwd):/app -w /app swift:6.2 swift test  --scratch-path .build-linux
+# CI's Linux leg sets TUI_REQUIRE_FREETYPE=1 (so does verify.py's Linux run):
+# the system font engine's tests then fail, not skip, without libfreetype.
 
 # PTY-driven visual harness against a Linux build — same coverage as macOS
 tools/scripts/linux_harness.sh                      # walk all Storybook pages
@@ -99,9 +101,6 @@ python3 tools/scripts/check_api_compat.py  # public API vs the last release (own
 python3 tools/scripts/check_doc_pages.py   # every published doc page says something (.build-docs/)
 python3 tools/scripts/check_tutorial_steps.py  # every tutorial step builds, warning-free, and does
                                                # what its captions say (.build-tutorial/)
-python3 tools/scripts/check_vhs_compat.py [build_dir]  # local only, needs vhs: every Storybook page
-                                               # vhs shows is a frame the framework drew; record_media
-                                               # runs it before recording the README
 
 # The whole local gate in one command: tooling tests and repository checks →
 # build (tests included, warnings as errors) → public API → test → walk →
@@ -225,7 +224,7 @@ PTY it holds a crashed process open for 30s offering a debugger.
 - **0 errors, 0 warnings, always.** DX is paramount.
 - All debug/diagnostic machinery is `#if DEBUG`-gated — zero release overhead.
 
-## Package layout (9 library targets — a deliberate layering)
+## Package layout (10 library targets — a deliberate layering)
 
 The package ships six public libraries so consumers pull only what they need.
 This layering is the modularity strategy — not backend abstraction.
@@ -239,13 +238,14 @@ This layering is the modularity strategy — not backend abstraction.
 | `TerminalUIIO` | TerminalUI | Opt-in images: `ImageBuffer`, a decoder protocol with pure-Swift `PNGDecoder` (every colour type, Adam7, `tRNS`) and `JPEGDecoder` (baseline and extended sequential; progressive, arithmetic and CMYK refused by name), each with a `maximumPixelCount`, a half-block renderer, a pure-Swift inflate (`Inflate.decode(_:outputLimit:)` bounds what it expands to). Apps without image needs don't pay for it. |
 | `TerminalUI3D` | TerminalUI | Opt-in 3D in text: `Vector2`, `Vector3`, `Vector4`, `Matrix4`, `Quaternion`; `Mesh` with its primitives, `heightField`, `extrusion(of:)` a `Polygon2D` with holes (ear clipping), and `Text3D` lettering from `DotFont`; `Scene3D` of `Model3D`s, `Material`s, `Light3D`s, a `Camera3D`, `Label3D`s and `Fog3D`; `SceneView` (a scene, or a closure that builds one), placed by `SceneFraming` (`.fit(padding:)` fills the view) and drawn through a `Canvas` by the `SceneRenderer` (package access: TerminalUIMaps draws its buildings with it) — a rasterizer at braille resolution (z-buffer, culling, near-plane clipping, a far plane per sample, perspective-correct attributes), lit once per sample (Blinn–Phong with Schlick's Fresnel) and shaded in Oklab from the theme — as a `ShadingStyle`: `image` (half cells averaged in linear light, edges blended toward a known ground or kept in braille dots over the terminal's own), `image(.dots)`, half-block, braille, hybrid or character ramp, with silhouette and crease outlines; `Turntable` and `CameraTour` for motion. Its DocC catalog is published beside TerminalUI's (`docs.yml`, `check_doc_pages.py`'s `TARGETS`). |
 | `TerminalUIMaps` | TerminalUI, TerminalUIIO, Raster, TerminalUI3D | Opt-in maps in text. `MapView` (SwiftUI MapKit's `Map`) draws a `MapTileStore` through a `MapCamera` (centre, zoom, bearing, pitch; regions and taps in cells; a pitched ground is a homography, `GroundProjection`, that the pointer, the tiles and the drawing share), with `MapContentBuilder` content (`Marker`, `MapPolyline`, `RouteEnds`, `TravellerMarker`) and `MapLayers` from `MapTypeModel`; the internal `MapRenderer` decodes Mapbox Vector Tiles (pure Swift, gzip through TerminalUIIO's inflate and Raster's CRC-32) and draws braille lines, filled areas, placed labels and points of interest through a `Canvas`. The seams are protocols — `MapTileSource`/`EncodedTileSource`, `PlaceSearch`, `RouteProvider`, `PlaceDetails`, `StreetImagery`, `LocationProvider`, `HTTPTransport` — with OpenFreeMap, Nominatim, Overpass, OSRM, raster XYZ (EOX 2016, USGS, AWS Terrain), Panoramax, Mapillary and MapKit (`#if canImport(MapKit)`) backends, each needing a `userAgent` and none on by default, and `SampleTown`'s offline sources. `MapLayers.elevation = .realistic` raises each tile's buildings (OpenMapTiles `render_height`) with TerminalUI3D's `Mesh.extrusion`, chunked per tile and built only where the view reaches (`BuildingScene`, `BuildingTile`), through a `Camera3D` that agrees with the ground projection; with a terrain layer too, the ground is a scene of per-tile meshes coloured by their areas (`TerrainGround`), heights from an `ElevationField` measured from the ground under the centre, and lines, names and markers are lifted onto it and hidden behind it by the scene's depth (`TerrainDrape`, `TerrainProjection`). `NavigationController`/`NavigationSession` follow a route; `NavigationCamera` follows the traveller; `RegionDownloader` and the offline sources keep regions on disk. Its DocC catalog is published beside TerminalUI's. Design and gaps: `design/maps.md`. |
-| `TerminalUIRaster` | — | Internal; not a product. swtui's renderer, and TerminalUIMaps' gzip (CRC-32, `Deflate`). `package` API, pure Swift and integer only, so a picture is the same bytes on every system: `PixelCanvas`, `BlendCanvas` (pixels kept as foreground over background at a coverage), `IndexedPaletteBuilder`, `CRC32`, `Adler32`, `Deflate` (zlib), `PNGWriter`, `LZW`, `GIFWriter`; `TrueTypeFont` (a `glyf` parser), `CoverageRasterizer` (signed-area coverage in 24.8 fixed point, no hinting) and `BuiltinGlyphSource`. The encoders and glyphs the recording renderer draws stills and animations with (`design/self-recording.md`). |
+| `TerminalUIRaster` | — | Internal; not a product. swtui's renderer, and TerminalUIMaps' gzip (CRC-32, `Deflate`). `package` API, pure Swift and integer only, so a picture is the same bytes on every system: `PixelCanvas`, `BlendCanvas` (pixels kept as foreground over background at a coverage), `IndexedPaletteBuilder`, `CRC32`, `Adler32`, `Deflate` (zlib), `PNGWriter`, `LZW`, `GIFWriter`; `TrueTypeFont` (a `glyf` parser), `CoverageRasterizer` (signed-area coverage in 24.8 fixed point, no hinting) and `BuiltinGlyphSource`, which draws a cluster as `UnshapedCluster` spells it (the precomposed letter, else a base with its combining marks; FreeType shares it). The encoders and glyphs the recording renderer draws stills and animations with (`design/self-recording.md`). |
+| `TerminalUISystemFonts` | Raster | Internal, swtui-only; not a product. `SystemGlyphSource`, raster text in the system's fonts, plugged in where `BuiltinGlyphSource` is: the system's monospaced font, font files, or the system cascade. CoreText under `canImport(CoreText)`; under `canImport(Glibc)`, FreeType and fontconfig reached with `dlopen` (`libfreetype.so.6`, `libfontconfig.so.1`) — no headers and no `systemLibrary` target, because the `swift:6.2` image ships the libraries but not their `-dev` packages. The public prefixes of `FT_FaceRec` and `FT_GlyphSlotRec` are mirrored through a C layout model (`FreeTypeABI`, pinned to the headers' offsets by a test) and checked against the loaded library before a glyph is drawn; without fontconfig the font directories are scanned. Its pixels vary with the engine's version, so it is tested by property, not bytes. |
 | `TerminalUIRecording` | TerminalUI, Config, Raster | Internal, swtui-only; not a product. Renders a `.tuirec` recording: `RecordingReader`, `PresentationClock`, `RecordingPalette`, `CellMetrics`, `CastEncoder`, `SVGFrameRenderer` and `SVGAnimationRenderer`, and the raster pictures — `RasterFrameComposer` (a screen into pixels), `RasterAnimator` (a timeline into a GIF), `CardLayout` (a still framed as a tutorial chapter's card) and `FlatSVG` (the logo's filled shapes, read from its SVG and rasterized in integers). |
 
 `swtui` is an executable target (the diagnostic CLI); `Examples/*` are executable
 targets. Test targets exist per library (`TerminalUITests`, `TerminalInkTests`,
 `TerminalLogTests`, `TerminalUIIOTests`, `TerminalUI3DTests`, `TerminalUIMapsTests`, `TerminalUIRasterTests`,
-`TerminalUIRecordingTests`), and `ShowcaseTests` holds the Showcase example's
+`TerminalUIRecordingTests`, `TerminalUISystemFontsTests`), and `ShowcaseTests` holds the Showcase example's
 choreography to what a recording needs, such as the torus clear of every edge
 through a whole turn. The raster
 goldens under `Tests/TerminalUIRasterTests/Fixtures/` are checked twice: byte
@@ -442,8 +442,8 @@ swift run swtui record render <log> --format png --at LABEL -o OUT   # one scree
 #   [--png-colours exact|indexed] (indexed: one table, edges in 16 steps) [--card --logo assets/logo.svg]
 swift run swtui record render <log> --format gif -o OUT              # the timeline as a looping GIF
 #   [--from L --to L] [--loop-pause 1.5s] [--quantum 40ms] and the svg flags, plus the text's fonts:
-#   [--font bundled|PATH] [--font-bold PATH] [--font-italic PATH] [--font-bold-italic PATH]
-#   [--fallback-font PATH]... [--engine auto|builtin] [--missing-glyph system|box|fail]
+#   [--font system|bundled|PATH] [--font-bold PATH] [--font-italic PATH] [--font-bold-italic PATH]
+#   [--fallback-font PATH]... [--engine auto|builtin|system] [--missing-glyph system|box|fail]
 
 # Remote control of a running debug build, via its socket:
 swift run swtui ctl ping | focus | tree | frame | screenshot | quit
@@ -453,16 +453,23 @@ swift run swtui ctl inspector-move <x> <y> | inspector-toggle
 swift run swtui ctl list | reap | kill --pid <N>
 ```
 
-PNG and GIF text is drawn by the builtin TrueType engine, the same bytes on
-macOS and Linux: `--font bundled` (the default until the system font engine
-lands) is JetBrains Mono from `tools/fonts/JetBrainsMono/`, found from swtui's
-own source path; `--font system` and `--engine system` are refused until then.
-A glyph no font has is a hollow box, warned about with its code point and
-frames (`--missing-glyph box`, and `system` for now), or refuses the render
-(`fail`, what the docs' pictures use). A PNG is indexed when it shows at most
-256 colours and RGB otherwise; a GIF's colours come from
-`IndexedPaletteBuilder` (exact colours always exact, anti-aliased edges in up
-to 16 steps). The render flags' defaults can sit in a `[render]` section of
+PNG and GIF text is drawn in the system's monospaced font by default
+(`--font system`: CoreText on macOS, FreeType on Linux, `TerminalUISystemFonts`),
+whose pixels vary with the system. `--font bundled` is JetBrains Mono from
+`tools/fonts/JetBrainsMono/`, found from swtui's own source path, drawn by the
+builtin TrueType engine: the same bytes on macOS and Linux, so the docs'
+pictures always pass it. `--engine auto` sends `system` and CFF (OTF) files to
+the system engine and `bundled` and TrueType files to the builtin one;
+`builtin` and `system` force one. After the fonts named comes the system's
+font cascade, with `--font system` or under `--missing-glyph system` (the
+default); a glyph no font has is then a hollow box, warned about with its
+code point and frames (`system`, `box`), or refuses the render (`fail`, what
+the docs' pictures use). On Linux without libfreetype, `--font system` fails
+saying to install libfreetype6 or render with `--font bundled`, which always
+works. A PNG is indexed when it shows at most 256 colours and RGB otherwise; a
+GIF's colours come from `IndexedPaletteBuilder` (exact colours always exact,
+anti-aliased edges in up to 16 steps, a colour emoji's pixels in up to 32
+median-cut entries). The render flags' defaults can sit in a `[render]` section of
 `.terminalui/terminalui.toml`, read by swtui itself, keys spelled like the
 flags with `_` (`font_size = 15`, `missing_glyph = "fail"`,
 `fallback_fonts = ["a.ttf"]`, decimals and durations quoted:
@@ -522,14 +529,23 @@ those same steps, so after changing a step, re-record its preview
 (`record_media.py previews --only STEP`): the app recorded over its socket
 by the check's own driver, the log kept in `assets/recordings/`, the
 preview, its `@2x` and the chapter's card rendered from it by `swtui`.
+Each chapter's intro GIF is a scene in `tools/terminalui/scenes.py`
+(`CHAPTER_SCENES`): the chapter's last step driven beat by beat, each
+screen checked and held, recorded the same way (`record_media.py gifs
+--only N`); a story the step no longer tells fails its beat. The README's
+`assets/demo.gif` and `assets/debug.gif` are scenes too (`README_WALK`,
+which goes to each Storybook landmark by its title, and `README_DEBUG`),
+recorded from debug builds in the 97 × 37 window every Storybook page fits
+(`record_media.py readme`); the walk is also drawn as `assets/demo.svg`,
+the animated SVG the Pages landing shows — `docs.yml` copies both it and
+the GIF, and switching back is the `<img>`'s one `src`.
 `record_media.py render` draws them all again from the logs, with no app
 run — what a renderer, palette or font change needs. The four films —
 `assets/maps.gif`, `maps-3d.gif`, `3d.gif`, `canvas.gif` — are recorded
 the same way (`record_media.py maps`, `record_media.py showcase`), each
 driven by `tools/terminalui/films.py`: the Showcase stepped a frame at a
 time, the map held on each screen once it settles and recorded live
-through its drives. The chapter GIFs and the README are still vhs tapes.
-The
+through its drives. No picture needs vhs, ffmpeg or ImageMagick. The
 `--hosting-base-path` is derived from the repo name; don't hardcode it.
 
 **The tutorial code steps are real, compiled-by-the-reader code.** Changing a

@@ -29,8 +29,8 @@ package struct MissingGlyphs: Equatable, Sendable {
 /// step of the fallback order — a shape, the configured font, each
 /// fallback font, the system's cascade, then this.
 package enum MissingGlyphPolicy: String, CaseIterable, Sendable {
-    /// Ask the system's font cascade, then draw a box. Raster pictures have
-    /// no system engine yet, so this draws the box and says so.
+    /// Ask the system's font cascade — every installed font — and draw a
+    /// box for what it has not either.
     case system
     /// Draw a hollow box and warn, naming each character and its frames.
     case box
@@ -39,7 +39,10 @@ package enum MissingGlyphPolicy: String, CaseIterable, Sendable {
     case fail
 
     /// The warnings `missing` calls for; throws for ``fail``.
-    package func outcome(of missing: MissingGlyphs) throws(MissingGlyphError) -> [String] {
+    /// `cascadeUnavailable` is why the system's cascade, which ``system``
+    /// asks, could not be asked — FreeType missing on Linux, say — so the
+    /// warning does not claim no font on the system has the characters.
+    package func outcome(of missing: MissingGlyphs, cascadeUnavailable: String? = nil) throws(MissingGlyphError) -> [String] {
         guard !missing.isEmpty else { return [] }
         let list = missing.lines.map { "  " + $0 }.joined(separator: "\n")
         switch self {
@@ -49,8 +52,11 @@ package enum MissingGlyphPolicy: String, CaseIterable, Sendable {
         case .box:
             return ["no font has a glyph for these, drawn as boxes:\n\(list)"]
         case .system:
-            return ["no font has a glyph for these, drawn as boxes — the system font cascade is not available to"
-                + " raster pictures yet, so --missing-glyph system draws boxes, as box does:\n\(list)"]
+            if let cascadeUnavailable {
+                return ["no font given has a glyph for these, drawn as boxes, and the system font cascade could not be"
+                    + " asked (\(cascadeUnavailable)):\n\(list)"]
+            }
+            return ["no font, not even the system font cascade, has a glyph for these, drawn as boxes:\n\(list)"]
         }
     }
 }

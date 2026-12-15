@@ -48,10 +48,11 @@ idle_time_limit, theme`; events `[t, "o"|"i"|"m"|"r", data]`.
 | `swtui` | existing | `swtui record start/mark/stop/status/dump/render`; reads a `[render]` section itself |
 
 `TerminalUIRecording` depends on TerminalUI, TerminalUIConfig and
-TerminalUIRaster; `swtui` on all three new targets; `TerminalUIRaster` on
-nothing (its tests use `TerminalUIIO.Inflate` as a round-trip check). The three
-new targets are `package`-only and in no product: a consumer building
-TerminalUI compiles none of them, and nobody needs libfreetype to build.
+TerminalUIRaster; `TerminalUISystemFonts` on TerminalUIRaster; `swtui` on all
+three new targets; `TerminalUIRaster` on nothing (its tests use
+`TerminalUIIO.Inflate` as a round-trip check). The three new targets are
+`package`-only and in no product: a consumer building TerminalUI compiles none
+of them, and nobody needs libfreetype to build.
 FreeType is reached with `dlopen("libfreetype.so.6")` because the `swift:6.2`
 image ships the library but no headers, so a `systemLibrary` target would make
 every Linux build of the package install `libfreetype-dev`. CLAUDE.md's
@@ -193,6 +194,22 @@ are deduplicated. `--svg-embed-font` embeds the configured font as a `data:`
   `system` (cascade, then tofu), `box` (a hollow rect, warned with code points
   and frames), `fail` (exit non-zero). Docs renders use `fail`. A glyph wider
   than its cells is scaled to fit.
+- Clusters, in the engines that do not shape (builtin, FreeType;
+  `UnshapedCluster`): a base and combining marks (general category Mn or
+  Me, not default-ignorable) are drawn as their canonical composition when
+  the font maps it — e + U+0301 is the font's é — else as written, each
+  mark's outline joined to the base's so that it ends on the pen the base
+  leaves (origin = base advance − mark advance, HarfBuzz's placement when
+  no GPOS positions marks). JetBrains Mono's marks have no advance and draw
+  left of their origin; its own é puts the acute 610 units right, its
+  600-unit advance and a 10-unit GPOS nudge, so the pen alone is within
+  0.2 px at 15 px. A mark the font lacks makes the glyph missing, for the
+  policy. Anything else (an emoji sequence, a variation selector, an Indic
+  spacing mark) is its first scalar. The composition is the standard
+  library's (`String._nfcCodeUnits`), not Foundation's, so TerminalUIRaster
+  stays pure and the result is the same on macOS and Linux. No GPOS:
+  marks stack on one pen, and a mark over a capital with no precomposed
+  form sits at lowercase height. CoreText shapes clusters itself.
 - Compositing: backgrounds, then shapes, then coverage, blended in sRGB with
   integer maths `(fg·a + bg·(255−a) + 127) / 255`.
 - PNG: RGB for stills, RGBA for cards (transparent canvas, rounded clip, the
@@ -238,11 +255,10 @@ path; if missing, the error names the path and suggests `--font PATH`.
 
 ### As built in step 9 (where it differs from the above)
 
-- Until step 10 there is no system engine, so `--font` defaults to
-  `bundled`, and `--font system` and `--engine system` are refused with a
-  message naming what to use instead — not quietly drawn in another font.
-  `--missing-glyph system`, still the default, draws boxes and says the
-  cascade is not there yet.
+- Until step 10 there was no system engine, so `--font` defaulted to
+  `bundled`, `--font system` and `--engine system` were refused, and
+  `--missing-glyph system` drew boxes saying the cascade was not there yet.
+  Step 10 retired all three (below).
 - `[render]` keys are the flags' names with `_` for `-` (`font_size`,
   `missing_glyph`, `fallback_fonts = [...]` for `--fallback-font`). The
   settings parser reads no floats, so decimals and durations are quoted
@@ -264,8 +280,8 @@ path; if missing, the error names the path and suggests `--font PATH`.
   colour in Oklab, from the framework's own transform (`Color.oklab`,
   `package`), in millionths so the choice is by integers; that path alone
   goes through `pow` and `cbrt`, so only it could, at a near tie, differ
-  between two systems' maths libraries. Emoji's median-cut slots wait for a
-  glyph source that draws colour (step 10): a colour pixel is held solid.
+  between two systems' maths libraries. Emoji's median-cut slots came with
+  the glyph source that draws colour, in step 10 (below).
 - A frame that changes no pixel adds its delay to the one before; a delay
   is capped at GIF's 655.35 s.
 - A PNG is indexed only when its pixels are at most 256 colours, which
@@ -280,6 +296,70 @@ path; if missing, the error names the path and suggests `--font PATH`.
   the per-pixel loops walk storage with `while`, as LZ77 already did, and
   the PNG filter search was rewritten that way (same bytes). A 97 × 37
   README walk of 79 frames renders in about 8 s in a debug build.
+
+### As built in step 10 (where it differs from the above)
+
+- `SystemGlyphSource(_ font: .system | .files(SystemFontFiles) | .cascade,
+  size:)`, in `TerminalUISystemFonts` (`package`, depending on
+  TerminalUIRaster alone). The builtin engine's style fallback order
+  (`FontStyle.faces`) and synthesis amounts (`SyntheticStyle`, a 17/80 shear
+  and 1/32 em a side) became `package`, so all three engines pick faces and
+  synthesize styles alike.
+- CoreText: `.system` is `CTFontCreateUIFontForLanguage(.userFixedPitch)`
+  (Menlo on a stock Mac). A cluster is laid out as a `CTLine` in one font and
+  drawn only if every run stayed in that font: CoreText substitutes for what a
+  font lacks, and that is the cascade's call, after every font the picture
+  names. So a cluster is shaped — a skin tone or a flag is one glyph. Outlines
+  are filled as paths in a grey context, so a synthesized style is the
+  builtin engine's exactly (a stroke of 1/16 em grows each side by 1/32);
+  a colour font is drawn into premultiplied sRGB. The cascade asks
+  `CTFontCreateForString` beside the fixed-pitch font and refuses
+  `LastResort`, whose placeholder boxes are no glyph.
+- FreeType draws unhinted (`FT_LOAD_NO_HINTING`), as CoreText does, and does
+  no shaping: a cluster is drawn as the builtin engine draws it (combining
+  marks, below; until then it was its first scalar alone).
+  `FT_Outline_EmboldenXY` also moves every point up and right by half its
+  strength; the outline is translated back so bold grows evenly, as the
+  builtin engine's does (without it, synthesized bold scored 0.66 against the
+  builtin engine). A face of bitmap strikes alone (Noto Color Emoji) draws at
+  its strike nearest above the size, shrunk by `GlyphBitmap.scaled`.
+- The mirror: `CStructLayout` lays out the structs as System V and AAPCS64
+  do (nested structs aligned to their widest member), and a test pins its
+  offsets to `offsetof` from FreeType 2.15's headers on LP64. The self-test
+  runs on every face opened until one passes in full: the face's slot must
+  point back at the face and the library; `metrics.horiAdvance` and
+  `advance.x` must equal `FT_Get_Advance` unscaled; the advance at 64 px must
+  match `units_per_EM`; a rendered bitmap's size and placement must agree
+  with its metrics. FreeType's major version must be 2.
+- fontconfig: `monospace`, `monospace:weight=200`, `monospace:slant=100`; a
+  styled match counts only if it is the regular face's family and has the
+  trait, else the style is synthesized. The cascade matches `monospace` with
+  a charset of the character. Without fontconfig the scan reads
+  `/usr/share/fonts`, `/usr/local/share/fonts`, `~/.local/share/fonts` and
+  `~/.fonts`, preferring DejaVu Sans Mono, Liberation Mono, Noto Sans Mono
+  and other common monospaced families. The `swift:6.2` image ships
+  libfreetype 2.13.2, fontconfig 2.15 and DejaVu: no new package.
+- `--font system` is the plain default, not one chosen by whether stderr is
+  a terminal: a script and a person get the same picture. `--font system`
+  with `--font-bold` and its kin is refused (the system family brings its
+  own styles), as is `--engine builtin` with `--font system`. Under `auto` a
+  family goes to the system engine when any of its files has CFF outlines.
+- The cascade follows the fonts named with `--font system`, and else under
+  `--missing-glyph system`. When `--font` is not `system` and the cascade
+  cannot load (no FreeType), the picture is drawn without it and the warning
+  says why, rather than failing: `--font bundled` always works. The warning
+  for what the cascade had not either says so.
+- Colour: a colour glyph's pixel is a *picture* pixel (a flag in
+  `BlendedPixel`'s spare top byte). `IndexedPaletteBuilder` gives pictures up
+  to 32 entries by median cut (Heckbert, 1982: the box whose widest channel
+  spans most is split at its pixels' median; ties by colour value), each
+  shown as its box's mean, and the terminal's colours the rest; a picture
+  colour equal to a terminal colour moves only the picture's pixels. A GIF
+  takes one global table only when every exact and picture colour fits it as
+  it is; else each frame's local table has its own 32 slots.
+- The tests: the bundled font through CoreText scores an IoU of 0.996
+  against the builtin engine at 15 px, 1× and 2×. Ink may reach a pixel per
+  scale past its advance (JetBrains Mono Bold's & does, by its outline).
 
 ## The bundled font
 
@@ -324,8 +404,9 @@ it.
   check now runs its apps with `inherit_terminal=False` too, so it sees
   what a recording draws; its stages and assertions are unchanged. Both
   build one debug package, `.build-tutorial/`, with warnings as errors, so
-  a recording after a check builds nothing. The chapter tapes still run
-  the release build in `.build-recordings/tutorial/` until step 12.
+  a recording after a check builds nothing. (The chapter tapes ran a
+  release build in `.build-recordings/tutorial/` until step 12 retired
+  them.)
 - A preview's log holds one screen: `on_stage` starts a recording at the
   preview's stage, labelled `preview`, and stops it at once (a recording
   starts on the screen as it is). The log is handed on only if every
@@ -376,12 +457,93 @@ it.
   fitted into 760 × 460 at its font size, so a preview is 870 × 492 and
   shows the layout the check asserts on.
 
-### As built: films
+### As built in step 12 (where it differs from the above)
+
+- A scene (`tools/terminalui/scenes.py`) is a list of beats. A `Beat`
+  sends its keys (the tutorial's `Press`, `Type`, `Loaded`), checks the
+  screen shows and hides what the film is about — the tutorial check's
+  own `verify` — and then marks it, held or live. `typing` and `presses`
+  spell a tape's `Type@90ms` and `Down@300ms 3`. A beat that fails names
+  itself, and the chapter's committed log and GIF stay as they were. Each
+  chapter's scene runs its last code step, as its tape did, from the
+  debug package the check builds (`.build-tutorial/`), at the check's 94 ×
+  26, in a home directory of its own (so chapter 7 finds no saved tasks,
+  where its tape deleted them by hand).
+- The recording starts unlabelled, so the first beat's hold is the
+  picture's start: a labelled start is a live mark, and the few
+  milliseconds before the first hold would round to 0 or 40 ms.
+- **The loads are held too, turn by turn.** Chapters 6 and 7 open on a
+  four-second load whose spinner turns every 100 ms. Played live, its
+  frames land a quantum apart from run to run (Risk 11), and the GIF would
+  change on every recording. A `Spin` waits for the spinner to come round
+  to its first glyph — from the glyph before it, so it never starts on one
+  about to turn — then holds each of 25 screens it draws for 100 ms,
+  checking after each mark that the glyph had not moved on (`SpinMissed`).
+  Polled every 10 ms against a 100 ms turn, a miss is rare;
+  `record_media.record_scene` then plays the scene again, up to three
+  times, since the held film is the same on any try. So every chapter
+  records the same bytes twice, and a second `gifs` run leaves git clean.
+- The films are 9–35 KB (vhs's were 31–105 KB) and recorded in about ten
+  seconds together; `BUDGETS` holds each to the design's 150 KB.
+- `render --formats svg` draws a scene's log as an animated SVG, as it
+  has no `preview` mark (`extra_arguments`).
+
+### As built in step 13, the README and Pages part (where it differs from the above)
+
+- `README_WALK` goes to each landmark by its title, not by counted
+  presses: a `Visit` presses Down until `storybook_page_title()` reads
+  its page, holding each page it passes for its brisk step and the page
+  for its dwell. The tape's counts drifted whenever a page was added
+  before a landmark, which `test_demo_tape.py` caught by replaying them
+  over `PageID`'s order; now a new page lengthens the walk by one brisk
+  step, and a landmark renamed or gone fails the recording, naming it.
+  `tools/terminalui/storybook.py`, which read that order, went with the
+  test. The dwells are the tape's, its `@250ms` added to each landing.
+- `README_DEBUG` presses F1, F2, then F2 and F3 through the socket and
+  checks each tool's heading. The second F2 turns the panel to its frame
+  timeline rather than closing it, as it did under vhs. Every beat is
+  live: the stats are the point. The walk's last page, the Morse ticker,
+  is live too; every other page is held.
+- Both run from debug builds in `.build-recordings/app` (the socket is
+  debug-only; the README was a release build under vhs) at 97 × 37, the
+  window the smoke suite holds every Storybook page to, now
+  `scenes.README_COLUMNS`/`README_ROWS`. A picture is 897 × 690, from
+  vhs's 1020 × 700.
+- **Two Storybook glyphs became shapes, and four may be boxes.** The walk
+  passes pages drawing ◼ (U+25FC, the ZStack's layers) and ◢ (U+25E2),
+  which the bundled font lacks; `GlyphGeometry` now draws them as it
+  draws ■ and ▲. The Text page's 中, 文, 🙂 and ⭐ are text no bundled
+  font has and no shape can be. They show for a quarter of a second, as
+  hollow boxes: `Picture.boxes` names them for `demo.gif`, which alone
+  renders with `--missing-glyph box`, and `record_media` reads swtui's
+  warning and refuses any other glyph drawn as a box. The SVG leaves them
+  to the browser's fonts. A bundled fallback (a CJK face, a colour emoji
+  font) would draw them; the system engine cannot without giving up
+  identical bytes across systems.
+- Sizes: `demo.gif` 1.6 MB (vhs: 3.3 MB), `debug.gif` 0.3 MB (0.94 MB),
+  `demo.svg` 1.1 MB; `BUDGETS` holds them to the design's 2.0, 0.8 and 2
+  MB. No split was needed.
+- The landing shows `<img src="demo.svg">`; `docs.yml` copies both
+  `demo.svg` and `demo.gif` into the site, so going back to the GIF is that
+  one `src`, as a comment beside it says.
+- The live spans make a fresh `readme` recording differ from the last by
+  a quantum here and there (Risk 11), and the debug tour's numbers differ
+  on every run, so `readme` rewrites its logs and pictures each time it
+  runs, unlike `gifs`. `render` from the committed logs is byte-exact.
+- `check_vhs_compat.py` checked that vhs's xterm.js drew each Storybook
+  page as the framework did. A picture is now drawn from the framework's
+  own frames, and step 1's byte replay checks what reaches a terminal, so
+  it went with its test and the README tapes. No ImageMagick code was
+  left: step 11 had already removed it.
+
+### As built in step 13, the films (where it differs from the above)
 
 The four films — `assets/maps.gif`, `assets/maps-3d.gif`, `assets/3d.gif`
-and `assets/canvas.gif`, each copied into the catalog that shows it — left
-vhs and ffmpeg ahead of step 13. `tools/terminalui/films.py` holds them
-(`scenes.py` is the chapter GIFs'): a `Film` is an app, its window, its
+and `assets/canvas.gif`, each copied into the catalog that shows it — were
+the last pictures vhs and ffmpeg made; with them gone, nothing the
+repository records needs vhs, ffmpeg or ImageMagick, and `run_vhs` went
+with them. `tools/terminalui/films.py` holds them (`scenes.py` holds the
+chapter GIFs and the README): a `Film` is an app, its window, its
 environment, a setup that brings it to its first screen, and a driver.
 `record_media.py maps` and `showcase` build the apps' debug builds into
 `.build-recordings/app`, record each film into
@@ -476,14 +638,14 @@ The release builds the films used are gone.
 | 7 | `TerminalUIRaster` encoders: CRC-32, Adler-32, deflate, PNG, LZW, GIF | — | goldens byte-exact on both systems; Python oracles; round trip through `Inflate` |
 | 8 | Builtin TrueType parser and rasterizer; JetBrains Mono bundled with licence and hashes; NOTICE, README, CLAUDE.md | 7 | all four files parse; exact coverage tests; hashes checked; licence notices in place |
 | 9 | Raster composer: PNG stills, GIF animation, palette builder, render flags and `[render]` | 4, 5, 7, 8 | raster goldens byte-identical on both systems; the README walk GIF within budget; four-format smoke case |
-| 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` |
+| 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` — built |
 | 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | built: tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
-| 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | seven GIFs ≤ 150 KB; input-only chapters re-record with no diff |
-| 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | `record_media.py all` runs with no vhs, ffmpeg or ImageMagick on macOS and in Linux Docker; README and Pages animate; budgets met; CI green |
+| 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | built: seven GIFs of 9–35 KB; every chapter, the loading ones too, re-records with no diff; the tapes, their release build and `record_gif` gone |
+| 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | built: `gifs`, `readme`, `maps` and `showcase` run with no vhs, ffmpeg or ImageMagick, and their pictures render to the same bytes in Linux Docker; `check_vhs_compat.py`, its test, `test_demo_tape.py`, every tape and `run_vhs` gone |
 
 Steps 7 and 8 run beside 2–6; 9 onward need both. Step 10 is off the docs path
-and can land any time after 9. Until step 13, the vhs pipeline keeps working;
-the four films left it early ("As built: films").
+and can land any time after 9. With step 13 built, no picture uses the vhs
+pipeline.
 
 ## Risks
 

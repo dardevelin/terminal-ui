@@ -339,6 +339,22 @@ struct GlyphGeometryTests {
         }
     }
 
+    /// The README's walk passes Storybook pages that draw ◼ (the ZStack's
+    /// layers) and ◢ (the alignment page's corner); the bundled font has
+    /// neither, so the docs' render refused the walk until they were shapes.
+    /// The medium square sits between ▪ and ■.
+    @Test func theWalksSquareAndCornerAreShapes() throws {
+        let medium = try #require(GlyphGeometry.shape(for: Character("◼")))
+        let small = try #require(GlyphGeometry.shape(for: Character("▪"))), large = try #require(GlyphGeometry.shape(for: Character("■")))
+        func side(_ shape: GlyphShape) -> Int? {
+            guard case .rect(let topLeft, let bottomRight) = shape.primitives.first?.figure else { return nil }
+            return bottomRight.x.width - topLeft.x.width
+        }
+        let sides = try [small, medium, large].map { try #require(side($0)) }
+        #expect(sides == sides.sorted() && Set(sides).count == 3, "\(sides)")
+        #expect(GlyphGeometry.shape(for: Character("◢")) != nil)
+    }
+
     /// `tools/font-glyphs.txt` says which characters the framework draws are
     /// shapes; each one it calls a shape is one, and each it leaves to the
     /// font is not.

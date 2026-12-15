@@ -290,16 +290,43 @@ struct RasterFrameComposerTests {
         }
     }
 
-    @Test func boxWarnsAndSystemSaysItHasNoCascadeYet() throws {
+    @Test func boxWarnsAndSystemSaysTheCascadeHadNoneEither() throws {
         var missing = MissingGlyphs()
         missing.add("界", frame: 1)
         let box = try MissingGlyphPolicy.box.outcome(of: missing)
         #expect(box.count == 1 && box[0].contains("drawn as boxes") && box[0].contains("U+754C"))
         let system = try MissingGlyphPolicy.system.outcome(of: missing)
-        #expect(system.count == 1 && system[0].contains("system font cascade is not available"))
+        #expect(system.count == 1 && system[0].contains("not even the system font cascade") && system[0].contains("U+754C"))
+        // A cascade that could not load is named, with why, so a box is
+        // not taken for a character no font on the system has.
+        let unconsulted = try MissingGlyphPolicy.system.outcome(of: missing, cascadeUnavailable: "FreeType is missing")
+        #expect(unconsulted.count == 1 && unconsulted[0].contains("the system font cascade could not be asked")
+                && unconsulted[0].contains("FreeType is missing") && unconsulted[0].contains("U+754C"))
         for policy in MissingGlyphPolicy.allCases {
             #expect(try policy.outcome(of: MissingGlyphs()).isEmpty)
         }
+    }
+
+    // The Storybook Text page writes "cafe\u{301}": the accent is the
+    // cell's, a cluster of two scalars, and must not be dropped.
+    @Test(arguments: [1, 2])
+    func aCombiningAccentIsDrawnAsThePrecomposedLetter(scale: Int) throws {
+        func row(_ text: String) throws -> RasterFrame {
+            var buffer = CellBuffer(width: 4, height: 1)
+            for (column, character) in text.enumerated() { buffer[column, 0] = Cell(character: character, style: .plain) }
+            return try composer(scale: scale).compose(buffer, windowBackground: nil)
+        }
+        let decomposed = try row("cafe\u{301}"), precomposed = try row("caf\u{E9}"), bare = try row("cafe")
+        #expect(decomposed.missing.isEmpty)
+        #expect(decomposed.canvas.pixelCanvas == precomposed.canvas.pixelCanvas)
+        #expect(decomposed.canvas.pixelCanvas != bare.canvas.pixelCanvas)
+    }
+
+    @Test func aClusterWithAMarkNoFontHasIsABoxAndReported() throws {
+        var buffer = CellBuffer(width: 2, height: 1)
+        buffer[0, 0] = Cell(character: "e\u{331}", style: .plain)
+        let frame = try composer().compose(buffer, windowBackground: nil)
+        #expect(frame.missing.map { Array($0.unicodeScalars) } == [["e", "\u{331}"]])
     }
 
     @Test func aFallbackFontDrawsWhatTheFirstLacks() throws {

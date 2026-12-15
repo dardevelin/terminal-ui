@@ -10,7 +10,7 @@ import TerminalUI
 //   swift run Showcase 3d         one chapter, again and again
 //   TERMINALUI_SHOWCASE=canvas swift run Showcase
 //
-// A recording presses no key: the PTY runner and vhs start an app without
+// A recording presses no key: the PTY runner starts an app without
 // arguments, so the chapter can come from the environment instead, and the
 // theme from TERMINALUI_SHOWCASE_THEME (dark or light). By hand, → and ←
 // step between chapters, space pauses, r starts the chapter again, . and ,

@@ -150,6 +150,17 @@ let package = Package(
             path: "Sources/TerminalUIRecording",
             swiftSettings: strictSettings
         ),
+        // TerminalUISystemFonts — raster text in the system's fonts:
+        // CoreText on macOS; on Linux, FreeType and fontconfig reached with
+        // dlopen at run time, so no build needs their headers (the swift:6.2
+        // image ships the libraries but not libfreetype-dev). In no product:
+        // only swtui draws with it, so a consumer compiles none of it.
+        .target(
+            name: "TerminalUISystemFonts",
+            dependencies: ["TerminalUIRaster"],
+            path: "Sources/TerminalUISystemFonts",
+            swiftSettings: strictSettings
+        ),
         // TerminalUIMaps — geo and the Web Mercator camera, a Mapbox Vector
         // Tile decoder, the OpenMapTiles style roles, a renderer that draws
         // tiles into a Canvas, MapView, and the protocols the tile, search,
@@ -167,7 +178,7 @@ let package = Package(
         .executableTarget(
             name: "swtui",
             dependencies: ["TerminalUIConfig", "TerminalInk", "TerminalLog", "TerminalUI", "TerminalUIRecording",
-                           "TerminalUIRaster"],
+                           "TerminalUIRaster", "TerminalUISystemFonts"],
             path: "Sources/swtui",
             swiftSettings: strictSettings
         ),
@@ -292,6 +303,14 @@ let package = Package(
             path: "Tests/TerminalUIRecordingTests",
             // Hand-written logs and their SVG goldens, read through `#filePath`.
             exclude: ["Fixtures"],
+            swiftSettings: strictSettings
+        ),
+        .testTarget(
+            name: "TerminalUISystemFontsTests",
+            // TerminalUIRaster's builtin engine is what the system engines
+            // are measured against.
+            dependencies: ["TerminalUISystemFonts", "TerminalUIRaster"],
+            path: "Tests/TerminalUISystemFontsTests",
             swiftSettings: strictSettings
         ),
         .testTarget(

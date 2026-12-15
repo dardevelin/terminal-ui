@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from terminalui import Client, CellSlice, Probe, vt  # noqa: E402
 from terminalui.process import usable_cpus  # noqa: E402
+from terminalui.scenes import README_COLUMNS, README_ROWS  # noqa: E402
 from terminalui.recording import Recording  # noqa: E402
 from terminalui.runner import BOOT_TIMEOUT, AppExitedBadly, spawn_and_connect  # noqa: E402
 
@@ -1587,23 +1588,18 @@ def showcase_paused_costs_nothing(app: Client) -> None:
                 "the chapter did not play again")
 
 
-# The README's recording: assets/demo.tape's 1020x700 window at font size 15,
-# less its padding, holds 97 columns and 37 rows.
-RECORDING_COLUMNS, RECORDING_ROWS = 97, 37
-
-
 def storybook_every_page_fits_the_recording_window(app: Client) -> None:
     """Each page's Preview box closes on screen in the window the README
     records, so no page the walk shows has its preview cut off by the
     window's foot."""
-    app.resize_terminal(RECORDING_COLUMNS, RECORDING_ROWS)
+    app.resize_terminal(README_COLUMNS, README_ROWS)
     cut: list[str] = []
     for title in app.storybook_pages():
         app.goto_page(title)
         left, top, _, height = app.preview_rect()
         if app.text(rect=(left, top + height - 1, 1, 1)) != "╰":
             cut.append(title)
-    assert_true(not cut, f"pages whose preview runs past row {RECORDING_ROWS}: {cut}")
+    assert_true(not cut, f"pages whose preview runs past row {README_ROWS}: {cut}")
 
 
 # How long the runner's reader may take to bring in the bytes of a frame the
@@ -4171,11 +4167,12 @@ RENDER_TIMEOUT = 120
 
 def storybook_recording_renders_a_mark_as_a_png_and_a_gif(app: Client) -> None:
     """The BrailleCanvas page, recorded with a mark and rendered with
-    `swtui record render --format png --at` at 1× and 2×, is a PNG of the
-    page's cells and the padding at the docs' cell size — 9 × 18 pixels at
-    15 px, 12 of padding, all times the scale — with a braille cell's first
-    dot drawn where the shape geometry puts it (a quarter of the cell
-    across, an eighth down) and the cell's corner left in its background.
+    `swtui record render --format png --at` at 1× and 2× in the bundled
+    font, is a PNG of the page's cells and the padding at the docs' cell
+    size — 9 × 18 pixels at 15 px, 12 of padding, all times the scale —
+    with a braille cell's first dot drawn where the shape geometry puts it
+    (a quarter of the cell across, an eighth down) and the cell's corner
+    left in its background.
     Rendered with `--format gif`, it is a looping GIF of the screen at the
     start and the page, whose last frame is the still but for edges
     shaded in 16 steps."""
@@ -4195,8 +4192,11 @@ def storybook_recording_renders_a_mark_as_a_png_and_a_gif(app: Client) -> None:
 
         def render(*arguments: str) -> bytes:
             output = Path(scratch) / "picture"
+            # The bundled font, as the docs draw: its cell is the 9 × 18
+            # checked below, where a system font's may be a pixel wider.
             result = subprocess.run([str(app.build_dir / "swtui"), "record", "render", str(rec.path), *arguments,
-                                     "-o", str(output)], capture_output=True, text=True, timeout=RENDER_TIMEOUT)
+                                     "--font", "bundled", "-o", str(output)],
+                                    capture_output=True, text=True, timeout=RENDER_TIMEOUT)
             assert_true(result.returncode == 0, f"swtui record render {' '.join(arguments)} failed: {result.stderr}")
             return output.read_bytes()
 

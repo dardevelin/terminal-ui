@@ -22,6 +22,25 @@ All notable changes to TerminalUI are documented here. Format based on
   previews show the 94 × 26 window the check drives, in the bundled
   JetBrains Mono, and the pages gain `@2x` versions at about the size the
   old previews and cards took together.
+- **The tutorial's chapter films are recorded by the framework too.** Each
+  chapter's intro GIF is a scene in `tools/terminalui/scenes.py`: the
+  chapter's last code step driven beat by beat, each screen checked against
+  the story it tells and shown for the time its vhs tape gave it, then
+  drawn by `swtui record render --format gif` from a log committed beside
+  the previews'. `record_media.py gifs` needs nothing installed, records
+  all seven in seconds, and a second run changes nothing — the loading
+  chapters too, whose spinner is followed turn by turn. The GIFs come to
+  9–35 KB, from 31–105 KB, and the chapter tapes are gone.
+- **The README's films and the Pages landing are recorded by the framework.**
+  `record_media.py readme` plays two scenes against debug builds over their
+  sockets: the walk through the Storybook sidebar, which goes to each
+  landmark by its title and checks it, and the debug tools opening in the
+  Demo app. They are drawn as `assets/demo.gif` and `assets/debug.gif`,
+  about half and a third of vhs's bytes, and the walk as `assets/demo.svg`,
+  the animated SVG the Pages landing now shows (the GIF is one `src`
+  away). vhs and its page-by-page compatibility check are no longer needed
+  for them. The recording renderer draws ◼ and ◢ as shapes, as it draws ■
+  and ▲.
 - **`swtui record render --card` frames a still as a tutorial chapter's
   card.** The screen's corners are rounded, it is inset on a transparent
   canvas, and `--logo assets/logo.svg` puts the fox in its corner. The
@@ -38,8 +57,9 @@ All notable changes to TerminalUI are documented here. Format based on
   over their control sockets (`tools/terminalui/films.py`), keep each log
   under `assets/recordings/`, and render `assets/maps.gif`, `maps-3d.gif`,
   `3d.gif` and `canvas.gif` and their copies in the documentation with
-  `swtui record render --format gif`; neither vhs nor ffmpeg is needed for
-  them, and `record_media.py render` draws them again from the logs. The
+  `swtui record render --format gif`, and `record_media.py render` draws
+  them again from the logs. They were the last pictures vhs and ffmpeg
+  made: no picture now needs vhs, ffmpeg or ImageMagick. The
   Showcase is stepped a frame at a time, so every frame of a chapter is
   the one its timeline names, however slowly a debug build draws: the 3D
   chapter plays at 12.5 frames a second and the Canvas chapter at 16.7,
@@ -55,9 +75,36 @@ All notable changes to TerminalUI are documented here. Format based on
 - **The Maps example can pin the moment its place cards read opening hours
   at.** `TERMINALUI_MAPS_CLOCK`, an ISO 8601 instant, so a recording made
   again says the same of whether a place is open.
+- **`swtui record render` draws PNG and GIF text in the system's font.**
+  Raster pictures now default to `--font system`: the user's fixed-pitch
+  font through CoreText on macOS, and on Linux fontconfig's monospaced font
+  through FreeType. Both libraries are loaded at run time, so building the
+  package needs neither, and the `swift:6.2` image has both. `--engine
+  system` draws any font file with the system's engine, and `--engine
+  auto` sends OpenType (CFF) files to it. A glyph no font given has is
+  looked up in the system's font cascade before it is drawn as a box
+  (`--missing-glyph system`, the default). Emoji come out in colour, with a
+  GIF's colour table giving them up to 32 entries of their own. The pixels
+  are the system engine's, so they can differ between systems;
+  `--font bundled` draws JetBrains Mono byte for byte the same everywhere,
+  and the docs' pictures use it. On Linux without libfreetype,
+  `--font system` fails with what to install, and `--font bundled` still
+  works. This is developer tooling: swtui alone uses the new
+  `TerminalUISystemFonts` target, and no product contains it.
 
 ### Fixed
 
+- **A raster picture keeps a letter's combining accent.** `swtui record
+  render` drew only a cluster's first scalar in a PNG or GIF, so the
+  Storybook Text page's "cafe" with a combining acute (e + U+0301) came out
+  as "cafe". The builtin engine (`--font bundled`), and FreeType on Linux,
+  now draw the font's precomposed letter when the cluster composes to one
+  (é), and otherwise the base with each mark over it where the font's
+  metrics place the mark. A mark the font lacks is a missing glyph, which
+  the `--missing-glyph` policy handles, rather than a mark dropped without
+  a word. CoreText already shaped the cluster. Emoji sequences are drawn as
+  before. This is developer tooling, and `assets/demo.gif` is re-rendered
+  with the accent.
 - **A recording draws the navigation banner's turn arrows.** ↰ ↱ ↶ ↺ ↻
   are not in the bundled JetBrains Mono, so a picture rendered with
   `--missing-glyph fail` refused a drive and any other drew boxes; they are

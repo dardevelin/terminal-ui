@@ -20,9 +20,17 @@
 ///   space the caller gives (the recording renderer gives Oklab), and the
 ///   result lists them, for a warning.
 ///
+/// A colour glyph's pixels (an emoji's, ``BlendedPixel/isPicture``) are no
+/// terminal colour: they share up to ``pictureSlots`` entries of their own,
+/// chosen by median cut (Heckbert, 1982), and are drawn as the nearest of
+/// those. The terminal's colours get the rest of the table, as above.
+///
 /// No dithering: a screen's flat fields stay flat. Every tie is broken by
 /// colour value, so a table is the same on every system.
 package struct IndexedPaletteBuilder: Sendable {
+    /// The most entries a table gives colour glyphs.
+    package static let pictureSlots = 32
+
     /// Coverage in 16 steps, 0 to 15, step `L` covering `L · 17` of 255.
     package static let coverageLevels = 16
     private static let topLevel = coverageLevels - 1
@@ -52,10 +60,16 @@ package struct IndexedPaletteBuilder: Sendable {
     private var solids: [RGBA: Int] = [:]
     /// Each pair's edge pixels by coverage level.
     private var ramps: [Pair: [Int]] = [:]
+    /// Colour glyphs' pixels, by colour.
+    private var pictures: [RGBA: Int] = [:]
 
     package init() {}
 
     package mutating func add(_ pixel: BlendedPixel, count: Int = 1) {
+        if pixel.isPicture {
+            pictures[pixel.foreground, default: 0] += count
+            return
+        }
         if pixel.isSolid {
             solids[pixel.foreground, default: 0] += count
             return
@@ -80,7 +94,18 @@ package struct IndexedPaletteBuilder: Sendable {
         Set(solids.keys).union(ramps.keys.flatMap { [$0.foreground, $0.background] })
     }
 
-    package var isEmpty: Bool { solids.isEmpty && ramps.isEmpty }
+    package var isEmpty: Bool { solids.isEmpty && ramps.isEmpty && pictures.isEmpty }
+
+    /// Whether a table of `capacity` holds every exact colour and every
+    /// picture colour as it is.
+    package func fitsExactly(capacity: Int) -> Bool {
+        pictures.count <= Self.pictureSlots && exactColours.count + pictures.count <= capacity
+    }
+
+    /// The entries the picture colours get from a table of `capacity`.
+    private func pictureEntries(capacity: Int) -> Int {
+        pictures.isEmpty ? 0 : min(Self.pictureSlots, pictures.count, capacity - 1)
+    }
 
     /// The table, at most `capacity` colours, and one more at index 0 that
     /// draws nothing when `reservingTransparency`. `coordinates` places a
@@ -93,18 +118,71 @@ package struct IndexedPaletteBuilder: Sendable {
         var strides: [Pair: Int] = [:]
         var standIns: [RGBA: RGBA] = [:]
         var approximations: [IndexedPalette.Approximation] = []
-        let kept: Set<RGBA>
-        if exact.count <= capacity {
-            (strides, kept) = reducedRamps(exact: exact, capacity: capacity)
+        var kept: Set<RGBA>
+        let pictureEntries = pictureEntries(capacity: capacity)
+        let textCapacity = capacity - pictureEntries
+        if exact.count <= textCapacity {
+            (strides, kept) = reducedRamps(exact: exact, capacity: textCapacity)
         } else {
             for pair in ramps.keys { strides[pair] = Self.rampStrides.last }
-            (kept, standIns, approximations) = nearestStandIns(capacity: capacity, coordinates: coordinates)
+            (kept, standIns, approximations) = nearestStandIns(capacity: textCapacity, coordinates: coordinates)
         }
+        let pictureStandIns = Self.medianCut(pictures, into: pictureEntries)
+        kept.formUnion(pictureStandIns.values)
         var colours = kept.sorted { $0.packed < $1.packed }
         if reservingTransparency { colours.insert(.transparent, at: 0) }
         if colours.isEmpty { colours = [.transparent] }
         return IndexedPalette(colours: colours, transparentIndex: reservingTransparency ? 0 : nil,
-                              approximations: approximations, strides: strides, standIns: standIns)
+                              approximations: approximations, strides: strides, standIns: standIns,
+                              pictureStandIns: pictureStandIns)
+    }
+
+    /// Each colour shown as the mean of its box, after `colours` are cut
+    /// into at most `boxes` boxes: the box whose widest channel spans most
+    /// is split at the median of the pixels along it, until there are
+    /// enough or no box holds two colours.
+    static func medianCut(_ colours: [RGBA: Int], into boxes: Int) -> [RGBA: RGBA] {
+        typealias Entry = (colour: RGBA, count: Int)
+        func channels(_ colour: RGBA) -> [Int] { [Int(colour.red), Int(colour.green), Int(colour.blue)] }
+        /// The widest channel of a box and how far it spans.
+        func widest(_ box: [Entry]) -> (channel: Int, span: Int) {
+            (0..<3).map { channel in
+                let values = box.map { channels($0.colour)[channel] }
+                return (channel, (values.max() ?? 0) - (values.min() ?? 0))
+            }.max { ($0.span, $1.channel) < ($1.span, $0.channel) } ?? (0, 0)
+        }
+        guard boxes > 0, !colours.isEmpty else { return [:] }
+        var cut: [[Entry]] = [colours.map { ($0.key, $0.value) }.sorted { $0.colour.packed < $1.colour.packed }]
+        while cut.count < boxes {
+            let spans = cut.map(widest)
+            guard let index = spans.indices.filter({ spans[$0].span > 0 })
+                .max(by: { (spans[$0].span, $1) < (spans[$1].span, $0) }) else { break }
+            let channel = spans[index].channel
+            let box = cut[index].sorted {
+                (channels($0.colour)[channel], $0.colour.packed) < (channels($1.colour)[channel], $1.colour.packed)
+            }
+            let total = box.reduce(0) { $0 + $1.count }
+            var running = 0
+            var split = 1
+            for (position, entry) in box.enumerated() {
+                running += entry.count
+                if 2 * running >= total { split = position + 1; break }
+            }
+            split = min(max(split, 1), box.count - 1)
+            cut[index] = Array(box[..<split])
+            cut.append(Array(box[split...]))
+        }
+        var standIns: [RGBA: RGBA] = [:]
+        for box in cut {
+            let total = box.reduce(0) { $0 + $1.count }
+            let sums = box.reduce(into: [0, 0, 0]) { sums, entry in
+                for (channel, value) in channels(entry.colour).enumerated() { sums[channel] += value * entry.count }
+            }
+            let mean = RGBA(UInt8((sums[0] + total / 2) / total), UInt8((sums[1] + total / 2) / total),
+                            UInt8((sums[2] + total / 2) / total))
+            for entry in box { standIns[entry.colour] = mean }
+        }
+        return standIns
     }
 
     /// Every pair's ramp at the most steps that let the table fit: the
@@ -204,15 +282,20 @@ package struct IndexedPalette: Sendable {
     package let approximations: [Approximation]
     let strides: [IndexedPaletteBuilder.Pair: Int]
     let standIns: [RGBA: RGBA]
+    /// What each colour glyph's colour is shown as: its median-cut box's
+    /// mean. Apart from `standIns`, so a picture colour that is also a
+    /// terminal colour moves only the picture's pixels.
+    let pictureStandIns: [RGBA: RGBA]
     private let indexOf: [RGBA: UInt8]
 
     init(colours: [RGBA], transparentIndex: UInt8?, approximations: [Approximation],
-         strides: [IndexedPaletteBuilder.Pair: Int], standIns: [RGBA: RGBA]) {
+         strides: [IndexedPaletteBuilder.Pair: Int], standIns: [RGBA: RGBA], pictureStandIns: [RGBA: RGBA] = [:]) {
         self.colours = colours
         self.transparentIndex = transparentIndex
         self.approximations = approximations
         self.strides = strides
         self.standIns = standIns
+        self.pictureStandIns = pictureStandIns
         var indexOf: [RGBA: UInt8] = [:]
         for (index, colour) in colours.enumerated() where UInt8(index) != transparentIndex {
             indexOf[colour] = UInt8(index)
@@ -220,9 +303,11 @@ package struct IndexedPalette: Sendable {
         self.indexOf = indexOf
     }
 
-    /// The colour the table shows for `pixel`: its edge on the steps its
-    /// ramp kept, then any stand-in.
+    /// The colour the table shows for `pixel`: a picture's, its box's mean;
+    /// a terminal colour's, its edge on the steps its ramp kept, then any
+    /// stand-in.
     package func shown(_ pixel: BlendedPixel) -> RGBA {
+        if pixel.isPicture { return pictureStandIns[pixel.foreground] ?? pixel.foreground }
         var colour = pixel.foreground
         if !pixel.isSolid {
             let pair = IndexedPaletteBuilder.Pair(foreground: pixel.foreground, background: pixel.background)

@@ -2,6 +2,7 @@ import Foundation
 import TerminalUIConfig
 import TerminalUIRaster
 import TerminalUIRecording
+import TerminalUISystemFonts
 
 // The raster side of `swtui record render`: the fonts a PNG or GIF draws
 // its text with, and the `[render]` section of `.terminalui/terminalui.toml`
@@ -92,7 +93,7 @@ struct RenderSettingsError: Error, CustomStringConvertible {
 /// JetBrains Mono, bundled under `tools/fonts/JetBrainsMono/` in the
 /// checkout swtui was built from, found from this source file's own path:
 /// the font is developer tooling, in no product, so an installed swtui has
-/// no copy of its own. The raster pictures draw with it and
+/// no copy of its own. `--font bundled` draws raster pictures with it, and
 /// `--svg-embed-font` carries it.
 enum BundledFont {
     static let family = "JetBrains Mono"
@@ -113,84 +114,175 @@ enum BundledFont {
 }
 
 /// The fonts a raster picture's text is drawn with, from `--font`,
-/// `--font-bold`, `--font-italic`, `--font-bold-italic`, `--fallback-font`
-/// and `--engine`.
+/// `--font-bold`, `--font-italic`, `--font-bold-italic`, `--fallback-font`,
+/// `--engine` and `--missing-glyph`.
 ///
-/// `--font bundled` (the default) is ``BundledFont``. `--font
-/// PATH` is a TrueType file (`.ttf`, or face 0 of a `.ttc`); a style without
-/// a file of its own is synthesized from the nearest one. `--font system`
-/// and `--engine system` need the system font engine, which raster pictures
-/// do not have yet, so they are refused rather than quietly drawn in another
-/// font than the one asked for.
+/// `--font system` (the default) is the system's monospaced font, drawn by
+/// the system engine (``SystemGlyphSource``: CoreText on macOS, FreeType on
+/// Linux); `--font bundled` is ``BundledFont``, the docs' reproducible
+/// choice; `--font PATH` is a font file (face 0 of a collection), a style
+/// without a file of its own synthesized from the nearest one.
+///
+/// `--engine auto` draws `system`, and a family or fallback with a CFF
+/// (OTF) file, with the system engine, and `bundled` and TrueType files
+/// with the builtin one, whose pixels are the same bytes on every system.
+/// `builtin` and `system` choose one engine for every font named.
+///
+/// After the fonts named comes the system's font cascade — every font
+/// installed — with `--font system`, and else only under `--missing-glyph
+/// system`. When `--font` is not `system` and the cascade cannot load
+/// (no FreeType on Linux), the picture is drawn without it and the
+/// missing-glyph warning says why.
 struct RasterFonts {
-    static let engines = ["auto", "builtin"]
+    enum Engine: String, CaseIterable {
+        case auto
+        case builtin
+        case system
+    }
+
+    static let defaultFont = "system"
+    /// The size the fonts are opened at to check them, before the
+    /// picture's size is known: any size does.
+    private static let probeSize = GlyphSize(pixelsPerEm: 15)
     private static let styleFlags: [(flag: String, style: FontStyle)] = [
         ("--font-bold", .bold), ("--font-italic", .italic), ("--font-bold-italic", .boldItalic),
     ]
 
-    let fonts: FontSet
-    let fallbacks: [TrueTypeFont]
+    /// A family of fonts and the engine that draws it.
+    private enum Family {
+        case builtin(FontSet)
+        case system(SystemGlyphSource.Font)
+    }
 
-    init(options: [String: String], fallbackFonts: [String]) throws(RenderSettingsError) {
-        let engine = options["--engine"] ?? "auto"
-        guard Self.engines.contains(engine) else {
-            if engine == "system" {
-                throw RenderSettingsError("--engine system needs the system font engine, which raster pictures do not"
-                    + " have yet: render with --engine builtin (what auto picks for now)")
-            }
-            throw RenderSettingsError("--engine is \(Self.engines.joined(separator: " or ")), not \(engine)")
+    private let family: Family
+    private let fallbacks: [Family]
+    private let usesCascade: Bool
+    /// Why the system's cascade could not be asked, when the missing-glyph
+    /// policy would have asked it.
+    let cascadeUnavailable: String?
+    /// The cell's width as a share of the font's size: a monospaced font's
+    /// advance over its em, read from the digit zero, which every such font
+    /// has at its one advance.
+    let advance: Proportion
+
+    init(options: [String: String], fallbackFonts: [String], missingGlyph: MissingGlyphPolicy) throws(RenderSettingsError) {
+        let engineName = options["--engine"] ?? Engine.auto.rawValue
+        guard let engine = Engine(rawValue: engineName) else {
+            throw RenderSettingsError("--engine is \(Engine.allCases.map(\.rawValue).joined(separator: ", ")),"
+                + " not \(engineName)")
         }
+        let font = options["--font"] ?? Self.defaultFont
         var files: [FontStyle: String] = [:]
-        switch options["--font"] ?? "bundled" {
-        case "system":
-            throw RenderSettingsError("--font system needs the system font engine, which raster pictures do not have"
-                + " yet: render with --font bundled (the default for now) or --font PATH")
-        case "bundled":
-            guard FileManager.default.fileExists(atPath: BundledFont.directory.path) else {
-                throw RenderSettingsError("the bundled font is not at \(BundledFont.directory.path), where the checkout"
-                    + " swtui was built from keeps it: give a TrueType file with --font PATH")
-            }
-            for style in FontStyle.allCases { files[style] = BundledFont.path(style) }
-        case let path:
-            files[.regular] = path
-        }
         for (flag, style) in Self.styleFlags {
             if let path = options[flag] { files[style] = path }
         }
-        guard let regularPath = files[.regular] else { preconditionFailure("every font choice names a regular face") }
-        let regular = try Self.font(at: regularPath)
-        fonts = FontSet(regular: regular, bold: try files[.bold].map(Self.font),
-                        italic: try files[.italic].map(Self.font), boldItalic: try files[.boldItalic].map(Self.font))
-        var fallbacks: [TrueTypeFont] = []
-        for path in fallbackFonts { fallbacks.append(try Self.font(at: path)) }
+        switch font {
+        case "system":
+            guard engine != .builtin else {
+                throw RenderSettingsError("--font system is drawn by the system engine, and --engine builtin draws only"
+                    + " font files: give --font bundled or --font PATH, or --engine auto")
+            }
+            if let flag = Self.styleFlags.first(where: { options[$0.flag] != nil })?.flag {
+                throw RenderSettingsError("\(flag) names a file of a font file's family; --font system takes its styles"
+                    + " from the system's font: give --font bundled or --font PATH with it")
+            }
+            family = .system(.system)
+        case "bundled":
+            guard FileManager.default.fileExists(atPath: BundledFont.directory.path) else {
+                throw RenderSettingsError("the bundled font is not at \(BundledFont.directory.path), where the checkout"
+                    + " swtui was built from keeps it: give a font file with --font PATH")
+            }
+            for style in FontStyle.allCases where files[style] == nil { files[style] = BundledFont.path(style) }
+            family = try Self.family(files, engine: engine)
+        case let path:
+            files[.regular] = path
+            family = try Self.family(files, engine: engine)
+        }
+        var fallbacks: [Family] = []
+        for path in fallbackFonts { fallbacks.append(try Self.family([.regular: path], engine: engine)) }
         self.fallbacks = fallbacks
-    }
 
-    /// The cell's width as a share of the font's size: a monospaced font's
-    /// advance over its em (`hmtx` over `head.unitsPerEm`), read from the
-    /// digit zero, which every such font has at its one advance.
-    var advance: Proportion {
-        guard let glyph = fonts.regular.glyphID(for: "0"), let width = try? fonts.regular.advanceWidth(ofGlyph: glyph),
-              width > 0 else { return CellMetrics.jetBrainsMonoAdvance }
-        return Proportion(width, fonts.regular.unitsPerEm)
+        switch family {
+        case .builtin(let fonts):
+            advance = Self.advance(of: fonts.regular)
+        case .system(let font):
+            let probe = try Self.open(font, size: Self.probeSize)
+            advance = probe.cellAdvance.map { Proportion($0.units, $0.unitsPerEm) } ?? CellMetrics.jetBrainsMonoAdvance
+        }
+        var usesCascade = font == "system" || missingGlyph == .system
+        var cascadeUnavailable: String?
+        if usesCascade {
+            do throws(RenderSettingsError) {
+                _ = try Self.open(.cascade, size: Self.probeSize)
+            } catch {
+                guard font != "system" else { throw error }
+                (usesCascade, cascadeUnavailable) = (false, error.description)
+            }
+        }
+        self.usesCascade = usesCascade
+        self.cascadeUnavailable = cascadeUnavailable
     }
 
     /// The glyph sources, best first, at the picture's size.
-    func sources(fontSize: Int, scale: Int) -> [any GlyphSource] {
+    func sources(fontSize: Int, scale: Int) throws(RenderSettingsError) -> [any GlyphSource] {
         let size = GlyphSize(pixelsPerEm: fontSize, scale: scale)
-        return [BuiltinGlyphSource(fonts: fonts, size: size)]
-            + fallbacks.map { BuiltinGlyphSource(fonts: FontSet(regular: $0), size: size) }
+        var sources: [any GlyphSource] = []
+        for family in [family] + fallbacks {
+            switch family {
+            case .builtin(let fonts): sources.append(BuiltinGlyphSource(fonts: fonts, size: size))
+            case .system(let font): sources.append(try Self.open(font, size: size))
+            }
+        }
+        if usesCascade { sources.append(try Self.open(.cascade, size: size)) }
+        return sources
     }
 
-    private static func font(at path: String) throws(RenderSettingsError) -> TrueTypeFont {
-        guard let data = FileManager.default.contents(atPath: path) else {
-            throw RenderSettingsError("cannot read the font \(path)")
+    /// The family `files` make, drawn by `engine`; under `auto`, by the
+    /// system engine when a file has CFF outlines, which the builtin engine
+    /// does not draw.
+    private static func family(_ files: [FontStyle: String], engine: Engine) throws(RenderSettingsError) -> Family {
+        guard let regularPath = files[.regular] else { preconditionFailure("every font choice names a regular face") }
+        let systemFiles = SystemFontFiles(regular: regularPath, bold: files[.bold], italic: files[.italic],
+                                          boldItalic: files[.boldItalic])
+        if engine == .system {
+            _ = try open(.files(systemFiles), size: probeSize)
+            return .system(.files(systemFiles))
         }
+        var parsed: [FontStyle: TrueTypeFont] = [:]
+        for (style, path) in files {
+            guard let data = FileManager.default.contents(atPath: path) else {
+                throw RenderSettingsError("cannot read the font \(path)")
+            }
+            do {
+                parsed[style] = try TrueTypeFont(bytes: [UInt8](data))
+            } catch .cffOutlines where engine == .auto {
+                _ = try open(.files(systemFiles), size: probeSize)
+                return .system(.files(systemFiles))
+            } catch .cffOutlines {
+                throw RenderSettingsError("\(path): the font has CFF outlines (an OTF font), which --engine builtin does"
+                    + " not draw: render it with --engine auto or system")
+            } catch {
+                throw RenderSettingsError("\(path): \(error)")
+            }
+        }
+        guard let regular = parsed[.regular] else { preconditionFailure("the regular face was read") }
+        return .builtin(FontSet(regular: regular, bold: parsed[.bold], italic: parsed[.italic],
+                                boldItalic: parsed[.boldItalic]))
+    }
+
+    private static func open(_ font: SystemGlyphSource.Font, size: GlyphSize) throws(RenderSettingsError)
+        -> SystemGlyphSource {
         do {
-            return try TrueTypeFont(bytes: [UInt8](data))
+            return try SystemGlyphSource(font, size: size)
         } catch {
-            throw RenderSettingsError("\(path): \(error)")
+            throw RenderSettingsError(error.description)
         }
+    }
+
+    private static func advance(of font: TrueTypeFont) -> Proportion {
+        guard let glyph = font.glyphID(for: "0"), let width = try? font.advanceWidth(ofGlyph: glyph),
+              width > 0 else { return CellMetrics.jetBrainsMonoAdvance }
+        return Proportion(width, font.unitsPerEm)
     }
 }
 

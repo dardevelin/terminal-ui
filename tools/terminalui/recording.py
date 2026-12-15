@@ -47,8 +47,8 @@ MILLISECONDS_PER_SECOND = 1000
 def recording_environment(host: dict[str, str]) -> dict[str, str]:
     """The environment a recorded app runs with: the host's, less what
     describes the host's terminal, with ``COLORTERM`` saying 24-bit colour
-    whatever the host's says. ``TERM`` is the caller's to set: vhs's ttyd
-    sets its own."""
+    whatever the host's says. ``TERM`` is the caller's to set: the runner
+    sets ``RECORDING_TERMINAL``'s."""
     environment = {key: value for key, value in host.items()
                    if key not in HOST_TERMINAL_VARIABLES and not key.startswith(HOST_TERMINAL_PREFIXES)}
     environment["COLORTERM"] = RECORDING_TERMINAL["COLORTERM"]

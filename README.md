@@ -40,8 +40,8 @@ input, resize handling, and frame-capped rendering.
 </p>
 
 <p align="center"><sub>The <code>Storybook</code> example app — one page per public
-API. Recorded with <a href="https://github.com/charmbracelet/vhs">vhs</a>;
-the script is <code>assets/demo.tape</code>.</sub></p>
+API. Recorded by the framework itself, from the frames the app drew; the
+walk is <code>README_WALK</code> in <code>tools/terminalui/scenes.py</code>.</sub></p>
 
 ## Showcase
 
@@ -405,8 +405,8 @@ this machinery.
   <img src="assets/debug.gif" alt="The Demo app with the frame-stats bar, debug panel, and inspector opening in sequence"/>
 </p>
 <p align="center"><sub>The debug tools opening in sequence — driven entirely
-through the remote-control socket (<code>assets/debug.tape</code>), because
-vhs can't press F-keys but <code>swtui ctl</code> can.</sub></p>
+through the remote-control socket, which also recorded them
+(<code>README_DEBUG</code> in <code>tools/terminalui/scenes.py</code>).</sub></p>
 
 ### Try it in sixty seconds
 

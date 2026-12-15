@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""A recording must describe the terminal it is made in: vhs's; the
-tutorial's pictures are rendered from committed logs, recorded only from a
-step whose stages pass, and rewritten only when what they show changed; and
-the films are rendered from committed logs too, a Showcase chapter whole,
-frame by frame, and a film with live spans kept while its held screens are
-the same.
+"""A recording must describe the terminal it is made in, not the one
+``record_media.py`` was started from; the tutorial's pictures are rendered
+from committed logs, recorded only from a step whose stages pass, and
+rewritten only when what they show changed; and the films are rendered from
+committed logs too, a Showcase chapter whole, frame by frame, and a film
+with live spans kept while its held screens are the same.
 
-vhs runs its shell under ttyd and draws it with xterm.js, but the shell
-inherits everything the terminal ``record_media.py`` was started from put in
-the environment. An app recorded from iTerm2 then saw ``TERM_PROGRAM=iTerm.app``
-and chose iTerm2's inline images, which xterm.js does not draw.
+A recorded app is spawned with the host's environment, less what describes
+the host's terminal (``recording.recording_environment``). An app recorded
+from iTerm2 once saw ``TERM_PROGRAM=iTerm.app`` and chose iTerm2's inline
+images, which the recording's terminal does not draw.
 
 Run::
 
@@ -33,6 +33,8 @@ import record_media  # noqa: E402
 from terminalui import films  # noqa: E402
 from terminalui.cases import run_cases  # noqa: E402
 from terminalui.client import RecordingInfo  # noqa: E402
+from terminalui.recording import recording_environment  # noqa: E402
+from terminalui.scenes import CHAPTER_SCENES, README_DEBUG, README_WALK, Scene, SceneFailed, SpinMissed  # noqa: E402
 from terminalui.tutorial import RESOURCES, STEPS, Stage, Step  # noqa: E402
 
 
@@ -46,34 +48,34 @@ def the_host_terminal_is_not_passed_on() -> None:
         "WT_SESSION": "id", "TMUX": "/tmp/tmux", "TMUX_PANE": "%1", "STY": "1.pts",
         "COLORFGBG": "15;0",
     }
-    environment = record_media.recording_environment(host)
+    environment = recording_environment(host)
     assert not set(host) & set(environment), sorted(set(host) & set(environment))
 
 
 def everything_else_is_kept() -> None:
     host = {"PATH": "/usr/bin", "HOME": "/Users/me", "LANG": "en_US.UTF-8",
             "TERMINALUI_BUILD_DIR": ".build-automation/debug", "TERM_PROGRAM": "ghostty"}
-    environment = record_media.recording_environment(host)
+    environment = recording_environment(host)
     assert {key: environment[key] for key in ("PATH", "HOME", "LANG", "TERMINALUI_BUILD_DIR")} == \
         {key: host[key] for key in ("PATH", "HOME", "LANG", "TERMINALUI_BUILD_DIR")}, environment
 
 
-def colour_is_what_vhs_draws() -> None:
-    assert record_media.recording_environment({})["COLORTERM"] == "truecolor"
-    assert record_media.recording_environment({"COLORTERM": "no"})["COLORTERM"] == "truecolor"
+def colour_is_always_truecolour() -> None:
+    assert recording_environment({})["COLORTERM"] == "truecolor"
+    assert recording_environment({"COLORTERM": "no"})["COLORTERM"] == "truecolor"
 
 
 # MARK: - The tutorial's pictures
 
 def every_step_has_a_preview_and_its_double_from_its_own_log() -> None:
-    previews = {(picture.log, picture.output.name) for picture in record_media.tutorial_pictures()
+    previews = {(picture.log, picture.output.name) for picture in record_media.pictures()
                 if picture.output.name.startswith("preview-")}
     expected = {(step.name, f"preview-{step.name}{suffix}.png") for step in STEPS for suffix in ("", "@2x")}
     assert previews == expected, sorted(previews ^ expected)
 
 
 def every_chapter_has_a_card_and_its_double_with_the_fox() -> None:
-    cards = [picture for picture in record_media.tutorial_pictures() if picture.output.name.startswith("card-")]
+    cards = [picture for picture in record_media.pictures() if picture.output.name.startswith("card-")]
     assert {(picture.log, picture.output.name) for picture in cards} == {
         (step, f"card-ch{chapter}{suffix}.png") for chapter, step in record_media.CARD_STEP.items()
         for suffix in ("", "@2x")}, cards
@@ -84,14 +86,82 @@ def every_chapter_has_a_card_and_its_double_with_the_fox() -> None:
 
 def every_picture_is_rendered_alike() -> None:
     settings = ["--font", "bundled", "--missing-glyph", "fail", "--palette", "catppuccin-mocha", "--font-size", "15"]
-    for picture in record_media.tutorial_pictures():
+    for picture in record_media.pictures():
         command = record_media.render_command(Path("swtui"), Path("logs"), picture, Path("out.png"))
         assert command[:4] == ["swtui", "record", "render", f"logs/{picture.log}.tuirec"], command
         assert command[-2:] == ["-o", "out.png"], command
         for flag, value in zip(settings[::2], settings[1::2]):
+            if flag == "--missing-glyph" and picture.boxes:
+                value = "box"
             assert command[command.index(flag) + 1] == value, (flag, command)
-        assert command[command.index("--at") + 1] == record_media.PREVIEW_MARK, command
-        assert command[command.index("--scale") + 1] == ("2" if "@2x" in picture.output.name else "1"), command
+        if picture.output.suffix == ".png":
+            assert command[command.index("--at") + 1] == record_media.PREVIEW_MARK, command
+            assert command[command.index("--scale") + 1] == ("2" if "@2x" in picture.output.name else "1"), command
+
+
+def every_chapter_has_its_film_from_its_scenes_log() -> None:
+    chapters = {(picture.log, picture.output) for picture in record_media.pictures()
+                if picture.output.name.startswith("demo-ch")}
+    assert chapters == {(scene.name, RESOURCES / f"{scene.name}.gif") for scene in CHAPTER_SCENES.values()}, chapters
+    for picture in record_media.pictures():
+        if picture.output.suffix == ".gif" and picture.log not in films.FILMS:
+            # The whole log, as it plays, at 1×.
+            assert picture.arguments == ("--format", "gif"), picture
+    assert record_media.budget(record_media.Picture("demo-ch1", RESOURCES / "demo-ch1.gif", ())) == 150_000
+
+
+ASSETS = record_media.REPO_ROOT / "assets"
+
+
+def the_readme_and_the_landing_are_drawn_from_their_scenes() -> None:
+    readme = {(picture.log, picture.output, picture.arguments) for picture in record_media.pictures()
+              if picture.output.parent == ASSETS and picture.log not in films.FILMS}
+    assert readme == {
+        (README_WALK.name, ASSETS / "demo.gif", ("--format", "gif")),
+        (README_WALK.name, ASSETS / "demo.svg", ("--format", "svg")),
+        (README_DEBUG.name, ASSETS / "debug.gif", ("--format", "gif")),
+    }, readme
+    budgets = {name: record_media.budget(record_media.Picture("x", ASSETS / name, ()))
+               for name in ("demo.gif", "demo.svg", "debug.gif")}
+    assert budgets == {"demo.gif": 2_000_000, "demo.svg": 2_000_000, "debug.gif": 800_000}, budgets
+
+
+def the_readme_shows_its_films_and_the_landing_the_svg_with_the_gif_a_line_away() -> None:
+    readme = (record_media.REPO_ROOT / "README.md").read_text()
+    assert 'src="assets/demo.gif"' in readme and 'src="assets/debug.gif"' in readme
+    landing = (record_media.REPO_ROOT / ".github" / "pages" / "index.html").read_text()
+    assert '<img src="demo.svg"' in landing, "the landing shows the animated SVG"
+    workflow = (record_media.REPO_ROOT / ".github" / "workflows" / "docs.yml").read_text()
+    for name in ("demo.svg", "demo.gif"):
+        assert f"cp assets/{name} docs-site/{name}" in workflow, f"the site carries {name}"
+
+
+def only_the_glyphs_a_picture_names_may_be_boxes() -> None:
+    walk = next(picture for picture in record_media.pictures() if picture.output.name == "demo.gif")
+    command = record_media.render_command(Path("swtui"), Path("logs"), walk, Path("out.gif"))
+    assert command[command.index("--missing-glyph") + 1] == "box", command
+    assert command.count("--missing-glyph") == 1, command
+    debug = next(picture for picture in record_media.pictures() if picture.output.name == "debug.gif")
+    command = record_media.render_command(Path("swtui"), Path("logs"), debug, Path("out.gif"))
+    assert command[command.index("--missing-glyph") + 1] == "fail", command
+
+    warning = ("[swtui] WARN: logs/demo.tuirec: no font has a glyph for these, drawn as boxes:\n"
+               "  U+2B50 ⭐ in frame 13\n  U+4E2D 中 in frame 13\n  U+1F642 🙂 in frame 13, 14\n")
+    assert record_media.boxed_glyphs(warning) == {"⭐", "中", "🙂"}, record_media.boxed_glyphs(warning)
+    assert record_media.boxed_glyphs("") == set()
+    record_media.check_boxes(walk, warning)
+    try:
+        record_media.check_boxes(walk, warning + "  U+25E2 ◢ in frame 11\n")
+    except SystemExit as refusal:
+        assert "◢" in str(refusal) and "demo.gif" in str(refusal), refusal
+    else:
+        raise AssertionError("a box for a glyph the picture does not name was let through")
+
+
+def only_a_chapter_renders_only_its_pictures() -> None:
+    names = {picture.output.name for picture in record_media.pictures("3")}
+    assert "demo-ch3.gif" in names and "card-ch3.png" in names, names
+    assert not any(name.startswith(("demo-ch1", "card-ch1", "preview-tasks-")) for name in names), names
 
 
 class FakeClient:
@@ -137,6 +207,52 @@ def a_step_that_fails_writes_nothing() -> None:
                                               work=Path(work))
     assert failure == "stage 1: does not show ['a']", failure
     assert installed == [], installed
+
+
+SCENE = Scene("demo-ch9", "tasks90101", [])
+
+
+def a_scene_that_fails_writes_nothing() -> None:
+    installed: list[Path] = []
+
+    def record(scene, path, build_dir) -> None:
+        path.write_bytes(b"half a film")
+        raise SceneFailed("beat 2: does not show ['Delete task?']")
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_scene(SCENE, Path("build"), lambda recorded: installed.append(recorded),
+                                            record=record, work=Path(work))
+    assert failure == "beat 2: does not show ['Delete task?']", failure
+    assert installed == [], installed
+
+
+def a_scene_whose_spinner_was_missed_is_recorded_again() -> None:
+    installed: list[bytes] = []
+    attempts: list[int] = []
+
+    def record(scene, path, build_dir) -> None:
+        attempts.append(len(attempts))
+        assert not path.exists(), "an attempt starts from no log"
+        path.write_bytes(b"attempt %d" % len(attempts))
+        if len(attempts) < 2:
+            raise SpinMissed("the spinner turned past ⠋ before its screen was marked")
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_scene(SCENE, Path("build"),
+                                            lambda recorded: installed.append(recorded.read_bytes()),
+                                            record=record, work=Path(work))
+    assert failure is None, failure
+    assert installed == [b"attempt 2"], installed
+
+
+def a_spinner_missed_every_time_fails_in_the_end() -> None:
+    def record(scene, path, build_dir) -> None:
+        raise SpinMissed("the spinner turned past ⠋ before its screen was marked")
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_scene(SCENE, Path("build"), lambda recorded: None, record=record,
+                                            work=Path(work))
+    assert failure is not None and "turned past" in failure, failure
 
 
 def draws(content: bytes):
@@ -199,8 +315,8 @@ def every_committed_picture_has_its_log_and_keeps_to_its_budget() -> None:
 def the_pages_show_each_preview_by_its_name() -> None:
     # DocC finds an @2x beside the file a page names; the page names the 1x.
     tutorials = "".join(path.read_text() for path in (RESOURCES.parent / "Tutorials").glob("*.tutorial"))
-    for picture in record_media.tutorial_pictures():
-        if "@2x" not in picture.output.name:
+    for picture in record_media.pictures():
+        if "@2x" not in picture.output.name and picture.output.parent == RESOURCES:
             assert f'source: "{picture.output.name}"' in tutorials, picture.output.name
 
 
@@ -217,7 +333,7 @@ def every_film_is_a_gif_from_its_own_log_and_shown_in_the_docs_too() -> None:
         assert picture.output == film.gif and picture.copies == film.copies and film.copies, picture
         command = record_media.render_command(Path("swtui"), Path("logs"), picture, Path("out.gif"))
         assert command[command.index("--format") + 1] == "gif", command
-        # The films' text is the size the vhs films had: a later flag wins.
+        # The films' text is smaller than a page's: a later flag wins.
         assert command[len(command) - 1 - command[::-1].index("--font-size") + 1] == films.FONT_SIZE, command
 
 
@@ -301,11 +417,20 @@ def a_film_whose_held_screens_changed_replaces_its_log_and_every_copy() -> None:
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("the host terminal is not passed on", the_host_terminal_is_not_passed_on),
     ("everything else is kept", everything_else_is_kept),
-    ("colour is what vhs draws", colour_is_what_vhs_draws),
+    ("colour is always truecolour", colour_is_always_truecolour),
     ("every step has a preview and its double, from its own log",
      every_step_has_a_preview_and_its_double_from_its_own_log),
     ("every chapter has a card and its double, with the fox", every_chapter_has_a_card_and_its_double_with_the_fox),
     ("every picture is rendered alike", every_picture_is_rendered_alike),
+    ("every chapter has its film, from its scene's log", every_chapter_has_its_film_from_its_scenes_log),
+    ("only a chapter renders only its pictures", only_a_chapter_renders_only_its_pictures),
+    ("the README and the landing are drawn from their scenes", the_readme_and_the_landing_are_drawn_from_their_scenes),
+    ("the README shows its films, and the landing the SVG with the GIF a line away",
+     the_readme_shows_its_films_and_the_landing_the_svg_with_the_gif_a_line_away),
+    ("only the glyphs a picture names may be boxes", only_the_glyphs_a_picture_names_may_be_boxes),
+    ("a scene that fails writes nothing", a_scene_that_fails_writes_nothing),
+    ("a scene whose spinner was missed is recorded again", a_scene_whose_spinner_was_missed_is_recorded_again),
+    ("a spinner missed every time fails in the end", a_spinner_missed_every_time_fails_in_the_end),
     ("a preview is recorded at its stage, once it passed", a_preview_is_recorded_at_its_stage_once_it_passed),
     ("a step that fails writes nothing", a_step_that_fails_writes_nothing),
     ("a recording that shows the same leaves everything as it was",
