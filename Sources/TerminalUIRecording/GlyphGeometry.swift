@@ -464,7 +464,11 @@ private enum Braille {
 /// (U+25A0–25FF), Miscellaneous Technical's house (U+2302), Miscellaneous
 /// Symbols' star and ballot boxes (U+2605, U+2610–2611) and Dingbats'
 /// heavy cross and heavy angle (U+271A, U+276F). Drawn about the cell's centre in
-/// ``CellCoordinate/width`` units, so each keeps its proportions.
+/// ``CellCoordinate/width`` units, so each keeps its proportions. Two more
+/// Geometric Shapes are the Storybook's, not the framework's — the medium
+/// square and lower-right triangle (U+25FC, U+25E2) its pages draw — and
+/// shapes because the README's walk passes them and the bundled font has
+/// neither.
 private enum Chrome {
     static func polygon(_ points: [(Int, Int)]) -> GlyphShape {
         GlyphShape([GlyphPrimitive(.polygon(points.map { CellPoint.fromCentre($0.0, $0.1) }))])
@@ -501,6 +505,8 @@ private enum Chrome {
         0x25C2: polygon([(12, -14), (-14, 0), (12, 14)]),                 // ◂
         0x25C6: polygon([(0, -20), (18, 0), (0, 20), (-18, 0)]),          // ◆
         0x25CF: GlyphShape([GlyphPrimitive(.circle(centre: .fromCentre(0, 0), radius: CellCoordinate(width: 18)))]), // ●
+        0x25E2: polygon([(18, -18), (18, 18), (-18, 18)]),                // ◢
+        0x25FC: GlyphShape([square(halfSide: 15)]),                       // ◼
         0x2605: polygon([(0, -20), (5, -6), (19, -6), (8, 2), (12, 16), (0, 8), (-12, 16), (-8, 2), (-19, -6),
                          (-5, -6)]),                                      // ★
         0x2610: GlyphShape(box(halfSide: ballotHalfSide)),                // ☐

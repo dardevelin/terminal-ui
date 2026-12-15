@@ -21,14 +21,16 @@ that checks them, and recorded by the framework itself.
   (``scenes.CHAPTER_SCENES``) played against its last code step and
   recorded to ``assets/recordings/demo-ch<N>.tuirec``, from which ``swtui
   record render --format gif`` draws the whole film.
-- **README GIFs**: ``assets/demo.tape`` and ``assets/debug.tape``, once
-  ``check_vhs_compat.py`` has shown vhs draws every Storybook page as the
-  framework does.
+- **README GIFs and the Pages landing**: ``assets/demo.gif``, the README's
+  walk through the Storybook sidebar (``scenes.README_WALK``), drawn as
+  ``assets/demo.svg`` too, the animated SVG the Pages landing shows; and
+  ``assets/debug.gif``, the debug tools opening in the Demo app
+  (``scenes.README_DEBUG``). Each recorded from a debug build to
+  ``assets/recordings/<name>.tuirec``, as the chapter films are.
 - **The maps films**, ``assets/maps.gif`` and ``assets/maps-3d.gif``:
   ``assets/maps.tape`` and ``assets/maps-3d.tape``, the Maps example on its
   sample town — the second its 3D view — copied into TerminalUIMaps'
-  documentation catalog as well. Not Storybook pages, so outside
-  ``check_vhs_compat.py``.
+  documentation catalog as well.
 - **Showcase GIFs**: ``assets/3d.tape`` and ``assets/canvas.tape``, the
   ``Showcase`` example's chapters, from vhs's frames (see
   ``record_showcase``).
@@ -46,8 +48,9 @@ Run::
     python3 tools/scripts/record_media.py [previews|cards|render|gifs|readme|maps|showcase|all]
         [--only STEP|CHAPTER] [--formats png,svg,cast,gif] [--swtui PATH] [--jobs N] [--no-build]
 
-The previews, cards, chapter GIFs and ``render`` need nothing installed.
-The README, maps and showcase films still need vhs (with ttyd and ffmpeg).
+The previews, cards, chapter GIFs, README films and ``render`` need nothing
+installed. The maps and showcase films still need vhs (with ttyd and
+ffmpeg).
 """
 
 from __future__ import annotations
@@ -71,7 +74,9 @@ from terminalui.process import usable_cpus  # noqa: E402
 # than xterm.js's; ttyd sets `TERM` itself.
 from terminalui import scenes  # noqa: E402
 from terminalui.recording import Recording, recording_environment  # noqa: E402
-from terminalui.scenes import CHAPTER_SCENES, Scene, SceneFailed, SpinMissed  # noqa: E402
+from terminalui.scenes import (  # noqa: E402
+    CHAPTER_SCENES, README_DEBUG, README_SCENES, README_WALK, Scene, SceneFailed, SpinMissed,
+)
 from terminalui.tutorial import (  # noqa: E402
     BUILD_DIR, REPO_ROOT, RESOURCES, STEPS, OnStage, Step, build, run_step,
 )
@@ -119,19 +124,29 @@ BUDGETS: dict[tuple[str, bool], int] = {
     ("card-", False): 25_000,
     ("card-", True): 80_000,
     ("demo-ch", False): 150_000,
+    # The README's walk was 3.3 MB from vhs, the debug tour 0.94 MB; the
+    # framework's are about 1.6 MB and 0.3 MB, and the landing's SVG of the
+    # walk about 1.1 MB, against the design's 2 MB.
+    ("demo.gif", False): 2_000_000,
+    ("demo.svg", False): 2_000_000,
+    ("debug.gif", False): 800_000,
 }
 # A film is the whole of its log, played as it was marked, at 1×.
 FILM = ("--format", "gif")
+ANIMATED_SVG = ("--format", "svg")
 
 
 @dataclass(frozen=True)
 class Picture:
     """A file the documentation shows, rendered from the committed log
     ``assets/recordings/<log>.tuirec`` with ``swtui record render
-    <arguments>``."""
+    <arguments>``. ``boxes``: the characters no bundled font has that it
+    may draw as hollow boxes; any other is refused, as every glyph of every
+    other picture is."""
     log: str
     output: Path
     arguments: tuple[str, ...]
+    boxes: str = ""
 
 
 def preview_pictures(step: Step) -> list[Picture]:
@@ -151,13 +166,26 @@ def chapter_pictures(chapter: int) -> list[Picture]:
     return [Picture(name, RESOURCES / f"{name}.gif", FILM)]
 
 
+ASSETS = REPO_ROOT / "assets"
+# The walk passes Storybook's Text page, whose wide characters and emoji no
+# bundled font has; it shows for a quarter of a second, and only they may
+# be boxes. The landing's SVG leaves them to the browser's fonts.
+TEXT_PAGE_GLYPHS = "中文🙂⭐"
+README_PICTURES = [
+    Picture(README_WALK.name, ASSETS / "demo.gif", FILM, boxes=TEXT_PAGE_GLYPHS),
+    Picture(README_WALK.name, ASSETS / "demo.svg", ANIMATED_SVG),
+    Picture(README_DEBUG.name, ASSETS / "debug.gif", FILM),
+]
+
+
 def pictures(only: Optional[str] = None) -> list[Picture]:
     """Every picture rendered from a recording, or those of one step or
     chapter."""
     chapters = [chapter for chapter in CARD_STEP if only in (None, str(chapter))]
     return ([picture for step in STEPS if wanted(step, only) for picture in preview_pictures(step)]
             + [picture for chapter in chapters for picture in card_pictures(chapter)]
-            + [picture for chapter in chapters for picture in chapter_pictures(chapter)])
+            + [picture for chapter in chapters for picture in chapter_pictures(chapter)]
+            + (README_PICTURES if only is None else []))
 
 
 def budget(picture: Picture) -> int:
@@ -167,8 +195,28 @@ def budget(picture: Picture) -> int:
 
 
 def render_command(swtui: Path, logs: Path, picture: Picture, output: Path) -> list[str]:
-    return [str(swtui), "record", "render", str(logs / f"{picture.log}.tuirec"), *RENDER_SETTINGS,
+    settings = list(RENDER_SETTINGS)
+    if picture.boxes:
+        settings[settings.index("--missing-glyph") + 1] = "box"
+    return [str(swtui), "record", "render", str(logs / f"{picture.log}.tuirec"), *settings,
             *picture.arguments, "-o", str(output)]
+
+
+# How swtui names each glyph it drew as a box: `  U+4E2D 中 in frame 13`.
+BOXED = re.compile(r"^\s+U\+([0-9A-F]{4,6}) ", re.MULTILINE)
+
+
+def boxed_glyphs(warnings: str) -> set[str]:
+    """The characters swtui's warnings say it drew as boxes."""
+    return {chr(int(code, 16)) for code in BOXED.findall(warnings)}
+
+
+def check_boxes(picture: Picture, warnings: str) -> None:
+    """Refuses ``picture`` if it was drawn with a box the picture does not
+    name."""
+    if unnamed := boxed_glyphs(warnings) - set(picture.boxes):
+        raise SystemExit(f"{picture.output.name}: no font has {' '.join(sorted(unnamed))}, drawn as boxes: "
+                         "draw it as a shape in GlyphGeometry, or name it in the picture's boxes with why")
 
 
 # Draws `picture` from the log at the given path into the given output.
@@ -182,7 +230,11 @@ def drawing_with(swtui: Path) -> Draw:
         # change the docs' pictures.
         quiet = WORK / "render"
         quiet.mkdir(parents=True, exist_ok=True)
-        subprocess.run(render_command(swtui, log.parent, picture, output), cwd=quiet, check=True)
+        result = subprocess.run(render_command(swtui, log.parent, picture, output), cwd=quiet,
+                                stderr=subprocess.PIPE, text=True)
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
+        check_boxes(picture, result.stderr)
     return draw
 
 
@@ -234,14 +286,14 @@ EXTRA_FORMATS = {
     "cast": ("--format", "cast"),
     "gif": FILM,
 }
-SCENE_LOGS = {scene.name for scene in CHAPTER_SCENES.values()}
+SCENE_LOGS = {scene.name for scene in (*CHAPTER_SCENES.values(), *README_SCENES)}
 
 
 def extra_arguments(log: str, extension: str) -> tuple[str, ...]:
     """How the format ``extension`` is drawn from ``log``: a scene has no
     preview, and its SVG is the film."""
     if extension == "svg" and log in SCENE_LOGS:
-        return ("--format", "svg")
+        return ANIMATED_SVG
     return EXTRA_FORMATS[extension]
 
 
@@ -348,6 +400,15 @@ def record_scenes(played: Sequence[tuple[Scene, Path]], draw: Draw, jobs: int) -
         if failure:
             print(f"[FAIL] {scene.name} — {failure}; its pictures are left as they were", flush=True)
     return sum(1 for failure in failures if failure)
+
+
+def examples_build(product: str, no_build: bool) -> Path:
+    """Where the debug build of the example ``product`` is — built there
+    first unless ``no_build`` — apart from .build, as swtui is: the socket
+    a scene drives it through is debug-only."""
+    if not no_build:
+        run(["swift", "build", "--product", product, "--scratch-path", str(WORK / "app")])
+    return WORK / "app" / "debug"
 
 
 def swtui_binary(given: Optional[str]) -> Path:
@@ -539,7 +600,7 @@ def main() -> int:
         parser.error(f"--formats takes png, {', '.join(EXTRA_FORMATS)}; not {', '.join(unknown)}")
 
     failed = 0
-    if args.what in ("previews", "cards", "render", "gifs", "all"):
+    if args.what in ("previews", "cards", "render", "gifs", "readme", "all"):
         draw = drawing_with(swtui_binary(args.swtui))
         if args.what in ("previews", "gifs", "all") and not args.no_build:
             build()
@@ -548,21 +609,15 @@ def main() -> int:
         if args.what in ("gifs", "all"):
             failed += record_scenes([(scene, BUILD_DIR) for chapter, scene in CHAPTER_SCENES.items()
                                      if args.only in (None, str(chapter))], draw, jobs)
+        if args.what in ("readme", "all"):
+            failed += record_scenes([(scene, examples_build(scene.app, args.no_build)) for scene in README_SCENES],
+                                    draw, jobs)
         if args.what == "cards":
             render([picture for picture in pictures(args.only) if picture.output.name.startswith("card-")], draw, jobs)
         if args.what == "render":
             if "png" in formats:
                 render(pictures(args.only), draw, jobs)
             render_extras((picture.log for picture in pictures(args.only)), formats, draw, jobs)
-    if args.what in ("readme", "all"):
-        # Apart from .build, whose lock a developer's own `swift run` holds.
-        run(["swift", "build", "-c", "release", "--scratch-path", str(WORK / "app")])
-        run(["swift", "build", "--scratch-path", str(WORK / "app")])
-        # The README is recorded with vhs; first, vhs must show every page
-        # as the framework drew it.
-        run([sys.executable, "tools/scripts/check_vhs_compat.py", str(WORK / "app" / "debug")])
-        run_vhs("assets/demo.tape")
-        run_vhs("assets/debug.tape")
     if args.what in ("maps", "all"):
         record_maps()
     if args.what in ("showcase", "all"):
