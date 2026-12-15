@@ -85,13 +85,21 @@ package struct FontSet: Sendable {
         self.boldItalic = boldItalic
     }
 
-    /// A face for `style`, best first: its own file; then a file that has
-    /// one of its two traits, synthesizing the other; then regular,
-    /// synthesizing both. A face that lacks the character falls through to
-    /// the next.
-    func faces(for style: FontStyle) -> [(font: TrueTypeFont, synthesis: Synthesis)] {
-        var faces: [(TrueTypeFont, Synthesis)] = []
-        switch style {
+    func faces(for style: FontStyle) -> [(face: TrueTypeFont, synthesis: Synthesis)] {
+        style.faces(regular: regular, bold: bold, italic: italic, boldItalic: boldItalic)
+    }
+}
+
+extension FontStyle {
+    /// The faces to draw this style from, best first: its own face; then
+    /// a face that has one of its two traits, synthesizing the other; then
+    /// regular, synthesizing both. A face that lacks the character falls
+    /// through to the next. Every engine picks faces this way, so a family
+    /// without a bold file is bold the same way in each.
+    package func faces<Face>(regular: Face, bold: Face?, italic: Face?, boldItalic: Face?)
+        -> [(face: Face, synthesis: Synthesis)] {
+        var faces: [(Face, Synthesis)] = []
+        switch self {
         case .regular: break
         case .bold: if let bold { faces.append((bold, [])) }
         case .italic: if let italic { faces.append((italic, [])) }
@@ -100,20 +108,21 @@ package struct FontSet: Sendable {
             if let bold { faces.append((bold, .italic)) }
             if let italic { faces.append((italic, .bold)) }
         }
-        faces.append((regular, Synthesis(style)))
+        faces.append((regular, Synthesis(self)))
         return faces
     }
 }
 
 /// The traits a style needs that its face does not have.
-struct Synthesis: OptionSet, Hashable {
-    let rawValue: Int
-    static let bold = Synthesis(rawValue: 1)
-    static let italic = Synthesis(rawValue: 2)
+package struct Synthesis: OptionSet, Hashable, Sendable {
+    package let rawValue: Int
+    package init(rawValue: Int) { self.rawValue = rawValue }
+    package static let bold = Synthesis(rawValue: 1)
+    package static let italic = Synthesis(rawValue: 2)
 }
 
 extension Synthesis {
-    init(_ style: FontStyle) {
+    package init(_ style: FontStyle) {
         self = []
         if style.isBold { insert(.bold) }
         if style.isItalic { insert(.italic) }

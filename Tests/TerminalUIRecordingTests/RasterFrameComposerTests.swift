@@ -290,13 +290,18 @@ struct RasterFrameComposerTests {
         }
     }
 
-    @Test func boxWarnsAndSystemSaysItHasNoCascadeYet() throws {
+    @Test func boxWarnsAndSystemSaysTheCascadeHadNoneEither() throws {
         var missing = MissingGlyphs()
         missing.add("界", frame: 1)
         let box = try MissingGlyphPolicy.box.outcome(of: missing)
         #expect(box.count == 1 && box[0].contains("drawn as boxes") && box[0].contains("U+754C"))
         let system = try MissingGlyphPolicy.system.outcome(of: missing)
-        #expect(system.count == 1 && system[0].contains("system font cascade is not available"))
+        #expect(system.count == 1 && system[0].contains("not even the system font cascade") && system[0].contains("U+754C"))
+        // A cascade that could not load is named, with why, so a box is
+        // not taken for a character no font on the system has.
+        let unconsulted = try MissingGlyphPolicy.system.outcome(of: missing, cascadeUnavailable: "FreeType is missing")
+        #expect(unconsulted.count == 1 && unconsulted[0].contains("the system font cascade could not be asked")
+                && unconsulted[0].contains("FreeType is missing") && unconsulted[0].contains("U+754C"))
         for policy in MissingGlyphPolicy.allCases {
             #expect(try policy.outcome(of: MissingGlyphs()).isEmpty)
         }

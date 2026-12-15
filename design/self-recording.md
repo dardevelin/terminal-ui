@@ -48,10 +48,11 @@ idle_time_limit, theme`; events `[t, "o"|"i"|"m"|"r", data]`.
 | `swtui` | existing | `swtui record start/mark/stop/status/dump/render`; reads a `[render]` section itself |
 
 `TerminalUIRecording` depends on TerminalUI, TerminalUIConfig and
-TerminalUIRaster; `swtui` on all three new targets; `TerminalUIRaster` on
-nothing (its tests use `TerminalUIIO.Inflate` as a round-trip check). The three
-new targets are `package`-only and in no product: a consumer building
-TerminalUI compiles none of them, and nobody needs libfreetype to build.
+TerminalUIRaster; `TerminalUISystemFonts` on TerminalUIRaster; `swtui` on all
+three new targets; `TerminalUIRaster` on nothing (its tests use
+`TerminalUIIO.Inflate` as a round-trip check). The three new targets are
+`package`-only and in no product: a consumer building TerminalUI compiles none
+of them, and nobody needs libfreetype to build.
 FreeType is reached with `dlopen("libfreetype.so.6")` because the `swift:6.2`
 image ships the library but no headers, so a `systemLibrary` target would make
 every Linux build of the package install `libfreetype-dev`. CLAUDE.md's
@@ -238,11 +239,10 @@ path; if missing, the error names the path and suggests `--font PATH`.
 
 ### As built in step 9 (where it differs from the above)
 
-- Until step 10 there is no system engine, so `--font` defaults to
-  `bundled`, and `--font system` and `--engine system` are refused with a
-  message naming what to use instead — not quietly drawn in another font.
-  `--missing-glyph system`, still the default, draws boxes and says the
-  cascade is not there yet.
+- Until step 10 there was no system engine, so `--font` defaulted to
+  `bundled`, `--font system` and `--engine system` were refused, and
+  `--missing-glyph system` drew boxes saying the cascade was not there yet.
+  Step 10 retired all three (below).
 - `[render]` keys are the flags' names with `_` for `-` (`font_size`,
   `missing_glyph`, `fallback_fonts = [...]` for `--fallback-font`). The
   settings parser reads no floats, so decimals and durations are quoted
@@ -264,8 +264,8 @@ path; if missing, the error names the path and suggests `--font PATH`.
   colour in Oklab, from the framework's own transform (`Color.oklab`,
   `package`), in millionths so the choice is by integers; that path alone
   goes through `pow` and `cbrt`, so only it could, at a near tie, differ
-  between two systems' maths libraries. Emoji's median-cut slots wait for a
-  glyph source that draws colour (step 10): a colour pixel is held solid.
+  between two systems' maths libraries. Emoji's median-cut slots came with
+  the glyph source that draws colour, in step 10 (below).
 - A frame that changes no pixel adds its delay to the one before; a delay
   is capped at GIF's 655.35 s.
 - A PNG is indexed only when its pixels are at most 256 colours, which
@@ -280,6 +280,69 @@ path; if missing, the error names the path and suggests `--font PATH`.
   the per-pixel loops walk storage with `while`, as LZ77 already did, and
   the PNG filter search was rewritten that way (same bytes). A 97 × 37
   README walk of 79 frames renders in about 8 s in a debug build.
+
+### As built in step 10 (where it differs from the above)
+
+- `SystemGlyphSource(_ font: .system | .files(SystemFontFiles) | .cascade,
+  size:)`, in `TerminalUISystemFonts` (`package`, depending on
+  TerminalUIRaster alone). The builtin engine's style fallback order
+  (`FontStyle.faces`) and synthesis amounts (`SyntheticStyle`, a 17/80 shear
+  and 1/32 em a side) became `package`, so all three engines pick faces and
+  synthesize styles alike.
+- CoreText: `.system` is `CTFontCreateUIFontForLanguage(.userFixedPitch)`
+  (Menlo on a stock Mac). A cluster is laid out as a `CTLine` in one font and
+  drawn only if every run stayed in that font: CoreText substitutes for what a
+  font lacks, and that is the cascade's call, after every font the picture
+  names. So a cluster is shaped — a skin tone or a flag is one glyph. Outlines
+  are filled as paths in a grey context, so a synthesized style is the
+  builtin engine's exactly (a stroke of 1/16 em grows each side by 1/32);
+  a colour font is drawn into premultiplied sRGB. The cascade asks
+  `CTFontCreateForString` beside the fixed-pitch font and refuses
+  `LastResort`, whose placeholder boxes are no glyph.
+- FreeType draws unhinted (`FT_LOAD_NO_HINTING`), as CoreText does, and does
+  no shaping: a cluster is its first scalar, as with the builtin engine.
+  `FT_Outline_EmboldenXY` also moves every point up and right by half its
+  strength; the outline is translated back so bold grows evenly, as the
+  builtin engine's does (without it, synthesized bold scored 0.66 against the
+  builtin engine). A face of bitmap strikes alone (Noto Color Emoji) draws at
+  its strike nearest above the size, shrunk by `GlyphBitmap.scaled`.
+- The mirror: `CStructLayout` lays out the structs as System V and AAPCS64
+  do (nested structs aligned to their widest member), and a test pins its
+  offsets to `offsetof` from FreeType 2.15's headers on LP64. The self-test
+  runs on every face opened until one passes in full: the face's slot must
+  point back at the face and the library; `metrics.horiAdvance` and
+  `advance.x` must equal `FT_Get_Advance` unscaled; the advance at 64 px must
+  match `units_per_EM`; a rendered bitmap's size and placement must agree
+  with its metrics. FreeType's major version must be 2.
+- fontconfig: `monospace`, `monospace:weight=200`, `monospace:slant=100`; a
+  styled match counts only if it is the regular face's family and has the
+  trait, else the style is synthesized. The cascade matches `monospace` with
+  a charset of the character. Without fontconfig the scan reads
+  `/usr/share/fonts`, `/usr/local/share/fonts`, `~/.local/share/fonts` and
+  `~/.fonts`, preferring DejaVu Sans Mono, Liberation Mono, Noto Sans Mono
+  and other common monospaced families. The `swift:6.2` image ships
+  libfreetype 2.13.2, fontconfig 2.15 and DejaVu: no new package.
+- `--font system` is the plain default, not one chosen by whether stderr is
+  a terminal: a script and a person get the same picture. `--font system`
+  with `--font-bold` and its kin is refused (the system family brings its
+  own styles), as is `--engine builtin` with `--font system`. Under `auto` a
+  family goes to the system engine when any of its files has CFF outlines.
+- The cascade follows the fonts named with `--font system`, and else under
+  `--missing-glyph system`. When `--font` is not `system` and the cascade
+  cannot load (no FreeType), the picture is drawn without it and the warning
+  says why, rather than failing: `--font bundled` always works. The warning
+  for what the cascade had not either says so.
+- Colour: a colour glyph's pixel is a *picture* pixel (a flag in
+  `BlendedPixel`'s spare top byte). `IndexedPaletteBuilder` gives pictures up
+  to 32 entries by median cut (Heckbert, 1982: the box whose widest channel
+  spans most is split at its pixels' median; ties by colour value), each
+  shown as its box's mean, and the terminal's colours the rest; a picture
+  colour equal to a terminal colour moves only the picture's pixels. A GIF
+  takes one global table only when every exact and picture colour fits it as
+  it is; else each frame's local table has its own 32 slots.
+- The tests: the bundled font through CoreText scores an IoU of 0.996
+  against the builtin engine at 15 px, 1× and 2×. Ink may reach a pixel per
+  scale past its advance (JetBrains Mono Bold's & does, by its outline).
 
 ## The bundled font
 
@@ -408,7 +471,7 @@ it.
 | 7 | `TerminalUIRaster` encoders: CRC-32, Adler-32, deflate, PNG, LZW, GIF | — | goldens byte-exact on both systems; Python oracles; round trip through `Inflate` |
 | 8 | Builtin TrueType parser and rasterizer; JetBrains Mono bundled with licence and hashes; NOTICE, README, CLAUDE.md | 7 | all four files parse; exact coverage tests; hashes checked; licence notices in place |
 | 9 | Raster composer: PNG stills, GIF animation, palette builder, render flags and `[render]` | 4, 5, 7, 8 | raster goldens byte-identical on both systems; the README walk GIF within budget; four-format smoke case |
-| 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` |
+| 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` — built |
 | 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | built: tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
 | 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | seven GIFs ≤ 150 KB; input-only chapters re-record with no diff |
 | 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | `record_media.py all` runs with no vhs, ffmpeg or ImageMagick on macOS and in Linux Docker; README and Pages animate; budgets met; CI green |

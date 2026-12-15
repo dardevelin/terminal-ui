@@ -33,6 +33,22 @@ All notable changes to TerminalUI are documented here. Format based on
   anti-aliased edge stay exact, and the edge's shades take up to 16 steps:
   a screen of text comes to about a third of its truecolour bytes. `exact`
   stays the default, and `png_colours` sets it in `[render]`.
+- **`swtui record render` draws PNG and GIF text in the system's font.**
+  Raster pictures now default to `--font system`: the user's fixed-pitch
+  font through CoreText on macOS, and on Linux fontconfig's monospaced font
+  through FreeType. Both libraries are loaded at run time, so building the
+  package needs neither, and the `swift:6.2` image has both. `--engine
+  system` draws any font file with the system's engine, and `--engine
+  auto` sends OpenType (CFF) files to it. A glyph no font given has is
+  looked up in the system's font cascade before it is drawn as a box
+  (`--missing-glyph system`, the default). Emoji come out in colour, with a
+  GIF's colour table giving them up to 32 entries of their own. The pixels
+  are the system engine's, so they can differ between systems;
+  `--font bundled` draws JetBrains Mono byte for byte the same everywhere,
+  and the docs' pictures use it. On Linux without libfreetype,
+  `--font system` fails with what to install, and `--font bundled` still
+  works. This is developer tooling: swtui alone uses the new
+  `TerminalUISystemFonts` target, and no product contains it.
 
 ## [2.13.0] — 2026-12-05 — Layout, shapes and type erasure
 

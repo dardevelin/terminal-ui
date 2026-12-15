@@ -22,6 +22,11 @@ jobs:
     # Package.swift requires swift-tools-version 6.2; swift:6.0 rejects the
     # manifest outright.
     container: swift:6.2
+    # The image ships libfreetype.so.6 and fontconfig, which swtui's system
+    # font engine loads at run time: its tests fail here, rather than skip,
+    # if a new image drops them.
+    env:
+      TUI_REQUIRE_FREETYPE: "1"
     steps:
       - uses: actions/checkout@v5
 

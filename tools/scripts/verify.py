@@ -184,9 +184,10 @@ LINUX_TIMEOUT_SECONDS = 2400
 
 def docker_run(*options: str) -> list[str]:
     """`docker run` of the Linux image in this checkout, natively for this
-    machine, with `options` for the container."""
+    machine, with `options` for the container. As on CI's Linux leg, the
+    system font engine's tests fail rather than skip without FreeType."""
     return ["docker", "run", "--rm", "--platform", LINUX_PLATFORM, *options, "-v", f"{REPO_ROOT}:/app",
-            "-w", "/app", "-e", "TUI_WARNINGS_AS_ERRORS=1", LINUX_IMAGE]
+            "-w", "/app", "-e", "TUI_WARNINGS_AS_ERRORS=1", "-e", "TUI_REQUIRE_FREETYPE=1", LINUX_IMAGE]
 
 
 def release_steps() -> list[tuple[str, list[str], int]]:
