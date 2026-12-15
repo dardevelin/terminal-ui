@@ -286,6 +286,59 @@ struct GlyphGeometryTests {
         }
     }
 
+    /// A turn arrow's head is on the side it turns to, in the upper half of
+    /// the cell, and its shaft runs down the other side of the lower half.
+    @Test func turnArrowsPointTheWayTheyTurn() throws {
+        /// Each mark's horizontal extent and vertical middle, in pixels.
+        func extents(_ value: UInt32) throws -> [(left: Double, right: Double, middle: Double)] {
+            let perPixel = Double(SubpixelPoint.perPixel)
+            return try #require(resolved(value, width: 18, height: 36)).marks.compactMap { mark in
+                switch mark.figure {
+                case .rect(let x, let y, let width, let height):
+                    return (Double(x), Double(x + width), Double(y) + Double(height) / 2)
+                case .polygon(let points):
+                    let xs = points.map { Double($0.x) / perPixel }, ys = points.map { Double($0.y) / perPixel }
+                    return (xs.min()!, xs.max()!, (ys.min()! + ys.max()!) / 2)
+                case .circle, .quarterRing:
+                    return nil
+                }
+            }
+        }
+        let left = try extents(0x21B0), right = try extents(0x21B1)
+        let leftmost = try #require(left.min { $0.left < $1.left })
+        #expect(leftmost.middle < 18, "the left turn's head is low: \(leftmost)")
+        #expect(left.contains { $0.left > 9 && $0.middle > 18 }, "no shaft on the right of the lower half")
+        let rightmost = try #require(right.max { $0.right < $1.right })
+        #expect(rightmost.middle < 18, "the right turn's head is low: \(rightmost)")
+        #expect(right.contains { $0.right < 9 && $0.middle > 18 }, "no shaft on the left of the lower half")
+    }
+
+    /// The left turn is the right one mirrored, and the circling arrows
+    /// each other.
+    @Test func arrowsThatTurnOppositeWaysMirrorEachOther() throws {
+        func mirrored(_ point: CellPoint) -> CellPoint {
+            CellPoint(CellCoordinate(cell: CellCoordinate.unitsPerCell - point.x.cell, width: -point.x.width,
+                                     strokes: -point.x.strokes), point.y)
+        }
+        func mirrored(_ primitive: GlyphPrimitive) -> GlyphPrimitive {
+            switch primitive.figure {
+            case .line(let from, let to, let weight):
+                return GlyphPrimitive(.line(mirrored(from), mirrored(to), weight), opacity: primitive.opacity)
+            case .polygon(let points):
+                return GlyphPrimitive(.polygon(points.reversed().map(mirrored)), opacity: primitive.opacity)
+            default:
+                Issue.record("an arrow drawn with \(primitive.figure)")
+                return primitive
+            }
+        }
+        for (one, other) in [(0x21B0, 0x21B1), (0x21BA, 0x21BB)] as [(UInt32, UInt32)] {
+            let shape = try #require(GlyphGeometry.shape(for: scalar(one)))
+            let mirror = try #require(GlyphGeometry.shape(for: scalar(other)))
+            #expect(shape.primitives.map(mirrored) == mirror.primitives,
+                    "U+\(String(one, radix: 16, uppercase: true))")
+        }
+    }
+
     /// `tools/font-glyphs.txt` says which characters the framework draws are
     /// shapes; each one it calls a shape is one, and each it leaves to the
     /// font is not.

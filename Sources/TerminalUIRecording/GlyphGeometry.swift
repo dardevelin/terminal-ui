@@ -462,8 +462,10 @@ private enum Braille {
 
 /// The framework's own marks outside those blocks: Geometric Shapes
 /// (U+25A0–25FF), Miscellaneous Technical's house (U+2302), Miscellaneous
-/// Symbols' star and ballot boxes (U+2605, U+2610–2611) and Dingbats'
-/// heavy cross and heavy angle (U+271A, U+276F). Drawn about the cell's centre in
+/// Symbols' star and ballot boxes (U+2605, U+2610–2611), Dingbats'
+/// heavy cross and heavy angle (U+271A, U+276F), and the Arrows the
+/// navigation banner turns with that the bundled font lacks (U+21B0–21B1,
+/// U+21B6, U+21BA–21BB). Drawn about the cell's centre in
 /// ``CellCoordinate/width`` units, so each keeps its proportions.
 private enum Chrome {
     static func polygon(_ points: [(Int, Int)]) -> GlyphShape {
@@ -488,7 +490,57 @@ private enum Chrome {
         return corners.indices.map { GlyphPrimitive(.line(corners[$0], corners[($0 + 1) % corners.count], .light)) }
     }()
 
+    /// Light lines through `points`, in order.
+    static func polyline(_ points: [(Int, Int)]) -> [GlyphPrimitive] {
+        zip(points, points.dropFirst()).map {
+            GlyphPrimitive(.line(.fromCentre($0.0.0, $0.0.1), .fromCentre($0.1.0, $0.1.1), .light))
+        }
+    }
+
+    /// `shape` reflected about the cell's vertical centre line, in whole
+    /// units, so the two are pixel for pixel each other's mirror; a
+    /// polygon's vertices keep their winding.
+    static func mirrored(_ shape: GlyphShape) -> GlyphShape {
+        func mirrored(_ point: CellPoint) -> CellPoint {
+            CellPoint(CellCoordinate(cell: CellCoordinate.unitsPerCell - point.x.cell, width: -point.x.width,
+                                     strokes: -point.x.strokes), point.y)
+        }
+        return GlyphShape(shape.primitives.map { primitive in
+            switch primitive.figure {
+            case .line(let from, let to, let weight):
+                GlyphPrimitive(.line(mirrored(from), mirrored(to), weight), opacity: primitive.opacity)
+            case .polygon(let points):
+                GlyphPrimitive(.polygon(points.reversed().map(mirrored)), opacity: primitive.opacity)
+            case .rect, .dash, .roundedCorner, .circle:
+                preconditionFailure("only lines and polygons are mirrored")
+            }
+        })
+    }
+
+    /// An arrow up the right of the cell that turns left at the top, its
+    /// head pointing left.
+    static let leftTurn = GlyphShape(polyline([(12, 18), (12, -6), (-6, -6)])
+        + polygon([(-6, -16), (-20, -6), (-6, 4)]).primitives)
+
+    /// Most of a circle, clockwise from the top right round to the top
+    /// left, its head there pointing on round: the points every thirty
+    /// degrees on a circle of radius 15 about (0, 2), rounded to whole
+    /// units and made symmetric, so no system's sine is asked.
+    static let clockwiseCircle = GlyphShape(polyline([(8, -11), (13, -5), (15, 2), (13, 10), (8, 15), (0, 17),
+                                                      (-8, 15), (-13, 10), (-15, 2), (-13, -5)])
+        + polygon([(-19, -9), (-8, -14), (-7, -2)]).primitives)
+
+    /// Half a circle over the top, from the right to the left, its head
+    /// there pointing down: radius 13 about (0, 4), every thirty degrees.
+    static let uTurn = GlyphShape(polyline([(13, 4), (11, -2), (7, -7), (0, -9), (-7, -7), (-11, -2), (-13, 4)])
+        + polygon([(-20, 4), (-13, 14), (-6, 4)]).primitives)
+
     static let shapes: [UInt32: GlyphShape] = [
+        0x21B0: leftTurn,                                                 // ↰
+        0x21B1: mirrored(leftTurn),                                       // ↱
+        0x21B6: uTurn,                                                    // ↶
+        0x21BA: mirrored(clockwiseCircle),                                // ↺
+        0x21BB: clockwiseCircle,                                          // ↻
         0x2302: GlyphShape(house),                                        // ⌂
         0x25A0: GlyphShape([square(halfSide: 18)]),                       // ■
         0x25AA: GlyphShape([square(halfSide: 11)]),                       // ▪
