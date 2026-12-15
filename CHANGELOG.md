@@ -31,6 +31,16 @@ All notable changes to TerminalUI are documented here. Format based on
   all seven in seconds, and a second run changes nothing — the loading
   chapters too, whose spinner is followed turn by turn. The GIFs come to
   9–35 KB, from 31–105 KB, and the chapter tapes are gone.
+- **The README's films and the Pages landing are recorded by the framework.**
+  `record_media.py readme` plays two scenes against debug builds over their
+  sockets: the walk through the Storybook sidebar, which goes to each
+  landmark by its title and checks it, and the debug tools opening in the
+  Demo app. They are drawn as `assets/demo.gif` and `assets/debug.gif`,
+  about half and a third of vhs's bytes, and the walk as `assets/demo.svg`,
+  the animated SVG the Pages landing now shows (the GIF is one `src`
+  away). vhs and its page-by-page compatibility check are no longer needed
+  for them. The recording renderer draws ◼ and ◢ as shapes, as it draws ■
+  and ▲.
 - **`swtui record render --card` frames a still as a tutorial chapter's
   card.** The screen's corners are rounded, it is inset on a transparent
   canvas, and `--logo assets/logo.svg` puts the fox in its corner. The

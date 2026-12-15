@@ -97,9 +97,6 @@ python3 tools/scripts/check_api_compat.py  # public API vs the last release (own
 python3 tools/scripts/check_doc_pages.py   # every published doc page says something (.build-docs/)
 python3 tools/scripts/check_tutorial_steps.py  # every tutorial step builds, warning-free, and does
                                                # what its captions say (.build-tutorial/)
-python3 tools/scripts/check_vhs_compat.py [build_dir]  # local only, needs vhs: every Storybook page
-                                               # vhs shows is a frame the framework drew; record_media
-                                               # runs it before recording the README
 
 # The whole local gate in one command: tooling tests and repository checks →
 # build (tests included, warnings as errors) → public API → test → walk →
@@ -523,9 +520,15 @@ preview, its `@2x` and the chapter's card rendered from it by `swtui`.
 Each chapter's intro GIF is a scene in `tools/terminalui/scenes.py`
 (`CHAPTER_SCENES`): the chapter's last step driven beat by beat, each
 screen checked and held, recorded the same way (`record_media.py gifs
---only N`); a story the step no longer tells fails its beat.
+--only N`); a story the step no longer tells fails its beat. The README's
+`assets/demo.gif` and `assets/debug.gif` are scenes too (`README_WALK`,
+which goes to each Storybook landmark by its title, and `README_DEBUG`),
+recorded from debug builds in the 97 × 37 window every Storybook page fits
+(`record_media.py readme`); the walk is also drawn as `assets/demo.svg`,
+the animated SVG the Pages landing shows — `docs.yml` copies both it and
+the GIF, and switching back is the `<img>`'s one `src`.
 `record_media.py render` draws them all again from the logs, with no app
-run — what a renderer, palette or font change needs. The README, maps and
+run — what a renderer, palette or font change needs. The maps and
 showcase films are still vhs tapes. The
 `--hosting-base-path` is derived from the repo name; don't hardcode it.
 
