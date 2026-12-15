@@ -2414,8 +2414,13 @@ def storybook_invoke_action_quits_app(app: Client) -> None:
     fired = app.invoke_action("app.quit")
     assert_true(fired,
                 "invoke_action('app.quit') must return fired=True (action graph dispatched)")
-    # Note: process exits asynchronously via the QuitSignal poll in
-    # the event loop; the runner's __exit__ tears down anyway.
+    # The app quits on its own, in its own time. Left to the runner's
+    # teardown, its SIGTERM could land on an app already quitting, which
+    # then exited 0 and was reported for not dying of the signal: on Linux
+    # under load, it did.
+    status = app.wait_for_exit(20.0)
+    assert_true(status is not None, "the app was still running 20s after app.quit")
+    assert_true(status == 0, f"app.quit should exit cleanly, but the exit status was {status}")
 
 
 def storybook_actions_modifier_fires_via_chord(app: Client) -> None:
