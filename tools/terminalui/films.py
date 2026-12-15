@@ -122,8 +122,8 @@ FONT_SIZE = "13"
 # hundredths of a second, so a rate is 100 over a whole number. The 3D
 # chapter changes nearly every pixel on every frame, in up to 1,200
 # colours: at the Showcase's own twenty frames a second its film came to
-# 4.3 MB, at 16.7 to 3.7 MB, and at 12.5 to 2.8 MB, what the vhs film took
-# — whose captures, for all its sixteen frames a second, changed the
+# 4.3 MB, at 16.7 to 3.7 MB, and at 12.5 to 2.8 MB, about what the vhs film
+# took — whose captures, for all its sixteen frames a second, changed the
 # picture 13.3 times a second, unevenly. The Canvas chapter, 0.79 MB at
 # twenty, keeps to its old 0.64 MB at 16.7; the vhs film changed 15.6 times
 # a second.
