@@ -19,6 +19,22 @@ Third-party material
   The font is used only by developer tooling, to draw the documentation's
   pictures, and is part of no library product. It is distributed unmodified.
 
+  Noto Sans SC 2.004, subset (tools/fonts/Noto/NotoSansSC-Subset.ttf)
+  Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+  Licensed under the SIL Open Font License, Version 1.1
+  (see tools/fonts/Noto/OFL-NotoSansSC.txt or https://openfontlicense.org)
+
+  Noto Emoji 3.002, subset (tools/fonts/Noto/NotoEmoji-Subset.ttf)
+  Copyright 2013 Google LLC
+  Licensed under the SIL Open Font License, Version 1.1
+  (see tools/fonts/Noto/OFL-NotoEmoji.txt or https://openfontlicense.org)
+
+  Developer tooling draws the few characters of the documentation's
+  pictures that JetBrains Mono lacks with these, and no library product
+  contains them. Each is modified: subset to those characters and fixed at
+  its Regular weight (tools/scripts/subset_fonts.py). Neither uses a
+  Reserved Font Name.
+
   OpenStreetMap data (Tests/TerminalUIMapsTests/Fixtures/)
   © OpenStreetMap contributors
   Licensed under the Open Database License 1.0

@@ -18,11 +18,22 @@ The root also holds the FOSS shell: `README.md`, `CHANGELOG.md`, `NOTICE`,
 **tri-licensed at the user's option**: `LICENSE-APACHE` (Apache-2.0),
 `LICENSE-MIT`, `LICENSE-EUPL` (EUPL-1.2) — keep `NOTICE` and the README licence
 section in sync when any of them change. The one exception is third-party:
-JetBrains Mono in `tools/fonts/JetBrainsMono/` (SIL OFL 1.1, its `OFL.txt`
-beside it), which developer tooling draws documentation media with and no
-product contains. Its README pins each file's SHA-256 (`test_bundled_font.py`
-checks them); replacing or adding a font means updating that README, NOTICE's
-third-party section and the README licence sentence together.
+the fonts under `tools/fonts/`, all SIL OFL 1.1, which developer tooling draws
+documentation media with and no product contains — JetBrains Mono in
+`tools/fonts/JetBrainsMono/` (its `OFL.txt` beside it), and in
+`tools/fonts/Noto/` subsets of Noto Sans SC and Noto Emoji (`OFL-*.txt`
+beside them), the docs' fallback fonts for the few characters JetBrains Mono
+lacks. Each directory's README pins each file's SHA-256
+(`test_bundled_font.py` checks them); replacing or adding a font means
+updating that README, NOTICE's third-party section and the README licence
+sentence together. The Noto subsets are written by
+`tools/scripts/subset_fonts.py`, never by hand: it reads every log under
+`assets/recordings/`, subsets pinned Google Fonts sources to the characters
+no bundled font has and no `GlyphGeometry` shape draws, with a pinned fontTools
+in a virtualenv under `.build-fonts/`, and writes the README. A recording that
+draws a character nothing bundled covers fails `test_glyph_coverage.py` and
+its render, naming the script; `test_subset_fonts.py` fails when the subsets
+no longer match the logs.
 
 `reference/` (studied prior art — ratatui, SwiftTUI, asciinema, vhs) is
 gitignored: separately-cloned repos kept locally, not part of the project. So
@@ -458,7 +469,8 @@ PNG and GIF text is drawn in the system's monospaced font by default
 whose pixels vary with the system. `--font bundled` is JetBrains Mono from
 `tools/fonts/JetBrainsMono/`, found from swtui's own source path, drawn by the
 builtin TrueType engine: the same bytes on macOS and Linux, so the docs'
-pictures always pass it. `--engine auto` sends `system` and CFF (OTF) files to
+pictures always pass it, with the Noto subsets in `tools/fonts/Noto/` as
+`--fallback-font`s (`record_media.RENDER_SETTINGS`). `--engine auto` sends `system` and CFF (OTF) files to
 the system engine and `bundled` and TrueType files to the builtin one;
 `builtin` and `system` force one. After the fonts named comes the system's
 font cascade, with `--font system` or under `--missing-glyph system` (the

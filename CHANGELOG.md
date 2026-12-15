@@ -41,6 +41,20 @@ All notable changes to TerminalUI are documented here. Format based on
   away). vhs and its page-by-page compatibility check are no longer needed
   for them. The recording renderer draws ◼ and ◢ as shapes, as it draws ■
   and ▲.
+- **The docs' pictures draw CJK and emoji from bundled fallback fonts.**
+  The README's walk passes the Storybook Text page, whose 中, 文, 🙂 and ⭐
+  JetBrains Mono lacks; they were hollow boxes in `assets/demo.gif`, the one
+  picture allowed them. `tools/fonts/Noto/` now holds subsets of Noto Sans
+  SC and the monochrome Noto Emoji, about 5 KB together and under the SIL
+  Open Font License like JetBrains Mono, and every docs render names them
+  with `--fallback-font`. Every picture renders with `--missing-glyph
+  fail`, the same bytes on macOS and Linux. `tools/scripts/subset_fonts.py`
+  writes the subsets from pinned sources, with a pinned fontTools in a
+  virtualenv of its own, holding exactly the characters the committed
+  recordings draw that no bundled font has and no shape draws. A recording
+  that draws a new one is refused before it is drawn, naming the character
+  and the script; the tool tests check the same without a build. This is
+  developer tooling: no product contains the fonts.
 - **`swtui record render --card` frames a still as a tutorial chapter's
   card.** The screen's corners are rounded, it is inset on a transparent
   canvas, and `--logo assets/logo.svg` puts the fox in its corner. The

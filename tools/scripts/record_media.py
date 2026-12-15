@@ -56,7 +56,6 @@ Nothing needs installing beyond the Swift toolchain.
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -67,7 +66,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from terminalui import films  # noqa: E402
+from terminalui import films, glyph_coverage  # noqa: E402
 from terminalui.process import usable_cpus  # noqa: E402
 from terminalui import scenes  # noqa: E402
 from terminalui.recording import Recording  # noqa: E402
@@ -94,13 +93,15 @@ LOGO = REPO_ROOT / "assets" / "logo.svg"
 PREVIEW_MARK = "preview"
 
 # Every picture is drawn alike, whatever the machine or its settings: the
-# bundled font, so a picture is the same bytes on macOS and Linux; a glyph
-# no font has refused rather than drawn as a box; the palette the README's
-# recordings use; the size the steps' window is laid out for; and a PNG's
-# colours in one table, as a GIF's, which keeps every colour the app drew
-# and takes a third of the bytes.
+# bundled font, and the Noto subsets for what it lacks (CJK, emoji), so a
+# picture is the same bytes on macOS and Linux; a glyph no font has refused
+# rather than drawn as a box; the palette the README's recordings use; the
+# size the steps' window is laid out for; and a PNG's colours in one table,
+# as a GIF's, which keeps every colour the app drew and takes a third of
+# the bytes.
 RENDER_SETTINGS = ("--font", "bundled", "--missing-glyph", "fail", "--palette", "catppuccin-mocha",
-                   "--font-size", "15", "--line-height", "1.2", "--padding", "12", "--png-colours", "indexed")
+                   "--font-size", "15", "--line-height", "1.2", "--padding", "12", "--png-colours", "indexed",
+                   *(argument for path in glyph_coverage.FALLBACK_FONTS for argument in ("--fallback-font", str(path))))
 # Each still at 1× and as the @2x DocC shows on a dense screen.
 SCALES = ((1, ""), (2, "@2x"))
 
@@ -146,14 +147,11 @@ class Picture:
     """A file the documentation shows, rendered from the committed log
     ``assets/recordings/<log>.tuirec`` with ``swtui record render
     <arguments>``, and copied to each of ``copies``: a catalog shows only
-    what its own Resources hold. ``boxes``: the characters no bundled font
-    has that it may draw as hollow boxes; any other is refused, as every
-    glyph of every other picture is."""
+    what its own Resources hold."""
     log: str
     output: Path
     arguments: tuple[str, ...]
     copies: tuple[Path, ...] = ()
-    boxes: str = ""
 
     @property
     def destinations(self) -> tuple[Path, ...]:
@@ -193,12 +191,8 @@ def chapter_pictures(chapter: int) -> list[Picture]:
 
 
 ASSETS = REPO_ROOT / "assets"
-# The walk passes Storybook's Text page, whose wide characters and emoji no
-# bundled font has; it shows for a quarter of a second, and only they may
-# be boxes. The landing's SVG leaves them to the browser's fonts.
-TEXT_PAGE_GLYPHS = "中文🙂⭐"
 README_PICTURES = [
-    Picture(README_WALK.name, ASSETS / "demo.gif", FILM, boxes=TEXT_PAGE_GLYPHS),
+    Picture(README_WALK.name, ASSETS / "demo.gif", FILM),
     Picture(README_WALK.name, ASSETS / "demo.svg", ANIMATED_SVG),
     Picture(README_DEBUG.name, ASSETS / "debug.gif", FILM),
 ]
@@ -231,28 +225,8 @@ def budget(picture: Picture) -> int:
 
 
 def render_command(swtui: Path, logs: Path, picture: Picture, output: Path) -> list[str]:
-    settings = list(RENDER_SETTINGS)
-    if picture.boxes:
-        settings[settings.index("--missing-glyph") + 1] = "box"
-    return [str(swtui), "record", "render", str(logs / f"{picture.log}.tuirec"), *settings,
+    return [str(swtui), "record", "render", str(logs / f"{picture.log}.tuirec"), *RENDER_SETTINGS,
             *picture.arguments, "-o", str(output)]
-
-
-# How swtui names each glyph it drew as a box: `  U+4E2D 中 in frame 13`.
-BOXED = re.compile(r"^\s+U\+([0-9A-F]{4,6}) ", re.MULTILINE)
-
-
-def boxed_glyphs(warnings: str) -> set[str]:
-    """The characters swtui's warnings say it drew as boxes."""
-    return {chr(int(code, 16)) for code in BOXED.findall(warnings)}
-
-
-def check_boxes(picture: Picture, warnings: str) -> None:
-    """Refuses ``picture`` if it was drawn with a box the picture does not
-    name."""
-    if unnamed := boxed_glyphs(warnings) - set(picture.boxes):
-        raise SystemExit(f"{picture.output.name}: no font has {' '.join(sorted(unnamed))}, drawn as boxes: "
-                         "draw it as a shape in GlyphGeometry, or name it in the picture's boxes with why")
 
 
 # Draws `picture` from the log at the given path into the given output.
@@ -261,16 +235,15 @@ Draw = Callable[[Path, Picture, Path], None]
 
 def drawing_with(swtui: Path) -> Draw:
     def draw(log: Path, picture: Picture, output: Path) -> None:
+        # A character no bundled font has would fail the render; named
+        # here, with the script that subsets the fallbacks to it.
+        glyph_coverage.check([log])
         # From a directory of its own: a project's `[render]` section,
         # which swtui reads from the directory it runs in, would otherwise
         # change the docs' pictures.
         quiet = WORK / "render"
         quiet.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(render_command(swtui, log.parent, picture, output), cwd=quiet,
-                                stderr=subprocess.PIPE, text=True)
-        sys.stderr.write(result.stderr)
-        result.check_returncode()
-        check_boxes(picture, result.stderr)
+        subprocess.run(render_command(swtui, log.parent, picture, output), cwd=quiet, check=True)
     return draw
 
 
