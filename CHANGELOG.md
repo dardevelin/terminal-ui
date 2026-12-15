@@ -6,6 +6,21 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.14.0] — 2026-12-15 — The framework records itself
+
+A minor release over 2.13.0, and a release of the project's own tooling:
+the framework's API is unchanged, and an app written for 2.13 builds and
+behaves as it did. Every picture the documentation and README show — the
+tutorial's previews, cards and chapter films, the README's walk and debug
+tour, the Pages landing, and the Maps and Showcase films — is now recorded
+by the framework from the frames it drew, driven over the app's socket by
+the same code that checks the tutorial, and drawn by `swtui record render`
+from logs committed beside it, byte for byte the same on macOS and Linux.
+vhs, ffmpeg and ImageMagick are no longer needed for any of them. `swtui`
+draws raster text in the system's font by default, CoreText on macOS and
+FreeType on Linux, with emoji in colour; the docs keep the bundled
+JetBrains Mono, now with small Noto subsets for the CJK and emoji they show.
+
 ### Added
 
 - **The tutorial's previews and chapter cards are recorded by the framework
@@ -2409,7 +2424,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.13.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.14.0...HEAD
+[2.14.0]: https://github.com/dardevelin/terminal-ui/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/dardevelin/terminal-ui/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/dardevelin/terminal-ui/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/dardevelin/terminal-ui/compare/v2.10.0...v2.11.0
