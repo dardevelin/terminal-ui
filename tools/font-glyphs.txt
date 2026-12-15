@@ -75,11 +75,11 @@ U+238B ⎋ font A key's symbol in a shortcut's label (KeyChord, the tutorial's h
 U+203A › font General Punctuation, which the bundled JetBrains Mono has: the path through System Settings in a location error.
 U+2197 ↗ font Arrows, which the bundled JetBrains Mono has: a slight right turn, and the traveller heading up and right.
 U+2199 ↙ font Arrows, which the bundled JetBrains Mono has: a sharp left turn, and the traveller heading down and left.
-U+21B0 ↰ font Arrows; the bundled JetBrains Mono lacks it, so a recording draws it from a fallback font: a left turn. A shape in GlyphGeometry would draw it the same everywhere.
-U+21B1 ↱ font Arrows; the bundled JetBrains Mono lacks it, so a recording draws it from a fallback font: a right turn. A shape in GlyphGeometry would draw it the same everywhere.
-U+21B6 ↶ font Arrows; the bundled JetBrains Mono lacks it, so a recording draws it from a fallback font: a U-turn. A shape in GlyphGeometry would draw it the same everywhere.
-U+21BA ↺ font Arrows; the bundled JetBrains Mono lacks it, so a recording draws it from a fallback font: rerouting. A shape in GlyphGeometry would draw it the same everywhere.
-U+21BB ↻ font Arrows; the bundled JetBrains Mono lacks it, so a recording draws it from a fallback font: a roundabout. A shape in GlyphGeometry would draw it the same everywhere.
+U+21B0 ↰ shape A left turn, in the navigation banner: the bundled JetBrains Mono lacks it.
+U+21B1 ↱ shape A right turn, in the navigation banner: the bundled JetBrains Mono lacks it.
+U+21B6 ↶ shape A U-turn, in the navigation banner: the bundled JetBrains Mono lacks it.
+U+21BA ↺ shape Rerouting, in the navigation banner: the bundled JetBrains Mono lacks it.
+U+21BB ↻ shape A roundabout, in the navigation banner: the bundled JetBrains Mono lacks it.
 U+25CE ◎ font Geometric Shapes, which the bundled JetBrains Mono has: arrival.
 
 # Never drawn. A line break has no glyph, so its glyph column is `-`.

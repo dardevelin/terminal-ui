@@ -49,8 +49,9 @@ struct PlaceDetailsCard: TerminalView {
 
     var body: some TerminalView {
         let loader = model.placeDetails
+        let now = model.clock ?? Date()
         let content = MainActor.assumeIsolated {
-            PlaceCardContent(state: loader.state, provider: loader.provider, now: Date(), timeZone: .current)
+            PlaceCardContent(state: loader.state, provider: loader.provider, now: now, timeZone: .current)
         }
         PlaceCardView(content, hint: "d directions · c clear")
     }

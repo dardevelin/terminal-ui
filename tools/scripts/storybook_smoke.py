@@ -3379,6 +3379,20 @@ def maps_directions_list_the_steps(app: Client) -> None:
     assert_true("by car" not in app.cells().text(), "Escape closes the panel")
 
 
+def maps_a_pinned_clock_reads_the_hours_at_its_time(app: Client) -> None:
+    """TERMINALUI_MAPS_CLOCK pins the moment the place cards read their
+    opening hours at, as a recording does so that two of them say the same:
+    a Wednesday at 10:08 in UTC, when the café is open until six."""
+    app.send_key("/")
+    app.send_text("copper")
+    app.send_key("enter")
+    assert_true(app.wait_until(lambda c: "cafe" in c.cells().text()), "the café is found")
+    app.send_key("enter")
+    assert_true(app.wait_until(lambda c: "Mo-Fr 07:30-18:00" in c.cells().text()),
+                f"the card lists the café's hours: {app.cells().text()}")
+    assert_contains(app.cells(), "Open now · closes 18:00", "the card reads its hours at the pinned time")
+
+
 def maps_a_business_card_shows_its_hours(app: Client) -> None:
     """Selecting a business shows its card with its hours: chosen from a
     search, the café's card gives open-now and its week; clicked on the map,
@@ -4404,6 +4418,9 @@ CASES: list[SmokeCase] = [
               env=(("TERMINALUI_MAPS_PACKS", "/nonexistent/terminalui-maps-smoke"),)),
     SmokeCase("maps.directions_list_the_steps", "Maps", maps_directions_list_the_steps,
               env=(("TERMINALUI_MAPS_PACKS", "/nonexistent/terminalui-maps-smoke"),)),
+    SmokeCase("maps.a_pinned_clock_reads_the_hours_at_its_time", "Maps", maps_a_pinned_clock_reads_the_hours_at_its_time,
+              env=(("TERMINALUI_MAPS_PACKS", "/nonexistent/terminalui-maps-smoke"),
+                   ("TERMINALUI_MAPS_CLOCK", "2026-06-03T10:08:00Z"), ("TZ", "UTC"))),
     SmokeCase("maps.a_business_card_shows_its_hours", "Maps", maps_a_business_card_shows_its_hours,
               env=(("TERMINALUI_MAPS_PACKS", "/nonexistent/terminalui-maps-smoke"),)),
     SmokeCase("maps.demo_replay_navigates_to_arrival", "Maps", maps_demo_replay_navigates_to_arrival,

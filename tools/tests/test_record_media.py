@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""A recording must describe the terminal it is made in: vhs's; a showcase
-GIF must be the chapter whole, at the speed it plays; and the tutorial's
-pictures are rendered from committed logs, recorded only from a step whose
-stages pass, and rewritten only when what they show changed.
+"""A recording must describe the terminal it is made in, not the one
+``record_media.py`` was started from; the tutorial's pictures are rendered
+from committed logs, recorded only from a step whose stages pass, and
+rewritten only when what they show changed; and the films are rendered from
+committed logs too, a Showcase chapter whole, frame by frame, and a film
+with live spans kept while its held screens are the same.
 
-vhs runs its shell under ttyd and draws it with xterm.js, but the shell
-inherits everything the terminal ``record_media.py`` was started from put in
-the environment. An app recorded from iTerm2 then saw ``TERM_PROGRAM=iTerm.app``
-and chose iTerm2's inline images, which xterm.js does not draw.
+A recorded app is spawned with the host's environment, less what describes
+the host's terminal (``recording.recording_environment``). An app recorded
+from iTerm2 once saw ``TERM_PROGRAM=iTerm.app`` and chose iTerm2's inline
+images, which the recording's terminal does not draw.
 
 Run::
 
@@ -18,7 +20,6 @@ Exit 0 on all green, 1 on any failure.
 
 from __future__ import annotations
 
-import os
 import re
 import sys
 import tempfile
@@ -29,9 +30,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import record_media  # noqa: E402
-from terminalui import glyph_coverage  # noqa: E402
+from terminalui import films, glyph_coverage  # noqa: E402
 from terminalui.cases import run_cases  # noqa: E402
 from terminalui.client import RecordingInfo  # noqa: E402
+from terminalui.recording import recording_environment  # noqa: E402
 from terminalui.scenes import CHAPTER_SCENES, README_DEBUG, README_WALK, Scene, SceneFailed, SpinMissed  # noqa: E402
 from terminalui.tutorial import RESOURCES, STEPS, Stage, Step  # noqa: E402
 
@@ -46,73 +48,21 @@ def the_host_terminal_is_not_passed_on() -> None:
         "WT_SESSION": "id", "TMUX": "/tmp/tmux", "TMUX_PANE": "%1", "STY": "1.pts",
         "COLORFGBG": "15;0",
     }
-    environment = record_media.recording_environment(host)
+    environment = recording_environment(host)
     assert not set(host) & set(environment), sorted(set(host) & set(environment))
 
 
 def everything_else_is_kept() -> None:
     host = {"PATH": "/usr/bin", "HOME": "/Users/me", "LANG": "en_US.UTF-8",
             "TERMINALUI_BUILD_DIR": ".build-automation/debug", "TERM_PROGRAM": "ghostty"}
-    environment = record_media.recording_environment(host)
+    environment = recording_environment(host)
     assert {key: environment[key] for key in ("PATH", "HOME", "LANG", "TERMINALUI_BUILD_DIR")} == \
         {key: host[key] for key in ("PATH", "HOME", "LANG", "TERMINALUI_BUILD_DIR")}, environment
 
 
-def colour_is_what_vhs_draws() -> None:
-    assert record_media.recording_environment({})["COLORTERM"] == "truecolor"
-    assert record_media.recording_environment({"COLORTERM": "no"})["COLORTERM"] == "truecolor"
-
-
-SHOWCASE_SOURCES = {"3d": "SceneChapter.swift", "canvas": "CanvasChapter.swift"}
-CHAPTER_DURATION = re.compile(r"static let duration = ([0-9.]+)")
-TAPE_SLEEP = re.compile(r"^Show\nSleep ([0-9.]+)s$", re.MULTILINE)
-# What the tape may leave off a chapter, or run past it, in the chapter's
-# own seconds: under a frame or two.
-CHAPTER_SLACK = 0.25
-
-
-def showcase_tape(chapter: str) -> str:
-    return (record_media.REPO_ROOT / "assets" / f"{chapter}.tape").read_text()
-
-
-def each_showcase_tape_records_its_chapter_whole() -> None:
-    for chapter, source in SHOWCASE_SOURCES.items():
-        tape = showcase_tape(chapter)
-        pace = record_media.showcase_pace(tape)
-        assert 0 < pace <= 1, (chapter, pace)
-        assert f"TERMINALUI_SHOWCASE={chapter} " in tape, chapter
-        swift = (record_media.REPO_ROOT / "Examples" / "Showcase" / source).read_text()
-        duration = float(CHAPTER_DURATION.search(swift).group(1))
-        recorded = float(TAPE_SLEEP.search(tape).group(1)) * pace
-        assert abs(recorded - duration) <= CHAPTER_SLACK, (chapter, recorded, duration)
-
-
-def captured(times: list[float]) -> Path:
-    folder = Path(tempfile.mkdtemp())
-    for index, moment in enumerate(times):
-        frame = folder / f"frame-text-{index + 1:05d}.png"
-        frame.write_bytes(b"")
-        os.utime(frame, (moment, moment))
-    return folder
-
-
-def a_frame_lasts_as_long_as_it_was_on_screen_at_the_apps_pace() -> None:
-    folder = captured([100.0, 100.1, 100.15, 100.25])
-    timed = record_media.showcase_frames(folder, 0.25)
-    assert [path.name for path, _ in timed] == sorted(path.name for path in folder.iterdir()), timed
-    assert [round(seconds, 4) for _, seconds in timed] == [0.025, 0.0125, 0.025, 0.025], timed
-
-
-def a_recorder_that_fell_behind_is_refused() -> None:
-    # At a quarter speed the app draws a frame every fifth of a second; a
-    # capture that waited longer missed one.
-    folder = captured([100.0, 100.1, 100.35])
-    try:
-        record_media.showcase_frames(folder, 0.25)
-    except SystemExit as refusal:
-        assert "fell behind" in str(refusal), refusal
-    else:
-        raise AssertionError("a recording that missed a frame was accepted")
+def colour_is_always_truecolour() -> None:
+    assert recording_environment({})["COLORTERM"] == "truecolor"
+    assert recording_environment({"COLORTERM": "no"})["COLORTERM"] == "truecolor"
 
 
 # MARK: - The tutorial's pictures
@@ -154,11 +104,11 @@ def every_picture_is_rendered_alike() -> None:
 
 
 def every_chapter_has_its_film_from_its_scenes_log() -> None:
-    films = {(picture.log, picture.output) for picture in record_media.pictures()
-             if picture.output.name.startswith("demo-ch")}
-    assert films == {(scene.name, RESOURCES / f"{scene.name}.gif") for scene in CHAPTER_SCENES.values()}, films
+    chapters = {(picture.log, picture.output) for picture in record_media.pictures()
+                if picture.output.name.startswith("demo-ch")}
+    assert chapters == {(scene.name, RESOURCES / f"{scene.name}.gif") for scene in CHAPTER_SCENES.values()}, chapters
     for picture in record_media.pictures():
-        if picture.output.suffix == ".gif":
+        if picture.output.suffix == ".gif" and picture.log not in films.FILMS:
             # The whole log, as it plays, at 1×.
             assert picture.arguments == ("--format", "gif"), picture
     assert record_media.budget(record_media.Picture("demo-ch1", RESOURCES / "demo-ch1.gif", ())) == 150_000
@@ -169,7 +119,7 @@ ASSETS = record_media.REPO_ROOT / "assets"
 
 def the_readme_and_the_landing_are_drawn_from_their_scenes() -> None:
     readme = {(picture.log, picture.output, picture.arguments) for picture in record_media.pictures()
-              if picture.output.parent == ASSETS}
+              if picture.output.parent == ASSETS and picture.log not in films.FILMS}
     assert readme == {
         (README_WALK.name, ASSETS / "demo.gif", ("--format", "gif")),
         (README_WALK.name, ASSETS / "demo.svg", ("--format", "svg")),
@@ -369,14 +319,104 @@ def the_pages_show_each_preview_by_its_name() -> None:
             assert f'source: "{picture.output.name}"' in tutorials, picture.output.name
 
 
+# MARK: - The films
+
+CHAPTER_DURATION = re.compile(r"static let duration = ([0-9.]+)")
+
+
+def every_film_is_a_gif_from_its_own_log_and_shown_in_the_docs_too() -> None:
+    pictures = {picture.log: picture for picture in record_media.film_pictures()}
+    assert set(pictures) == set(films.FILMS) == set(films.SHOWCASE_FILMS + films.MAPS_FILMS), sorted(pictures)
+    for name, picture in pictures.items():
+        film = films.FILMS[name]
+        assert picture.output == film.gif and picture.copies == film.copies and film.copies, picture
+        command = record_media.render_command(Path("swtui"), Path("logs"), picture, Path("out.gif"))
+        assert command[command.index("--format") + 1] == "gif", command
+        # The films' text is smaller than a page's: a later flag wins.
+        assert command[len(command) - 1 - command[::-1].index("--font-size") + 1] == films.FONT_SIZE, command
+
+
+def each_showcase_film_plays_its_chapter_whole() -> None:
+    for chapter, source, seconds in (("3d", "SceneChapter.swift", films.SCENE_SECONDS),
+                                     ("canvas", "CanvasChapter.swift", films.CANVAS_SECONDS)):
+        swift = (record_media.REPO_ROOT / "Examples" / "Showcase" / source).read_text()
+        assert float(CHAPTER_DURATION.search(swift).group(1)) == seconds, (chapter, seconds)
+        assert films.FILMS[f"showcase-{chapter}"].environment["TERMINALUI_SHOWCASE"] == chapter
+
+
+class SteppingClient:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def send_key(self, key: str) -> None:
+        self.calls.append(("key", key))
+
+
+class SteppingRecording:
+    def __init__(self, client: SteppingClient) -> None:
+        self.client = client
+
+    def hold(self, seconds: float) -> None:
+        self.client.calls.append(("hold", seconds))
+
+
+def a_stepped_film_holds_every_frame_for_one_frame_of_the_film() -> None:
+    client = SteppingClient()
+    films.stepped(0.5, 12.5)(client, SteppingRecording(client))
+    # Six frames: the first as the chapter holds it, then five steps.
+    assert client.calls == [("hold", 0.08)] + [("key", "."), ("hold", 0.08)] * 5, client.calls
+
+
+def held_marks_are_the_screens_a_film_shows_for_a_while() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        log = Path(scratch) / "film.tuirec"
+        log.write_text("\n".join([
+            '{"tuirec":1,"cols":2,"rows":1,"cursor":"hidden","app":"x","env":{}}',
+            '{"t":0,"mark":"hold-1","hold":2000}',
+            '{"t":5,"frame":2,"rows":[]}',
+            '{"t":9,"mark":"live-2"}',
+            '{"t":90,"mark":"live-2-end"}',
+            '{"t":91,"mark":"hold-3","hold":0}',
+            '{"t":99,"mark":"hold-4","hold":50}',
+        ]) + "\n")
+        assert films.held_marks(log) == [("hold-1", 2000), ("hold-4", 50)], films.held_marks(log)
+
+
+def a_film_whose_held_screens_are_the_same_keeps_its_log() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        log, recorded = root / "committed.tuirec", root / "work" / "fresh.tuirec"
+        recorded.parent.mkdir()
+        log.write_bytes(b"old live span")
+        recorded.write_bytes(b"new live span")
+        picture = record_media.Picture("committed", root / "maps.gif", (), copies=(root / "docs" / "maps.gif",))
+        # The live spans differ, so the GIFs drawn from each log do; the
+        # held screens are the same.
+        changed = record_media.install(recorded, log, [picture], draws(b"gif of "),
+                                       same=lambda fresh, committed: True)
+        assert not changed
+        assert log.read_bytes() == b"old live span"
+        # Its pictures are the committed log's, wherever they are shown.
+        assert [path.read_bytes() for path in (picture.output, *picture.copies)] == [b"gif of old live span"] * 2
+
+
+def a_film_whose_held_screens_changed_replaces_its_log_and_every_copy() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        log, recorded = root / "committed.tuirec", root / "work" / "fresh.tuirec"
+        recorded.parent.mkdir()
+        log.write_bytes(b"old")
+        recorded.write_bytes(b"new")
+        picture = record_media.Picture("committed", root / "maps.gif", (), copies=(root / "docs" / "maps.gif",))
+        assert record_media.install(recorded, log, [picture], draws(b"gif of "), same=lambda fresh, committed: False)
+        assert log.read_bytes() == b"new"
+        assert [path.read_bytes() for path in (picture.output, *picture.copies)] == [b"gif of new"] * 2
+
+
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("the host terminal is not passed on", the_host_terminal_is_not_passed_on),
     ("everything else is kept", everything_else_is_kept),
-    ("colour is what vhs draws", colour_is_what_vhs_draws),
-    ("each showcase tape records its chapter whole", each_showcase_tape_records_its_chapter_whole),
-    ("a frame lasts as long as it was on screen, at the app's pace",
-     a_frame_lasts_as_long_as_it_was_on_screen_at_the_apps_pace),
-    ("a recorder that fell behind is refused", a_recorder_that_fell_behind_is_refused),
+    ("colour is always truecolour", colour_is_always_truecolour),
     ("every step has a preview and its double, from its own log",
      every_step_has_a_preview_and_its_double_from_its_own_log),
     ("every chapter has a card and its double, with the fox", every_chapter_has_a_card_and_its_double_with_the_fox),
@@ -401,6 +441,15 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("every committed picture has its log and keeps to its budget",
      every_committed_picture_has_its_log_and_keeps_to_its_budget),
     ("the pages show each preview by its name", the_pages_show_each_preview_by_its_name),
+    ("every film is a GIF from its own log, and shown in the docs too",
+     every_film_is_a_gif_from_its_own_log_and_shown_in_the_docs_too),
+    ("each showcase film plays its chapter whole", each_showcase_film_plays_its_chapter_whole),
+    ("a stepped film holds every frame for one frame of the film",
+     a_stepped_film_holds_every_frame_for_one_frame_of_the_film),
+    ("held marks are the screens a film shows for a while", held_marks_are_the_screens_a_film_shows_for_a_while),
+    ("a film whose held screens are the same keeps its log", a_film_whose_held_screens_are_the_same_keeps_its_log),
+    ("a film whose held screens changed replaces its log and every copy",
+     a_film_whose_held_screens_changed_replaces_its_log_and_every_copy),
 ]
 
 
