@@ -59,7 +59,8 @@ struct FreeTypeLibraryTests {
     @Test("the ABI self-test passes on the bundled font, and the mirror reads what the font says")
     func selfTest() throws {
         let library = try FreeTypeLibrary()
-        let face = try library.openFace(path: Bundled.path(.regular))
+        let opened = try library.openFace(path: Bundled.path(.regular))
+        let face = try #require(opened)
         try face.verifyABI()
         let font = try Bundled.font()
         #expect(face.unitsPerEm == font.unitsPerEm)
@@ -67,9 +68,9 @@ struct FreeTypeLibraryTests {
         #expect(face.glyphCount == font.glyphCount)
         #expect(face.isFixedWidth && face.isScalable && !face.isBold && !face.isItalic)
         let bold = try library.openFace(path: Bundled.path(.bold))
-        #expect(bold.isBold && !bold.isItalic)
+        #expect(bold?.isBold == true && bold?.isItalic == false)
         let boldItalic = try library.openFace(path: Bundled.path(.boldItalic))
-        #expect(boldItalic.isBold && boldItalic.isItalic)
+        #expect(boldItalic?.isBold == true && boldItalic?.isItalic == true)
     }
 
     @Test("without libfreetype, the error names the library and what to do instead")
@@ -85,13 +86,15 @@ struct FreeTypeLibraryTests {
     @Test("without fontconfig, the font directories are scanned for a monospaced face")
     func directoryScan() throws {
         let library = try FreeTypeLibrary()
-        let discovery = FontDiscovery(library: library, fontconfigSoname: "libfontconfig-absent.so.1",
-                                      directories: [Bundled.directory.path])
+        let discovery = try FontDiscovery(library: library, fontconfigSoname: "libfontconfig-absent.so.1",
+                                          directories: [Bundled.directory.path])
         #expect(!discovery.usesFontconfig)
-        let regular = try #require(discovery.systemFont(.regular))
-        #expect(regular.path == Bundled.path(.regular))
-        let bold = try #require(discovery.systemFont(.bold))
-        #expect(bold.path == Bundled.path(.bold))
+        let regular = try discovery.systemFont(.regular)
+        #expect(regular?.path == Bundled.path(.regular))
+        let bold = try discovery.systemFont(.bold)
+        #expect(bold?.path == Bundled.path(.bold))
+        let boldItalic = try discovery.systemFont(.boldItalic)
+        #expect(boldItalic?.path == Bundled.path(.boldItalic))
         let covering = discovery.fonts(covering: "A")
         #expect(covering.first?.path == Bundled.path(.regular))
         #expect(discovery.fonts(covering: "中").isEmpty)
@@ -100,10 +103,12 @@ struct FreeTypeLibraryTests {
     @Test("fontconfig finds the system's monospaced font", .enabled(if: freeTypeRequired || systemFontRuns))
     func fontconfig() throws {
         let library = try FreeTypeLibrary()
-        let discovery = FontDiscovery(library: library)
+        let discovery = try FontDiscovery(library: library)
         #expect(discovery.usesFontconfig || !freeTypeRequired, "fontconfig did not load")
-        let regular = try #require(discovery.systemFont(.regular))
-        let face = try library.openFace(path: regular.path, index: regular.index)
+        let found = try discovery.systemFont(.regular)
+        let regular = try #require(found)
+        let opened = try library.openFace(path: regular.path, index: regular.index)
+        let face = try #require(opened)
         #expect(face.isFixedWidth, "\(regular.path) is not monospaced")
     }
 }
