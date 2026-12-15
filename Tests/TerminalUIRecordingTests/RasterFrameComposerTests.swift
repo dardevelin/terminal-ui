@@ -307,6 +307,28 @@ struct RasterFrameComposerTests {
         }
     }
 
+    // The Storybook Text page writes "cafe\u{301}": the accent is the
+    // cell's, a cluster of two scalars, and must not be dropped.
+    @Test(arguments: [1, 2])
+    func aCombiningAccentIsDrawnAsThePrecomposedLetter(scale: Int) throws {
+        func row(_ text: String) throws -> RasterFrame {
+            var buffer = CellBuffer(width: 4, height: 1)
+            for (column, character) in text.enumerated() { buffer[column, 0] = Cell(character: character, style: .plain) }
+            return try composer(scale: scale).compose(buffer, windowBackground: nil)
+        }
+        let decomposed = try row("cafe\u{301}"), precomposed = try row("caf\u{E9}"), bare = try row("cafe")
+        #expect(decomposed.missing.isEmpty)
+        #expect(decomposed.canvas.pixelCanvas == precomposed.canvas.pixelCanvas)
+        #expect(decomposed.canvas.pixelCanvas != bare.canvas.pixelCanvas)
+    }
+
+    @Test func aClusterWithAMarkNoFontHasIsABoxAndReported() throws {
+        var buffer = CellBuffer(width: 2, height: 1)
+        buffer[0, 0] = Cell(character: "e\u{331}", style: .plain)
+        let frame = try composer().compose(buffer, windowBackground: nil)
+        #expect(frame.missing.map { Array($0.unicodeScalars) } == [["e", "\u{331}"]])
+    }
+
     @Test func aFallbackFontDrawsWhatTheFirstLacks() throws {
         struct OnlyX: GlyphSource {
             func glyph(_ character: Character, style: FontStyle) -> GlyphBitmap? {

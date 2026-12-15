@@ -134,8 +134,10 @@ extension Synthesis {
 /// Each glyph is drawn once per style at this source's size and kept; a
 /// source for another size (the `@2x` render) is another source.
 ///
-/// A grapheme cluster is drawn as its first scalar's glyph: there is no
-/// shaping, so combining marks and emoji sequences lose all but their base.
+/// There is no shaping. A grapheme cluster is drawn as ``UnshapedCluster``
+/// spells it: a base and a combining mark the font composes as the font's
+/// precomposed letter, else the base with each mark's outline joined to it
+/// where the font's metrics put the mark; an emoji sequence is its base.
 /// How many cells a character takes is the caller's to decide.
 package final class BuiltinGlyphSource: GlyphSource {
     /// A glyph whose outline reaches further than this many ems from its
@@ -144,13 +146,13 @@ package final class BuiltinGlyphSource: GlyphSource {
 
     package let fonts: FontSet
     package let size: GlyphSize
-    /// Keyed by the scalar drawn, not the `Character`: a `Character`
-    /// compares by canonical equivalence, so "é" and "e" + U+0301 are one
-    /// key, but here the first is a glyph of its own and the second an e.
+    /// Keyed by the cluster's scalars, not the `Character`, which compares
+    /// by canonical equivalence: "é" and "e" + U+0301 are one `Character`,
+    /// and a font may draw them differently.
     private var cache: [GlyphKey: GlyphBitmap?] = [:]
 
     private struct GlyphKey: Hashable {
-        let scalar: Unicode.Scalar
+        let scalars: [UInt32]
         let style: FontStyle
     }
 
@@ -159,34 +161,57 @@ package final class BuiltinGlyphSource: GlyphSource {
         self.size = size
     }
 
-    /// How many scalars and styles have been asked for, drawn or not.
+    /// How many clusters and styles have been asked for, drawn or not.
     var cachedGlyphCount: Int { cache.count }
 
     package func glyph(_ character: Character, style: FontStyle) -> GlyphBitmap? {
-        guard let scalar = character.unicodeScalars.first else { return nil }
-        let key = GlyphKey(scalar: scalar, style: style)
+        let key = GlyphKey(scalars: character.unicodeScalars.map(\.value), style: style)
         if let cached = cache[key] { return cached }
-        let drawn = draw(scalar, style: style)
+        let drawn = draw(character, style: style)
         cache[key] = drawn
         return drawn
     }
 
-    private func draw(_ scalar: Unicode.Scalar, style: FontStyle) -> GlyphBitmap? {
+    /// The style's faces in turn, best first, each asked for every
+    /// spelling: a bold file's e and acute beat a regular é made bold.
+    private func draw(_ character: Character, style: FontStyle) -> GlyphBitmap? {
+        let spellings = UnshapedCluster.spellings(of: character)
         for (font, synthesis) in fonts.faces(for: style) {
-            guard let glyph = font.glyphID(for: scalar) else { continue }
-            // A glyph the font maps but cannot read is as good as missing.
-            return try? Self.draw(glyph: glyph, of: font, size: size, synthesis: synthesis)
+            for spelling in spellings {
+                let glyphs = spelling.compactMap(font.glyphID)
+                guard glyphs.count == spelling.count, let base = glyphs.first else { continue }
+                // A glyph the font maps but cannot read is as good as missing.
+                return try? Self.draw(glyph: base, marks: Array(glyphs.dropFirst()), of: font, size: size,
+                                      synthesis: synthesis)
+            }
         }
         return nil
     }
 
-    static func draw(glyph: Int, of font: TrueTypeFont, size: GlyphSize,
+    /// Glyph `glyph`, with each of `marks` joined to its outline at
+    /// ``UnshapedCluster/markOrigin(baseAdvance:markAdvance:)`` in font
+    /// units, drawn once: the font's precomposed letters are outlines
+    /// joined the same way.
+    static func draw(glyph: Int, marks: [Int] = [], of font: TrueTypeFont, size: GlyphSize,
                      synthesis: Synthesis) throws(FontError) -> GlyphBitmap? {
-        let outline = try font.outline(ofGlyph: glyph)
+        var outline = try font.outline(ofGlyph: glyph)
+        let advance = try font.advanceWidth(ofGlyph: glyph)
+        for mark in marks {
+            let origin = UnshapedCluster.markOrigin(baseAdvance: advance, markAdvance: try font.advanceWidth(ofGlyph: mark))
+            for contour in try font.outline(ofGlyph: mark).contours {
+                outline.append(contour: contour.map { OutlinePoint($0.x + origin, $0.y, onCurve: $0.isOnCurve) })
+            }
+        }
         let limit = maximumExtentInEms * font.unitsPerEm
         guard outline.points.allSatisfy({ abs($0.x) <= limit && abs($0.y) <= limit }) else { return nil }
-        let advance = IntegerMath.roundedDivide(try font.advanceWidth(ofGlyph: glyph) * size.pixelsPerEm * size.scale,
-                                                font.unitsPerEm)
+        return rasterize(outline, of: font, advance: advance, size: size, synthesis: synthesis)
+    }
+
+    /// `outline`, in `font`'s units, drawn at `size` with `synthesis`; the
+    /// bitmap's advance is `advance` font units, rounded to device pixels.
+    static func rasterize(_ outline: GlyphOutline, of font: TrueTypeFont, advance: Int, size: GlyphSize,
+                          synthesis: Synthesis) -> GlyphBitmap {
+        let advance = IntegerMath.roundedDivide(advance * size.pixelsPerEm * size.scale, font.unitsPerEm)
         var device = outline.map { point in
             OutlinePoint(IntegerMath.roundedDivide(point.x * size.fixedPixelsPerEm, font.unitsPerEm),
                          IntegerMath.roundedDivide(point.y * size.fixedPixelsPerEm, font.unitsPerEm),
