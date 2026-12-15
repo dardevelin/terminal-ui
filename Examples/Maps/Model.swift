@@ -57,6 +57,9 @@ final class MapsModel {
     let trip: TripModel
     /// The location `--location` named, started once the app is drawn.
     let launchLocation: LocationSpec?
+    /// The moment place cards read opening hours at, when the launch
+    /// pinned one.
+    let clock: Date?
     var panel: Panel?
     var isDark = true
     /// Whether the map stands up — its buildings, and the sample town's
@@ -136,6 +139,7 @@ final class MapsModel {
     init(launch: LaunchOptions) {
         trip = TripModel(replaySpeed: launch.replaySpeed)
         launchLocation = launch.location
+        clock = launch.clock
         packStore = RegionPackStore(directory: launch.packsDirectory ?? RegionPackStore.defaultDirectory())
         let packs = ((try? packStore.list()) ?? []).map(PackRow.init)
         let chosen = (try? Backend.make(launch.backend, pack: packs.first?.pack, details: launch.details))

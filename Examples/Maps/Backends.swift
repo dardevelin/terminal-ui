@@ -117,6 +117,9 @@ struct LaunchOptions {
     var location: LocationSpec?
     /// How many times faster than recorded a GPX replay plays.
     var replaySpeed = 1.0
+    /// The moment place cards read opening hours at, when pinned; the
+    /// wall clock's otherwise.
+    var clock: Date?
 
     /// The location and replay speed when `--location` and
     /// `--replay-speed` are not given: the PTY harness cannot pass
@@ -128,6 +131,11 @@ struct LaunchOptions {
     /// apart from the user's own regions.
     static let packsVariable = "TERMINALUI_MAPS_PACKS"
 
+    /// Pins the moment place cards read opening hours at, as an ISO 8601
+    /// instant (`2026-06-03T10:08:00Z`), read in the local time zone: a
+    /// recording made again says the same of whether a place is open.
+    static let clockVariable = "TERMINALUI_MAPS_CLOCK"
+
     /// `--backend osm|apple|offline|sample`, `--packs DIR`, `--details nominatim|overpass`,
     /// `--location gpx:PATH|gpsd[:HOST:PORT]|nmea:tcp:HOST:PORT|nmea:udp[:PORT]|corelocation|here|none`
     /// and `--replay-speed N`; anything else is left alone.
@@ -137,6 +145,7 @@ struct LaunchOptions {
         options.packsDirectory = environment[packsVariable].map { URL(fileURLWithPath: $0) }
         options.location = environment[locationVariable].flatMap(LocationSpec.init)
         options.replaySpeed = environment[replaySpeedVariable].flatMap(Double.init) ?? options.replaySpeed
+        options.clock = environment[clockVariable].flatMap { try? Date($0, strategy: .iso8601) }
         var remaining = arguments.dropFirst().makeIterator()
         while let argument = remaining.next() {
             switch argument {
