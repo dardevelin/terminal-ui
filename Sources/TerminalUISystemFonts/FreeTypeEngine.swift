@@ -3,7 +3,9 @@ import TerminalUIRaster
 
 /// FreeType's glyphs: fontconfig's monospaced font, font files, or the
 /// cascade, drawn unhinted with grayscale anti-aliasing. FreeType does no
-/// shaping, so a cluster is drawn as its first scalar's glyph.
+/// shaping, so a cluster is drawn as ``UnshapedCluster`` spells it, as the
+/// builtin engine draws it: a precomposed letter, else a base and its
+/// marks; an emoji sequence is its first scalar's glyph.
 final class FreeTypeEngine: SystemFontEngine {
     let name: String
     let cellAdvance: (units: Int, unitsPerEm: Int)?
@@ -66,19 +68,19 @@ final class FreeTypeEngine: SystemFontEngine {
     }
 
     func glyph(_ character: Character, style: FontStyle) -> GlyphBitmap? {
-        guard let scalar = character.unicodeScalars.first else { return nil }
+        let spellings = UnshapedCluster.spellings(of: character)
         switch source {
         case .family(let regular, let bold, let italic, let boldItalic):
             for (face, synthesis) in style.faces(regular: regular, bold: bold, italic: italic, boldItalic: boldItalic) {
-                guard let index = face.glyphIndex(scalar) else { continue }
-                return face.draw(index, synthesis: synthesis)
+                guard let glyphs = face.glyphs(for: spellings) else { continue }
+                return face.draw(glyphs, synthesis: synthesis)
             }
             return nil
         case .cascade(let discovery):
             for location in discovery.fonts(covering: character) {
-                guard let face = cascadeFace(location), let index = face.glyphIndex(scalar) else { continue }
+                guard let face = cascadeFace(location), let glyphs = face.glyphs(for: spellings) else { continue }
                 // A colour face is drawn as itself; there is no bold emoji.
-                return face.draw(index, synthesis: face.hasColour ? [] : Synthesis(style))
+                return face.draw(glyphs, synthesis: face.hasColour ? [] : Synthesis(style))
             }
             return nil
         }
@@ -97,6 +99,18 @@ final class FreeTypeEngine: SystemFontEngine {
             : "no font under \(discovery.directories.joined(separator: ", ")), and fontconfig is not installed"
         return SystemFontError("this system has no font to draw with (\(looked)): install one, such as"
             + " fonts-dejavu-core, or render with --font bundled")
+    }
+}
+
+extension FreeTypeFace {
+    /// The glyphs of the first of `spellings` this face can draw whole:
+    /// every scalar mapped, and marks only on a face whose outlines move.
+    func glyphs(for spellings: [[Unicode.Scalar]]) -> [UInt32]? {
+        for spelling in spellings where spelling.count == 1 || drawsMarks {
+            let glyphs = spelling.compactMap(glyphIndex)
+            if !glyphs.isEmpty, glyphs.count == spelling.count { return glyphs }
+        }
+        return nil
     }
 }
 #endif

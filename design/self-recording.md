@@ -194,6 +194,22 @@ are deduplicated. `--svg-embed-font` embeds the configured font as a `data:`
   `system` (cascade, then tofu), `box` (a hollow rect, warned with code points
   and frames), `fail` (exit non-zero). Docs renders use `fail`. A glyph wider
   than its cells is scaled to fit.
+- Clusters, in the engines that do not shape (builtin, FreeType;
+  `UnshapedCluster`): a base and combining marks (general category Mn or
+  Me, not default-ignorable) are drawn as their canonical composition when
+  the font maps it — e + U+0301 is the font's é — else as written, each
+  mark's outline joined to the base's so that it ends on the pen the base
+  leaves (origin = base advance − mark advance, HarfBuzz's placement when
+  no GPOS positions marks). JetBrains Mono's marks have no advance and draw
+  left of their origin; its own é puts the acute 610 units right, its
+  600-unit advance and a 10-unit GPOS nudge, so the pen alone is within
+  0.2 px at 15 px. A mark the font lacks makes the glyph missing, for the
+  policy. Anything else (an emoji sequence, a variation selector, an Indic
+  spacing mark) is its first scalar. The composition is the standard
+  library's (`String._nfcCodeUnits`), not Foundation's, so TerminalUIRaster
+  stays pure and the result is the same on macOS and Linux. No GPOS:
+  marks stack on one pen, and a mark over a capital with no precomposed
+  form sits at lowercase height. CoreText shapes clusters itself.
 - Compositing: backgrounds, then shapes, then coverage, blended in sRGB with
   integer maths `(fg·a + bg·(255−a) + 127) / 255`.
 - PNG: RGB for stills, RGBA for cards (transparent canvas, rounded clip, the
@@ -300,7 +316,8 @@ path; if missing, the error names the path and suggests `--font PATH`.
   `CTFontCreateForString` beside the fixed-pitch font and refuses
   `LastResort`, whose placeholder boxes are no glyph.
 - FreeType draws unhinted (`FT_LOAD_NO_HINTING`), as CoreText does, and does
-  no shaping: a cluster is its first scalar, as with the builtin engine.
+  no shaping: a cluster is drawn as the builtin engine draws it (combining
+  marks, below; until then it was its first scalar alone).
   `FT_Outline_EmboldenXY` also moves every point up and right by half its
   strength; the outline is translated back so bold grows evenly, as the
   builtin engine's does (without it, synthesized bold scored 0.66 against the

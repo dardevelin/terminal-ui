@@ -36,8 +36,10 @@ package struct SystemFontError: Error, CustomStringConvertible {
 ///
 /// Each glyph is drawn once per style at this source's size and kept. On
 /// macOS a grapheme cluster is shaped as one glyph (an emoji with a skin
-/// tone, a flag); FreeType does no shaping, so on Linux it is drawn as its
-/// first scalar's glyph, as the builtin engine draws it.
+/// tone, a flag, a letter and its accents). FreeType does no shaping, so
+/// on Linux a cluster is drawn as ``UnshapedCluster`` spells it, as the
+/// builtin engine draws it: the precomposed letter, else the base with its
+/// marks over it; an emoji sequence is its first scalar's glyph.
 package final class SystemGlyphSource: GlyphSource {
     /// What the source draws with.
     package enum Font: Hashable, Sendable, CustomStringConvertible {
@@ -114,6 +116,36 @@ protocol SystemFontEngine {
 }
 
 extension GlyphBitmap {
+    /// `mark` drawn over this glyph, both placed on one pen: one image
+    /// around both, the coverage of ink over ink combined as the same
+    /// colour drawn twice, `a + b·(255 − a) / 255`, as the composer
+    /// combines a shape's marks. The advance stays this glyph's. Only
+    /// coverage is joined; a colour image is returned as it is.
+    func overlaid(by mark: GlyphBitmap) -> GlyphBitmap {
+        guard case .coverage(let beneath) = pixels, case .coverage(let above) = mark.pixels else { return self }
+        guard mark.width > 0, mark.height > 0 else { return self }
+        guard width > 0, height > 0 else {
+            return GlyphBitmap(width: mark.width, height: mark.height, left: mark.left, top: mark.top,
+                               advance: advance, pixels: mark.pixels)
+        }
+        let full = Int(UInt8.max)
+        let left = min(left, mark.left), top = min(top, mark.top)
+        let newWidth = max(self.left + width, mark.left + mark.width) - left
+        let newHeight = max(self.top + height, mark.top + mark.height) - top
+        var joined = [UInt8](repeating: 0, count: newWidth * newHeight)
+        for (image, coverage) in [(self, beneath), (mark, above)] {
+            for y in 0..<image.height {
+                for x in 0..<image.width {
+                    let index = (image.top + y - top) * newWidth + image.left + x - left
+                    let (under, over) = (Int(joined[index]), Int(coverage[y * image.width + x]))
+                    joined[index] = UInt8(under + (over * (full - under) + full / 2) / full)
+                }
+            }
+        }
+        return GlyphBitmap(width: newWidth, height: newHeight, left: left, top: top, advance: advance,
+                           pixels: .coverage(joined))
+    }
+
     /// The bitmap cut to the pixels that have ink — coverage, or alpha for
     /// colour — so a glyph drawn into a padded image reports where its ink
     /// is; no ink at all leaves an empty image at the pen.

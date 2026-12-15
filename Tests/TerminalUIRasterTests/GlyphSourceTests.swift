@@ -55,15 +55,72 @@ struct BuiltinGlyphSourceTests {
     }
 
     // Swift's Character equality is canonical equivalence, so the two
-    // spellings of é are one Character; drawn first or second, each is
-    // still drawn from its own first scalar.
-    @Test("a grapheme cluster draws its first scalar")
-    func graphemeCluster() throws {
+    // spellings of é are one Character, and the cache must not take one
+    // for the other: each is asked for first in turn.
+    @Test("a base and a mark the font composes draw as the font's precomposed glyph", arguments: FontStyle.allCases)
+    func canonicalComposition(style: FontStyle) throws {
+        for decomposedFirst in [true, false] {
+            let source = BuiltinGlyphSource(fonts: try BundledFont.fontSet(), size: GlyphSize(pixelsPerEm: 15))
+            let spellings: [Character] = decomposedFirst ? ["e\u{301}", "\u{E9}"] : ["\u{E9}", "e\u{301}"]
+            let first = try #require(source.glyph(spellings[0], style: style))
+            let second = try #require(source.glyph(spellings[1], style: style))
+            #expect(first == second, "\(style)")
+            #expect(first != source.glyph("e", style: style))
+        }
+        // Marks out of canonical order compose as they would in order:
+        // ệ is e, dot below (class 220), circumflex (class 230).
         let source = BuiltinGlyphSource(fonts: try BundledFont.fontSet(), size: GlyphSize(pixelsPerEm: 15))
-        let precomposed = source.glyph("\u{E9}", style: .regular)
-        let decomposed = source.glyph("e\u{301}", style: .regular)
-        #expect(decomposed == source.glyph("e", style: .regular))
-        #expect(decomposed != precomposed)
+        let precomposed = try #require(source.glyph("\u{1EC7}", style: style))
+        #expect(source.glyph("e\u{302}\u{323}", style: style) == precomposed)
+    }
+
+    // JetBrains Mono's marks have no advance and draw left of their
+    // origin, over the glyph before them: its own é is e with the acute's
+    // outline 610 units right, its advance plus a 10-unit nudge.
+    @Test("a mark with no precomposed form is drawn over its base, on the pen the base leaves")
+    func markOverItsBase() throws {
+        let fonts = try BundledFont.fontSet()
+        let source = BuiltinGlyphSource(fonts: fonts, size: GlyphSize(pixelsPerEm: 15))
+        let base = try #require(source.glyph("q", style: .regular))
+        let accented = try #require(source.glyph("q\u{301}", style: .regular))
+        #expect(accented.advance == base.advance)
+        #expect(accented.top < base.top - 1, "the acute's ink is above the q")
+        #expect(accented.left >= 0 && accented.left + accented.width <= base.advance,
+                "the acute lands in the q's own cell: \(accented.left)…\(accented.left + accented.width)")
+
+        let below = try #require(source.glyph("x\u{323}", style: .regular))
+        let plain = try #require(source.glyph("x", style: .regular))
+        #expect(below.top + below.height > plain.top + plain.height + 1, "the dot is below the baseline")
+
+        // Drawn as the font's outlines joined: the q's and the acute's
+        // moved by the q's advance, rasterized once.
+        let font = fonts.regular
+        let q = try #require(font.glyphID(for: "q")), acute = try #require(font.glyphID(for: "\u{301}"))
+        var outline = try font.outline(ofGlyph: q)
+        let shift = try font.advanceWidth(ofGlyph: q) - font.advanceWidth(ofGlyph: acute)
+        for contour in try font.outline(ofGlyph: acute).contours {
+            outline.append(contour: contour.map { OutlinePoint($0.x + shift, $0.y, onCurve: $0.isOnCurve) })
+        }
+        let expected = BuiltinGlyphSource.rasterize(outline, of: font, advance: try font.advanceWidth(ofGlyph: q),
+                                                    size: GlyphSize(pixelsPerEm: 15), synthesis: [])
+        #expect(accented == expected)
+    }
+
+    @Test("a cluster with a mark the font lacks has no glyph, so the missing-glyph policy decides")
+    func missingMark() throws {
+        let source = BuiltinGlyphSource(fonts: try BundledFont.fontSet(), size: GlyphSize(pixelsPerEm: 15))
+        #expect(source.glyph("e\u{331}", style: .regular) == nil, "JetBrains Mono has no macron below")
+        #expect(source.glyph("e\u{301}\u{331}", style: .regular) == nil)
+        #expect(source.glyph("e\u{331}", style: .bold) == nil)
+    }
+
+    // An emoji sequence needs a shaping engine; without one the cluster
+    // is its base, a variation selector or keycap included.
+    @Test("an emoji sequence draws its first scalar, as before")
+    func emojiSequence() throws {
+        let source = BuiltinGlyphSource(fonts: try BundledFont.fontSet(), size: GlyphSize(pixelsPerEm: 15))
+        #expect(source.glyph("1\u{FE0F}\u{20E3}", style: .regular) == source.glyph("1", style: .regular))
+        #expect(source.glyph("\u{2764}\u{FE0F}", style: .regular) == source.glyph("\u{2764}", style: .regular))
         #expect(source.glyph("\u{1F44D}\u{1F3FD}", style: .regular) == nil)
     }
 
@@ -148,5 +205,25 @@ struct BuiltinGlyphSourceTests {
         print("drew \(drawn) glyphs (printable ASCII, regular and bold) at 15 px in \(elapsed) of processor time")
         #expect(drawn == 2 * 95)
         #expect(elapsed < .seconds(1))
+    }
+}
+
+@Suite("An unshaped cluster's spellings")
+struct UnshapedClusterTests {
+    @Test("a base and its marks: composed first, then as written; anything else: its first scalar")
+    func spellings() {
+        #expect(UnshapedCluster.spellings(of: "e\u{301}") == [["\u{E9}"], ["e", "\u{301}"]])
+        #expect(UnshapedCluster.spellings(of: "\u{E9}") == [["\u{E9}"]])
+        // NFC reorders by combining class before it composes.
+        #expect(UnshapedCluster.spellings(of: "q\u{301}\u{323}") == [["q", "\u{323}", "\u{301}"], ["q", "\u{301}", "\u{323}"]])
+        // A singleton decomposition is not applied to a lone scalar.
+        #expect(UnshapedCluster.spellings(of: "\u{212B}") == [["\u{212B}"]])
+        // Conjoining jamo compose to their syllable; uncomposed, they are
+        // letters, not marks, and fall back to the first.
+        #expect(UnshapedCluster.spellings(of: "\u{1100}\u{1161}") == [["\u{AC00}"], ["\u{1100}"]])
+        #expect(UnshapedCluster.spellings(of: "1\u{FE0F}\u{20E3}") == [["1"]])
+        #expect(UnshapedCluster.spellings(of: "\u{1F44D}\u{1F3FD}") == [["\u{1F44D}"]])
+        #expect(UnshapedCluster.spellings(of: "\u{1F468}\u{200D}\u{1F469}") == [["\u{1F468}"]])
+        #expect(UnshapedCluster.spellings(of: "\u{20}\u{20E3}") == [[" ", "\u{20E3}"]])
     }
 }

@@ -182,6 +182,9 @@ final class FreeTypeFace {
     var isScalable: Bool { faceFlags & FreeTypeConstant.faceScalable != 0 }
     var isFixedWidth: Bool { faceFlags & FreeTypeConstant.faceFixedWidth != 0 }
     var hasColour: Bool { faceFlags & FreeTypeConstant.faceColor != 0 }
+    /// Whether a combining mark can be drawn over a base: only an outline
+    /// can be moved to where the mark goes.
+    var drawsMarks: Bool { isScalable && !hasColour }
     var isBold: Bool { styleFlags & FreeTypeConstant.styleBold != 0 }
     var isItalic: Bool { styleFlags & FreeTypeConstant.styleItalic != 0 }
     var familyName: String {
@@ -253,10 +256,31 @@ final class FreeTypeFace {
         return flags
     }
 
+    /// Glyph `glyphs[0]` with each glyph after it drawn as a combining
+    /// mark over it, its outline moved to
+    /// ``UnshapedCluster/markOrigin(baseAdvance:markAdvance:)`` before it
+    /// is rendered, as the builtin engine joins a mark's outline to its
+    /// base's. A face of bitmap strikes has no outline to move, and draws
+    /// no marks.
+    func draw(_ glyphs: [UInt32], synthesis: Synthesis) -> GlyphBitmap? {
+        guard let base = glyphs.first, glyphs.count == 1 || drawsMarks,
+              var drawn = draw(base, synthesis: synthesis) else { return nil }
+        guard glyphs.count > 1 else { return drawn }
+        guard let baseAdvance = unscaledAdvance(base) else { return nil }
+        for mark in glyphs.dropFirst() {
+            guard let markAdvance = unscaledAdvance(mark) else { return nil }
+            let origin = UnshapedCluster.markOrigin(baseAdvance: baseAdvance, markAdvance: markAdvance)
+            let shift = IntegerMath.roundedDivide(origin * pixelsPerEm * FreeTypeConstant.subpixelsPerPixel, unitsPerEm)
+            guard let ink = draw(mark, synthesis: synthesis, shift: shift) else { return nil }
+            drawn = drawn.overlaid(by: ink)
+        }
+        return drawn
+    }
+
     /// Glyph `index` at the face's size, `synthesis` applied the builtin
     /// engine's way: a shear of its slant, and each side of every stroke
-    /// moved out by its emboldening.
-    func draw(_ index: UInt32, synthesis: Synthesis) -> GlyphBitmap? {
+    /// moved out by its emboldening; then moved right by `shift`, in 26.6.
+    func draw(_ index: UInt32, synthesis: Synthesis, shift: Int = 0) -> GlyphBitmap? {
         let functions = library.functions
         if synthesis.contains(.italic), isScalable {
             let slant = (SyntheticStyle.slantNumerator * FreeTypeConstant.fixedOne + SyntheticStyle.slantDenominator / 2)
@@ -269,17 +293,18 @@ final class FreeTypeFace {
         }
         guard functions.loadGlyph(face, index, loadFlags) == 0, let slot else { return nil }
         if slotField(slot, FreeTypeABI.glyphSlot.offset(of: "format"), as: UInt32.self) == FreeTypeConstant.formatOutline {
+            let outline = slot + FreeTypeABI.glyphSlot.offset(of: "outline")
             if synthesis.contains(.bold) {
                 // The strength is how much wider the outline grows: two of
                 // the builtin engine's per-side offsets, in 26.6.
                 let strength = 2 * pixelsPerEm * FreeTypeConstant.subpixelsPerPixel / SyntheticStyle.emboldenDivisor
-                let outline = slot + FreeTypeABI.glyphSlot.offset(of: "outline")
                 _ = functions.outlineEmboldenXY(outline, strength, strength)
                 // EmboldenXY moves every point up and right by half the
                 // strength as well, keeping the ink's lower left where it
                 // was (ftoutln.c); the builtin engine grows it evenly.
                 functions.outlineTranslate(outline, -strength / 2, -strength / 2)
             }
+            if shift != 0 { functions.outlineTranslate(outline, shift, 0) }
             guard functions.renderGlyph(slot, FreeTypeConstant.renderNormal) == 0 else { return nil }
         }
         guard var glyph = bitmap(in: slot) else { return nil }
