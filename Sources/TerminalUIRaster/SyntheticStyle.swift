@@ -1,18 +1,20 @@
 /// Bold and italic for a family without those files, made from the
 /// regular outline the way FreeType's FT_GlyphSlot_Embolden and
 /// FT_GlyphSlot_Oblique make them, in integers. Outlines here are 24.8
-/// device pixels, y up, before the rasterizer flips them.
-enum SyntheticStyle {
+/// device pixels, y up, before the rasterizer flips them. The system
+/// engines synthesize by the same amounts, so a family without a bold or
+/// italic file looks alike whichever engine draws it.
+package enum SyntheticStyle {
     /// A 12° slant, FreeType's oblique angle: tan 12° ≈ 0.21256, and 17/80
     /// is 0.2125, within 1/16 px of it across a 15 px em's whole height.
-    static let slantNumerator = 17
-    static let slantDenominator = 80
+    package static let slantNumerator = 17
+    package static let slantDenominator = 80
 
     /// Each side of every stroke moves out by 1/32 em, so a stem gains 1/16
     /// em, about the step from JetBrains Mono's Regular to its Bold. The
     /// advance stays: a cell's width is fixed, and the ink grows evenly
     /// about where it was.
-    static let emboldenDivisor = 32
+    package static let emboldenDivisor = 32
 
     /// Unit vectors in 16.16 fixed point.
     private static let unit = 1 << 16
