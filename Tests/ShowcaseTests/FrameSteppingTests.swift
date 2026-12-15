@@ -42,6 +42,23 @@ import Testing
         #expect(state.elapsed(at: Self.launch) == 3 * Self.interval)
     }
 
+    @Test func aSteppedFilmAtItsOwnFrameRateLandsOnItsFrames() {
+        let interval = 0.06
+        let state = ShowcaseState(programme: [.scene], look: .dark, start: Self.launch, frameInterval: interval)
+        state.togglePause(now: Self.launch)
+        for frame in 1...300 {
+            state.stepFrame(by: 1)
+            #expect(state.elapsed(at: Self.launch) == Double(frame) * interval, "frame \(frame)")
+        }
+    }
+
+    @Test func theLaunchReadsTheFrameRate() {
+        #expect(Launch.frameInterval(environment: [:]) == ShowcaseView.frameInterval)
+        #expect(Launch.frameInterval(environment: [Launch.frameRateVariable: "12.5"]) == 0.08)
+        #expect(Launch.frameInterval(environment: [Launch.frameRateVariable: "0"]) == ShowcaseView.frameInterval)
+        #expect(Launch.frameInterval(environment: [Launch.frameRateVariable: "fast"]) == ShowcaseView.frameInterval)
+    }
+
     @Test func thePinnedClockShowsItsTimeAtTheProgrammesStart() {
         let pinned = Date(timeIntervalSince1970: 36_510)
         let state = ShowcaseState(programme: [.canvas], look: .dark, start: Self.launch, clockStart: pinned)

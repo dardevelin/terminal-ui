@@ -24,6 +24,10 @@ import TerminalUI
 // at the programme's start (an ISO 8601 instant, read in the local time
 // zone), so it draws the same time too.
 //
+// TERMINALUI_SHOWCASE_FRAME_RATE draws the programme at that many frames to
+// its second rather than twenty: a GIF's delays are whole hundredths, so a
+// film takes 100 over a whole number (12.5, 16.67, 20, 25).
+//
 // TERMINALUI_SHOWCASE_PACE plays the chapters slower than life: 0.125 is an
 // eighth of their speed, to watch the motion closely.
 
@@ -58,14 +62,17 @@ final class ShowcaseState {
     /// The time the programme's clock shows at its start, when pinned;
     /// otherwise it shows the wall clock's.
     let clockStart: Date?
+    /// Seconds of the programme between two frames.
+    let frameInterval: Double
 
     init(programme: [Chapter], look: ShowcaseLook, pace: Double = 1, start: Date = Date(),
-         clockStart: Date? = nil) {
+         clockStart: Date? = nil, frameInterval: Double = ShowcaseView.frameInterval) {
         self.programme = programme.isEmpty ? Chapter.allCases : programme
         self.look = look
         self.pace = pace > 0 && pace.isFinite ? pace : 1
         self.start = start
         self.clockStart = clockStart
+        self.frameInterval = frameInterval > 0 && frameInterval.isFinite ? frameInterval : ShowcaseView.frameInterval
     }
 
     var isPaused: Bool { heldAt != nil }
@@ -111,8 +118,8 @@ final class ShowcaseState {
     /// thousandth step lands where the timeline's thousandth frame does.
     func stepFrame(by frames: Int, now: Date = Date()) {
         let held = elapsed(at: now)
-        let frame = Int((held / ShowcaseView.frameInterval).rounded()) + frames
-        heldAt = Double(frame) * ShowcaseView.frameInterval
+        let frame = Int((held / frameInterval).rounded()) + frames
+        heldAt = Double(frame) * frameInterval
     }
 
     /// Start the chapter showing now, or the one `offset` chapters along,
@@ -135,13 +142,15 @@ final class ShowcaseState {
 
 /// What the launch asked for: the chapter from the first argument or from
 /// TERMINALUI_SHOWCASE, every chapter when neither names one; the look from
-/// TERMINALUI_SHOWCASE_THEME, the pace from TERMINALUI_SHOWCASE_PACE and
-/// the clock's pin from TERMINALUI_SHOWCASE_CLOCK.
+/// TERMINALUI_SHOWCASE_THEME, the pace from TERMINALUI_SHOWCASE_PACE, the
+/// clock's pin from TERMINALUI_SHOWCASE_CLOCK and the frame rate from
+/// TERMINALUI_SHOWCASE_FRAME_RATE.
 enum Launch {
     static let chapterVariable = "TERMINALUI_SHOWCASE"
     static let themeVariable = "TERMINALUI_SHOWCASE_THEME"
     static let paceVariable = "TERMINALUI_SHOWCASE_PACE"
     static let clockVariable = "TERMINALUI_SHOWCASE_CLOCK"
+    static let frameRateVariable = "TERMINALUI_SHOWCASE_FRAME_RATE"
 
     static func programme(arguments: [String] = CommandLine.arguments,
                           environment: [String: String] = ProcessInfo.processInfo.environment) -> [Chapter] {
@@ -162,26 +171,37 @@ enum Launch {
     static func clockStart(environment: [String: String] = ProcessInfo.processInfo.environment) -> Date? {
         environment[clockVariable].flatMap { try? Date($0, strategy: .iso8601) }
     }
+
+    /// Seconds between frames at the rate TERMINALUI_SHOWCASE_FRAME_RATE
+    /// names; the twentieth of a second the programme is made for when it
+    /// is unset or not a rate.
+    static func frameInterval(environment: [String: String] = ProcessInfo.processInfo.environment) -> Double {
+        guard let rate = environment[frameRateVariable].flatMap(Double.init), rate > 0, rate.isFinite else {
+            return ShowcaseView.frameInterval
+        }
+        return 1 / rate
+    }
 }
 
 /// The app's one model. `nonisolated(unsafe)`, as Storybook's and Coder's
 /// are: the runtime builds the views that read it, and hands `onEvent` the
 /// keys that change it, on the main actor, and nothing else touches it.
 nonisolated(unsafe) let showcase = ShowcaseState(programme: Launch.programme(), look: Launch.look(),
-                                                 pace: Launch.pace(), clockStart: Launch.clockStart())
+                                                 pace: Launch.pace(), clockStart: Launch.clockStart(),
+                                                 frameInterval: Launch.frameInterval())
 
 /// The chapter showing, built from the timeline's date.
 struct ShowcaseView: TerminalView {
     let state: ShowcaseState
 
-    /// Twenty frames to a second of the programme: smooth to the eye, and
-    /// a third of the bytes of sixty — what keeps a recording of it small.
+    /// Twenty frames to a second of the programme, unless the launch says
+    /// otherwise: smooth to the eye, and a third of the bytes of sixty.
     static let frameInterval = 1.0 / 20.0
 
     var body: some TerminalView {
         let theme = state.look.theme
         let state = state
-        let interval = Self.frameInterval / state.pace
+        let interval = state.frameInterval / state.pace
         return TimelineView(.animation(minimumInterval: interval, paused: state.isPaused)) { context in
             let position = state.position(at: context.date)
             switch position.chapter {
