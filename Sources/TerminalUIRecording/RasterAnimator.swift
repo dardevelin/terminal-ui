@@ -13,8 +13,9 @@ import TerminalUIRaster
 ///   over (disposal 1); a frame that changes nothing adds its time to the
 ///   one before.
 /// - Colours come from ``IndexedPaletteBuilder``: one global table when
-///   every frame's exact colours fit it together, else a local table for
-///   each frame's rectangle, one entry of either kept for transparency.
+///   every frame's exact colours, and every colour its colour glyphs draw,
+///   fit it together, else a local table for each frame's rectangle, one
+///   entry of either kept for transparency.
 ///
 /// Every frame is drawn twice — once to count its pixels for the tables,
 /// once to encode — so no more than two screens of pixels are ever held.
@@ -69,7 +70,10 @@ package struct RasterAnimator {
                 if let pixel { global.add(pixel, count: count) }
             }
         }
-        let globalPalette = global.exactColours.count <= Self.tableCapacity
+        // One table for every frame only when it holds them all exactly:
+        // else each frame's table has room for its own colours, and its
+        // own picture slots for the emoji it shows.
+        let globalPalette = global.fitsExactly(capacity: Self.tableCapacity)
             ? global.build(capacity: Self.tableCapacity, reservingTransparency: true, coordinates: Self.oklab) : nil
 
         var writer = GIFWriter(width: width, height: height, globalPalette: globalPalette?.colours,

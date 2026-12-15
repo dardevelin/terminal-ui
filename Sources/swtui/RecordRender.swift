@@ -12,11 +12,12 @@ private let renderUsage = """
              [--quantum 40ms] [--palette \(RecordingPalette.all.map(\.name).joined(separator: "|"))]
              [--font-size 15] [--line-height 1.2] [--padding 12] [--scale 1|2]   (svg, png, gif)
              [--loop-pause 1.5s]   (svg and gif animations)   [--svg-embed-font]   (svg)
-             [--font bundled|PATH] [--font-bold PATH] [--font-italic PATH] [--font-bold-italic PATH]
-             [--fallback-font PATH]... [--engine auto|builtin] [--missing-glyph system|box|fail]   (png, gif)
+             [--font system|bundled|PATH] [--font-bold PATH] [--font-italic PATH] [--font-bold-italic PATH]
+             [--fallback-font PATH]... [--engine auto|builtin|system] [--missing-glyph system|box|fail]   (png, gif)
     An SVG with --at or --frame is a still; without, it plays the recording
     (or --from to --to) as a CSS animation that loops after --loop-pause.
-    A PNG is a still; a GIF plays and loops as an animated SVG does.
+    A PNG is a still; a GIF plays and loops as an animated SVG does. Their text is drawn in the
+    system's monospaced font by default; --font bundled draws the same bytes on every system.
     Defaults for these flags may be set in the [render] section of .terminalui/terminalui.toml.
     """
 
@@ -155,8 +156,9 @@ func renderCommand(args: [String]) {
     var raster: (fonts: RasterFonts, missingGlyph: MissingGlyphPolicy)?
     if format == .png || format == .gif {
         do throws(RenderSettingsError) {
-            raster = (try RasterFonts(options: options, fallbackFonts: fallbackFonts),
-                      try MissingGlyphPolicy(option: options["--missing-glyph"]))
+            let missingGlyph = try MissingGlyphPolicy(option: options["--missing-glyph"])
+            raster = (try RasterFonts(options: options, fallbackFonts: fallbackFonts, missingGlyph: missingGlyph),
+                      missingGlyph)
         } catch {
             fail("\(error)")
         }
@@ -223,9 +225,14 @@ func renderCommand(args: [String]) {
                 .render(screen.buffer, windowBackground: screen.windowBackground, title: reader.header.app).utf8)
         case .png, .gif:
             guard let raster else { preconditionFailure("a raster format has its fonts") }
+            let glyphs: [any GlyphSource]
+            do throws(RenderSettingsError) {
+                glyphs = try raster.fonts.sources(fontSize: settings.metrics.fontSize, scale: settings.metrics.scale)
+            } catch {
+                fail("\(error)")
+            }
             let composer = RasterFrameComposer(metrics: settings.metrics, palette: palette, padding: settings.padding,
-                                               glyphs: raster.fonts.sources(fontSize: settings.metrics.fontSize,
-                                                                            scale: settings.metrics.scale))
+                                               glyphs: glyphs)
             let drawn: RasterPicture
             if format == .png {
                 let screen = try stillScreen()
@@ -235,7 +242,9 @@ func renderCommand(args: [String]) {
                     .animate(reader, timeline: try clock.timeline(of: reader, range: range))
             }
             do throws(MissingGlyphError) {
-                for warning in try raster.missingGlyph.outcome(of: drawn.missing) + drawn.warnings {
+                let missing = try raster.missingGlyph.outcome(of: drawn.missing,
+                                                              cascadeUnavailable: raster.fonts.cascadeUnavailable)
+                for warning in missing + drawn.warnings {
                     log.warn("\(path): \(warning)")
                 }
             } catch {

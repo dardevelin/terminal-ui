@@ -105,6 +105,45 @@ struct IndexedPaletteBuilderTests {
         #expect(palette.approximations.map(\.pixels).reduce(0, +) == (1...45).reduce(0, +))
     }
 
+    // A colour glyph's pixels — an emoji's — are no terminal colour, and a
+    // picture has thousands: held as exact colours they would crowd every
+    // terminal colour out of the table. They share a few slots of their own,
+    // chosen by median cut.
+    @Test func aPictureSharesThirtyTwoSlotsAndTerminalColoursStayExact() {
+        var builder = IndexedPaletteBuilder()
+        let text = (0..<40).map { RGBA(UInt8($0), 100, 200) }
+        for colour in text { builder.add(.solid(colour), count: 50) }
+        // 500 picture colours, a gradient across red and blue.
+        let picture = (0..<500).map { RGBA(UInt8($0 % 250), 30, UInt8(250 - $0 / 2)) }
+        for colour in picture { builder.add(.picture(colour)) }
+        #expect(!builder.fitsExactly(capacity: 255), "500 picture colours do not fit a table exactly")
+        let palette = builder.build(capacity: 255, reservingTransparency: true, coordinates: srgb)
+        #expect(palette.approximations.isEmpty, "the terminal's colours were approximated")
+        for colour in text { #expect(palette.shown(.solid(colour)) == colour) }
+        let shown = Set(picture.map { palette.shown(.picture($0)) })
+        #expect(shown.count == IndexedPaletteBuilder.pictureSlots, "\(shown.count) colours for the picture")
+        for colour in picture {
+            let standIn = palette.shown(.picture(colour))
+            #expect(abs(Int(standIn.red) - Int(colour.red)) <= 64 && abs(Int(standIn.blue) - Int(colour.blue)) <= 64,
+                    "\(colour) is shown as \(standIn)")
+            _ = palette.index(of: .picture(colour))
+        }
+    }
+
+    @Test func aPictureOfFewColoursKeepsThemExactAndMovesNoTerminalColour() {
+        var builder = IndexedPaletteBuilder()
+        let white = RGBA(255, 255, 255), black = RGBA(0, 0, 0)
+        builder.add(.solid(white), count: 10)
+        builder.add(BlendedPixel(white, over: black, coverage: 128))
+        let picture = [RGBA(250, 200, 0), RGBA(10, 10, 10), white]
+        for colour in picture { builder.add(.picture(colour)) }
+        #expect(builder.fitsExactly(capacity: 255))
+        let palette = builder.build(capacity: 255, reservingTransparency: false, coordinates: srgb)
+        for colour in picture { #expect(palette.shown(.picture(colour)) == colour) }
+        #expect(palette.shown(.solid(white)) == white && palette.shown(.solid(black)) == black)
+        #expect(BlendedPixel.picture(white) != .solid(white) && BlendedPixel.picture(white).colour == white)
+    }
+
     @Test func anEdgeIsShadedInSixteenLevels() {
         #expect(IndexedPaletteBuilder.level(0) == 0)
         #expect(IndexedPaletteBuilder.level(8) == 0 && IndexedPaletteBuilder.level(9) == 1)
@@ -137,7 +176,7 @@ struct BlendCanvasTests {
         canvas.blend(RGBA(255, 0, 0), coverage: 128, x: 0, y: 0)
         #expect(canvas[0, 0] == BlendedPixel(RGBA(255, 0, 0), over: RGBA(128, 128, 128), coverage: 128))
         canvas.composite(premultiplied: RGBA(0, 0, 128, 128), x: 0, y: 0)
-        #expect(canvas[0, 0].isSolid)
+        #expect(canvas[0, 0].isSolid && canvas[0, 0].isPicture)
         // Off the canvas, nothing happens.
         canvas.blend(RGBA(1, 2, 3), coverage: 255, x: 5, y: 0)
         canvas.fill(x: -3, y: -3, width: 2, height: 2, with: RGBA(1, 2, 3))

@@ -8,13 +8,18 @@
 /// A pixel wholly one colour is always held as that colour over itself,
 /// fully covered, so two pixels that look alike compare equal.
 ///
-/// The three are packed in one word — foreground red, green, blue,
-/// background red, green, blue, coverage, from the high byte down — so a
-/// screen of them compares, hashes and copies as integers.
+/// A pixel a colour glyph drew — an emoji's — is a *picture* pixel: its
+/// own colour, no terminal colour and no edge between two, which a palette
+/// may approximate as it does a photograph's (``IndexedPaletteBuilder``).
+///
+/// The three are packed in one word — the picture flag, foreground red,
+/// green, blue, background red, green, blue, coverage, from the high byte
+/// down — so a screen of them compares, hashes and copies as integers.
 package struct BlendedPixel: Hashable, Sendable {
     let bits: UInt64
 
     private enum Shift {
+        static let picture: UInt64 = 56
         static let foreground: UInt64 = 32
         static let background: UInt64 = 8
     }
@@ -34,9 +39,19 @@ package struct BlendedPixel: Hashable, Sendable {
         bits = top.rgb << Shift.foreground | bottom.rgb << Shift.background | UInt64(amount)
     }
 
+    private init(bits: UInt64) { self.bits = bits }
+
     package static func solid(_ colour: RGBA) -> BlendedPixel {
         BlendedPixel(colour, over: colour, coverage: .max)
     }
+
+    /// A colour a colour glyph drew, solid.
+    package static func picture(_ colour: RGBA) -> BlendedPixel {
+        BlendedPixel(bits: solid(colour).bits | 1 << Shift.picture)
+    }
+
+    /// Whether a colour glyph drew the pixel.
+    package var isPicture: Bool { bits >> Shift.picture & 1 == 1 }
 
     package var foreground: RGBA { RGBA(rgb: bits >> Shift.foreground & Self.colourMask) }
     package var background: RGBA { RGBA(rgb: bits >> Shift.background & Self.colourMask) }
@@ -170,8 +185,9 @@ package struct BlendCanvas: Equatable, Sendable {
     }
 
     /// A colour with alpha of its own, premultiplied (Porter and Duff's
-    /// "over", 1984): the pixel becomes the colour it shows, solid, since a
-    /// glyph in colours of its own has no single foreground to shade.
+    /// "over", 1984): the pixel becomes the colour it shows, a picture
+    /// pixel, since a glyph in colours of its own has no single foreground
+    /// to shade.
     package mutating func composite(premultiplied source: RGBA, x: Int, y: Int) {
         guard source.alpha > 0, contains(x, y) else { return }
         let index = y * width + x
@@ -181,8 +197,8 @@ package struct BlendCanvas: Equatable, Sendable {
         func channel(_ top: UInt8, _ bottom: UInt8) -> UInt8 {
             UInt8(min(maximum, Int(top) + (Int(bottom) * remaining + maximum / 2) / maximum))
         }
-        pixels[index] = .solid(RGBA(channel(source.red, beneath.red), channel(source.green, beneath.green),
-                                    channel(source.blue, beneath.blue)))
+        pixels[index] = .picture(RGBA(channel(source.red, beneath.red), channel(source.green, beneath.green),
+                                      channel(source.blue, beneath.blue)))
     }
 
     /// The pixels as the colours they show.
