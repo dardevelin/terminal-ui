@@ -3118,11 +3118,33 @@ def coder_crash_restores_the_terminal(app: Client) -> None:
     raise CaseFailed(f"the terminal was not restored after SIGSEGV: {app.pty_output()[before:][:200]!r}")
 
 
+# How long an app must go without drawing before it counts as idle, and how
+# many such spells it is given to get there.
+QUIET_SPELL_SECONDS = 1.0
+QUIET_SPELL_LOOKS = 30
+
+
+def _drawing_stopped(app: Client) -> None:
+    """Wait until the app draws nothing for a whole quiet spell, counted in
+    looks. A fixed second of startup was a fast machine's: under load the
+    startup frames, and the work behind them, ran into what was measured
+    next."""
+    frame = app.frame_number()
+    for _ in range(QUIET_SPELL_LOOKS):
+        time.sleep(QUIET_SPELL_SECONDS)
+        drawn = app.frame_number()
+        if drawn == frame:
+            return
+        frame = drawn
+    raise CaseFailed(f"the app was still drawing after {QUIET_SPELL_LOOKS} spells of "
+                     f"{QUIET_SPELL_SECONDS}s, at frame {frame}")
+
+
 def idle_costs_nothing(app: Client) -> None:
     """An app with nothing to do sleeps until something happens. Regression:
     an `.onDemand` app — documented as zero CPU when idle — polled every
     millisecond for work, and every app polled for a resize every 16ms."""
-    time.sleep(1.0)
+    _drawing_stopped(app)
     before = app.cpu_seconds()
     time.sleep(4.0)
     used = app.cpu_seconds() - before
@@ -3377,7 +3399,10 @@ def maps_a_business_card_shows_its_hours(app: Client) -> None:
     assert_true("Open now" in text or "Closed" in text, "the card says whether it is open now")
     assert_true("01632 960 112" in text, "and its phone")
 
-    # A business drawn on the map below the card: click its name.
+    # A business drawn on the map below the card: click its name. The card
+    # can land before the tiles of the place it flew to, and on a loaded
+    # machine it did, every time.
+    _maps_settled(app)
     snap = app.cells()
     card_bottom = next(index for index, row in enumerate(snap.rows) if "╰" in row)
     target = None
@@ -3565,6 +3590,15 @@ def _maps_settled(app: Client) -> list[str]:
 
     assert_true(app.wait_until(settled, timeout=30.0), "the map never settled")
     return (last[0] or [])[:-2]
+
+
+def maps_idle_costs_nothing(app: Client) -> None:
+    """A map at rest draws nothing: its timeline runs only while the camera
+    or the traveller moves, and tiles stop landing once loaded. At rest
+    means once they have: on a loaded machine the startup tiles were still
+    landing a second in, and their work was counted as the idle map's."""
+    _maps_settled(app)
+    idle_costs_nothing(app)
 
 
 def maps_3d_view_tips_the_map_and_back(app: Client) -> None:
@@ -4364,9 +4398,7 @@ CASES: list[SmokeCase] = [
     SmokeCase("chat.bot_reply_appears", "Chat", chat_bot_reply_appears),
     SmokeCase("chat.scroll_pins_to_bottom", "Chat", chat_scroll_pins_to_bottom),
     SmokeCase("chat.q_in_empty_prompt_quits", "Chat", chat_q_in_empty_prompt_quits),
-    # A map at rest draws nothing: its timeline runs only while the camera
-    # or the traveller moves, and tiles stop landing once loaded.
-    SmokeCase("maps.idle_costs_nothing", "Maps", idle_costs_nothing,
+    SmokeCase("maps.idle_costs_nothing", "Maps", maps_idle_costs_nothing,
               env=(("TERMINALUI_MAPS_PACKS", "/nonexistent/terminalui-maps-smoke"),)),
     SmokeCase("maps.search_flies_to_a_street_and_zooms", "Maps", maps_search_flies_to_a_street_and_zooms,
               env=(("TERMINALUI_MAPS_PACKS", "/nonexistent/terminalui-maps-smoke"),)),
