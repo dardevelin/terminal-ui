@@ -4123,11 +4123,12 @@ RENDER_TIMEOUT = 120
 
 def storybook_recording_renders_a_mark_as_a_png_and_a_gif(app: Client) -> None:
     """The BrailleCanvas page, recorded with a mark and rendered with
-    `swtui record render --format png --at` at 1× and 2×, is a PNG of the
-    page's cells and the padding at the docs' cell size — 9 × 18 pixels at
-    15 px, 12 of padding, all times the scale — with a braille cell's first
-    dot drawn where the shape geometry puts it (a quarter of the cell
-    across, an eighth down) and the cell's corner left in its background.
+    `swtui record render --format png --at` at 1× and 2× in the bundled
+    font, is a PNG of the page's cells and the padding at the docs' cell
+    size — 9 × 18 pixels at 15 px, 12 of padding, all times the scale —
+    with a braille cell's first dot drawn where the shape geometry puts it
+    (a quarter of the cell across, an eighth down) and the cell's corner
+    left in its background.
     Rendered with `--format gif`, it is a looping GIF of the screen at the
     start and the page, whose last frame is the still but for edges
     shaded in 16 steps."""
@@ -4147,8 +4148,11 @@ def storybook_recording_renders_a_mark_as_a_png_and_a_gif(app: Client) -> None:
 
         def render(*arguments: str) -> bytes:
             output = Path(scratch) / "picture"
+            # The bundled font, as the docs draw: its cell is the 9 × 18
+            # checked below, where a system font's may be a pixel wider.
             result = subprocess.run([str(app.build_dir / "swtui"), "record", "render", str(rec.path), *arguments,
-                                     "-o", str(output)], capture_output=True, text=True, timeout=RENDER_TIMEOUT)
+                                     "--font", "bundled", "-o", str(output)],
+                                    capture_output=True, text=True, timeout=RENDER_TIMEOUT)
             assert_true(result.returncode == 0, f"swtui record render {' '.join(arguments)} failed: {result.stderr}")
             return output.read_bytes()
 

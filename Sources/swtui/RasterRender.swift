@@ -93,7 +93,7 @@ struct RenderSettingsError: Error, CustomStringConvertible {
 /// JetBrains Mono, bundled under `tools/fonts/JetBrainsMono/` in the
 /// checkout swtui was built from, found from this source file's own path:
 /// the font is developer tooling, in no product, so an installed swtui has
-/// no copy of its own. The raster pictures draw with it and
+/// no copy of its own. `--font bundled` draws raster pictures with it, and
 /// `--svg-embed-font` carries it.
 enum BundledFont {
     static let family = "JetBrains Mono"
