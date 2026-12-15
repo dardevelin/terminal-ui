@@ -238,7 +238,7 @@ This layering is the modularity strategy — not backend abstraction.
 | `TerminalUI3D` | TerminalUI | Opt-in 3D in text: `Vector2`, `Vector3`, `Vector4`, `Matrix4`, `Quaternion`; `Mesh` with its primitives, `heightField`, `extrusion(of:)` a `Polygon2D` with holes (ear clipping), and `Text3D` lettering from `DotFont`; `Scene3D` of `Model3D`s, `Material`s, `Light3D`s, a `Camera3D`, `Label3D`s and `Fog3D`; `SceneView` (a scene, or a closure that builds one), placed by `SceneFraming` (`.fit(padding:)` fills the view) and drawn through a `Canvas` by the `SceneRenderer` (package access: TerminalUIMaps draws its buildings with it) — a rasterizer at braille resolution (z-buffer, culling, near-plane clipping, a far plane per sample, perspective-correct attributes), lit once per sample (Blinn–Phong with Schlick's Fresnel) and shaded in Oklab from the theme — as a `ShadingStyle`: `image` (half cells averaged in linear light, edges blended toward a known ground or kept in braille dots over the terminal's own), `image(.dots)`, half-block, braille, hybrid or character ramp, with silhouette and crease outlines; `Turntable` and `CameraTour` for motion. Its DocC catalog is published beside TerminalUI's (`docs.yml`, `check_doc_pages.py`'s `TARGETS`). |
 | `TerminalUIMaps` | TerminalUI, TerminalUIIO, Raster, TerminalUI3D | Opt-in maps in text. `MapView` (SwiftUI MapKit's `Map`) draws a `MapTileStore` through a `MapCamera` (centre, zoom, bearing, pitch; regions and taps in cells; a pitched ground is a homography, `GroundProjection`, that the pointer, the tiles and the drawing share), with `MapContentBuilder` content (`Marker`, `MapPolyline`, `RouteEnds`, `TravellerMarker`) and `MapLayers` from `MapTypeModel`; the internal `MapRenderer` decodes Mapbox Vector Tiles (pure Swift, gzip through TerminalUIIO's inflate and Raster's CRC-32) and draws braille lines, filled areas, placed labels and points of interest through a `Canvas`. The seams are protocols — `MapTileSource`/`EncodedTileSource`, `PlaceSearch`, `RouteProvider`, `PlaceDetails`, `StreetImagery`, `LocationProvider`, `HTTPTransport` — with OpenFreeMap, Nominatim, Overpass, OSRM, raster XYZ (EOX 2016, USGS, AWS Terrain), Panoramax, Mapillary and MapKit (`#if canImport(MapKit)`) backends, each needing a `userAgent` and none on by default, and `SampleTown`'s offline sources. `MapLayers.elevation = .realistic` raises each tile's buildings (OpenMapTiles `render_height`) with TerminalUI3D's `Mesh.extrusion`, chunked per tile and built only where the view reaches (`BuildingScene`, `BuildingTile`), through a `Camera3D` that agrees with the ground projection; with a terrain layer too, the ground is a scene of per-tile meshes coloured by their areas (`TerrainGround`), heights from an `ElevationField` measured from the ground under the centre, and lines, names and markers are lifted onto it and hidden behind it by the scene's depth (`TerrainDrape`, `TerrainProjection`). `NavigationController`/`NavigationSession` follow a route; `NavigationCamera` follows the traveller; `RegionDownloader` and the offline sources keep regions on disk. Its DocC catalog is published beside TerminalUI's. Design and gaps: `design/maps.md`. |
 | `TerminalUIRaster` | — | Internal; not a product. swtui's renderer, and TerminalUIMaps' gzip (CRC-32, `Deflate`). `package` API, pure Swift and integer only, so a picture is the same bytes on every system: `PixelCanvas`, `BlendCanvas` (pixels kept as foreground over background at a coverage), `IndexedPaletteBuilder`, `CRC32`, `Adler32`, `Deflate` (zlib), `PNGWriter`, `LZW`, `GIFWriter`; `TrueTypeFont` (a `glyf` parser), `CoverageRasterizer` (signed-area coverage in 24.8 fixed point, no hinting) and `BuiltinGlyphSource`. The encoders and glyphs the recording renderer draws stills and animations with (`design/self-recording.md`). |
-| `TerminalUIRecording` | TerminalUI, Config, Raster | Internal, swtui-only; not a product. Renders a `.tuirec` recording: `RecordingReader`, `PresentationClock`, `RecordingPalette`, `CellMetrics`, `CastEncoder`, `SVGFrameRenderer` and `SVGAnimationRenderer`, and the raster pictures — `RasterFrameComposer` (a screen into pixels) and `RasterAnimator` (a timeline into a GIF). |
+| `TerminalUIRecording` | TerminalUI, Config, Raster | Internal, swtui-only; not a product. Renders a `.tuirec` recording: `RecordingReader`, `PresentationClock`, `RecordingPalette`, `CellMetrics`, `CastEncoder`, `SVGFrameRenderer` and `SVGAnimationRenderer`, and the raster pictures — `RasterFrameComposer` (a screen into pixels), `RasterAnimator` (a timeline into a GIF), `CardLayout` (a still framed as a tutorial chapter's card) and `FlatSVG` (the logo's filled shapes, read from its SVG and rasterized in integers). |
 
 `swtui` is an executable target (the diagnostic CLI); `Examples/*` are executable
 targets. Test targets exist per library (`TerminalUITests`, `TerminalInkTests`,
@@ -437,6 +437,7 @@ swift run swtui record render <log> --format svg --at LABEL -o OUT   # one scree
 swift run swtui record render <log> --format svg -o OUT   # no --at/--frame: a CSS-animated SVG
 #   [--from L --to L] [--loop-pause 1.5s] [--svg-embed-font] (bundled JetBrains Mono, ~740 KB)
 swift run swtui record render <log> --format png --at LABEL -o OUT   # one screen as a PNG (--scale 2: @2x)
+#   [--png-colours exact|indexed] (indexed: one table, edges in 16 steps) [--card --logo assets/logo.svg]
 swift run swtui record render <log> --format gif -o OUT              # the timeline as a looping GIF
 #   [--from L --to L] [--loop-pause 1.5s] [--quantum 40ms] and the svg flags, plus the text's fonts:
 #   [--font bundled|PATH] [--font-bold PATH] [--font-italic PATH] [--font-bold-italic PATH]
@@ -515,7 +516,13 @@ away), and zips each chapter's last code step into
 to — with chapter 7's as `build-a-task-list.zip`, the finished sample the
 landing page offers. The steps themselves are the single source of truth.
 `tools/scripts/record_media.py` makes every picture the tutorials show from
-those same steps, so after changing a step, re-record its preview. The
+those same steps, so after changing a step, re-record its preview
+(`record_media.py previews --only STEP`): the app recorded over its socket
+by the check's own driver, the log kept in `assets/recordings/`, the
+preview, its `@2x` and the chapter's card rendered from it by `swtui`.
+`record_media.py render` draws them all again from the logs, with no app
+run — what a renderer, palette or font change needs. The chapter GIFs,
+README, maps and showcase films are still vhs tapes. The
 `--hosting-base-path` is derived from the repo name; don't hardcode it.
 
 **The tutorial code steps are real, compiled-by-the-reader code.** Changing a
@@ -523,8 +530,9 @@ public API means updating the affected `Resources/tasks-*.swift` steps and the
 `.tutorial` files that narrate them, or the course teaches an API that no longer
 exists. `check_tutorial_steps.py` (CI, verify.py) builds every step with
 warnings as errors and drives each through what its captions claim — the
-stages `tools/terminalui/tutorial.py` lists, which also drive the recorded
-previews. A caption that promises new behaviour gets a stage there.
+stages `tools/terminalui/tutorial.py` lists, through its `run_step`, which
+also records the previews: a preview is taken only after its stage's checks
+pass. A caption that promises new behaviour gets a stage there.
 
 ## Code standards
 

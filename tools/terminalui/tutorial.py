@@ -12,18 +12,39 @@ tutorial tells the reader to try, and what the screen then shows, hides, or
 whether the app has quit. One stage of each is the state its preview
 captures, so the picture the tutorial shows and the check of what it says
 are driven by the same keys and cannot drift apart.
+
+``run_step`` is that driver: ``check_tutorial_steps.py`` runs every step
+through it, and ``record_media.py`` records each preview from inside it,
+once the preview's stage has passed its checks.
 """
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence, Union
+from typing import Callable, Optional, Protocol, Sequence, Union
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RESOURCES = REPO_ROOT / "Sources" / "TerminalUI" / "TerminalUI.docc" / "Resources"
+
+# The package every step builds in, debug — the control socket the driver
+# needs is debug-only — and with warnings as errors, as the reader's
+# compiler would show them. The check and the recordings share it, so a
+# recording after a check builds nothing.
+PACKAGE = REPO_ROOT / ".build-tutorial"
+BUILD_DIR = PACKAGE / ".build" / "debug"
+BUILD_FLAGS = ("-Xswiftc", "-warnings-as-errors")
+
+# The window every step runs in, and its preview is recorded at: the steps
+# lay out for about this many cells.
+COLUMNS, ROWS = 94, 26
+# The simulated load takes four seconds; a loaded machine may take longer to
+# draw what follows it.
+LOAD_TIMEOUT_SECONDS = 15.0
+QUIT_TIMEOUT_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -79,9 +100,6 @@ class Step:
         # its files carry no number: tasks-SS-NN, then tasks<N>-SS-NN.
         number = self.name.split("-")[0].removeprefix("tasks")
         return int(number) if number else 1
-
-    def preview_keys(self) -> list[Action]:
-        return [key for stage in self.stages[:self.preview + 1] for key in stage.keys]
 
 
 SEEDS = ("Read the TerminalUI tutorial", "Build a task list", "Ship it")
@@ -228,6 +246,145 @@ STEPS: tuple[Step, ...] = (
 )
 
 
+# MARK: - Driving a step
+
+
+class StageFailed(AssertionError):
+    pass
+
+
+class Driven(Protocol):
+    """What the driver asks of the app it drives: a ``client.Client``."""
+
+    def send_key(self, key: str, *modifiers: str) -> None: ...
+    def send_text(self, text: str) -> None: ...
+    def mouse_click(self, x: int, y: int) -> None: ...
+    def text(self) -> str: ...
+    def contains(self, needle: str) -> bool: ...
+    def wait_until(self, predicate: Callable[["Driven"], bool], timeout: float = ...) -> bool: ...
+    def wait_for_exit(self, timeout: float) -> Optional[int]: ...
+
+
+# Called with the client, the stage's index and the stage, once the stage
+# has passed its checks.
+OnStage = Callable[[Driven, int, Stage], None]
+
+
+def perform(client: Driven, action: Action) -> None:
+    if isinstance(action, Press):
+        client.send_key(action.key, *action.modifiers)
+    elif isinstance(action, Type):
+        client.send_text(action.text)
+    elif isinstance(action, Click):
+        x, y = locate(client.text(), action.text)
+        client.mouse_click(x, y)
+    elif isinstance(action, Loaded):
+        if not client.wait_until(lambda c: c.contains(action.text), timeout=LOAD_TIMEOUT_SECONDS):
+            raise StageFailed(f"the load never showed {action.text!r}")
+
+
+def locate(screen: str, text: str) -> tuple[int, int]:
+    """The column and row of the first place ``text`` is drawn."""
+    for y, row in enumerate(screen.splitlines()):
+        x = row.find(text)
+        if x >= 0:
+            return x, y
+    raise StageFailed(f"nothing to click: {text!r} is not on the screen")
+
+
+def verify(client: Driven, stage: Stage) -> None:
+    if stage.quits:
+        if client.wait_for_exit(QUIT_TIMEOUT_SECONDS) is None:
+            raise StageFailed("the app was still running")
+        return
+    screen = client.text()
+    missing = [text for text in stage.shows if text not in screen]
+    present = [text for text in stage.hides if text in screen]
+    if missing or present:
+        detail = "; ".join(
+            ([f"does not show {missing}"] if missing else [])
+            + ([f"still shows {present}"] if present else []))
+        raise StageFailed(f"{detail}\n{indent(screen)}")
+
+
+def indent(screen: str) -> str:
+    return "\n".join("    " + row.rstrip() for row in screen.splitlines() if row.strip())
+
+
+def launches(step: Step) -> list[list[tuple[int, Stage]]]:
+    """The stages each run of the app goes through: a stage that relaunches
+    starts the next run."""
+    runs: list[list[tuple[int, Stage]]] = [[]]
+    for index, stage in enumerate(step.stages):
+        if stage.relaunch:
+            runs.append([])
+        runs[-1].append((index, stage))
+    return runs
+
+
+def drive(client: Driven, run: Sequence[tuple[int, Stage]], on_stage: Optional[OnStage] = None) -> None:
+    """One run of the app through its stages: each stage's keys, then its
+    checks, then ``on_stage`` — which so sees only a screen that passed.
+    Raises ``StageFailed`` at the first stage that does not."""
+    for index, stage in run:
+        try:
+            for action in stage.keys:
+                perform(client, action)
+            verify(client, stage)
+            if on_stage is not None:
+                on_stage(client, index, stage)
+        except StageFailed as failure:
+            raise StageFailed(f"stage {index + 1}: {failure}") from failure
+        except Exception as exc:  # noqa: BLE001 - the stage's failure, named
+            raise StageFailed(f"stage {index + 1}: {type(exc).__name__}: {exc}") from exc
+
+
+def step_environment(home: str) -> dict[str, str]:
+    """A step's home directory, wherever each system's Foundation looks for
+    it: CFFIXED_USER_HOME on Darwin, where it does not read HOME, and
+    XDG_DATA_HOME on Linux. A step that saves then neither reads a reader's
+    saved tasks nor leaves its own."""
+    return {"HOME": home, "CFFIXED_USER_HOME": home,
+            "XDG_DATA_HOME": f"{home}/.local/share", "XDG_CONFIG_HOME": f"{home}/.config"}
+
+
+def run_step(step: Step, build_dir: Path = BUILD_DIR, env: Optional[dict[str, str]] = None,
+             on_stage: Optional[OnStage] = None) -> Optional[str]:
+    """Drive ``step``'s built executable in ``build_dir`` through every
+    stage, launching it again where a stage relaunches, in a home directory
+    of its own; ``env`` over the environment that sets up. Why it failed,
+    or None when every stage passed.
+
+    The app runs as one being recorded (``inherit_terminal=False``): told it
+    is in a 24-bit xterm, whatever terminal this runs in, so the check sees
+    what a recording draws.
+    """
+    # Imported here: the step list is read by tooling that never spawns.
+    from .runner import AppExitedBadly, spawn_and_connect
+
+    index = 0
+    with tempfile.TemporaryDirectory(prefix="terminalui-tutorial-home-") as home:
+        environment = {**step_environment(home), **(env or {})}
+        try:
+            for run in launches(step):
+                index = run[0][0]
+                with spawn_and_connect(binary_name(step.name), build_dir=str(build_dir), env=environment,
+                                       cwd=home, cols=COLUMNS, rows=ROWS, inherit_terminal=False) as (_, client):
+                    drive(client, run, on_stage)
+                    # The app is checked as it ends, after its last stage.
+                    index = run[-1][0]
+        except StageFailed as failure:
+            return str(failure)
+        except AppExitedBadly as objection:
+            return f"stage {index + 1}: the app ended badly: {objection}"
+        except Exception as exc:  # noqa: BLE001 - a step's failure, reported
+            return f"stage {index + 1}: {type(exc).__name__}: {exc}"
+    return None
+
+
+# MARK: - The package of steps
+
+
 def binary_name(step: str) -> str:
     """The executable a step builds as: its name without dashes, so
     ``tasks2-03-01`` is ``tasks20301``."""
@@ -271,7 +428,7 @@ def write_package(package: Path) -> None:
         "    targets: [\n" + "\n".join(targets) + "\n    ]\n)\n")
 
 
-def build(package: Path, configuration: str, extra: Sequence[str] = ()) -> None:
+def build(package: Path = PACKAGE, configuration: str = "debug", extra: Sequence[str] = BUILD_FLAGS) -> None:
     """Writes the package and builds it; raises on a failed build."""
     write_package(package)
     command = ["swift", "build", "-c", configuration, *extra]

@@ -6,6 +6,34 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **The tutorial's previews and chapter cards are recorded by the framework
+  itself.** `record_media.py previews` drives each code step with the
+  driver the tutorial check uses (`run_step` in
+  `tools/terminalui/tutorial.py`), and records the preview's screen over the
+  app's socket once its stage has passed its checks. A step whose stages do
+  not all pass leaves its pictures as they were. The logs are committed
+  under `assets/recordings/`, and `record_media.py render` draws every
+  preview, its `@2x` and every card from them without running an app, the
+  same bytes on macOS and Linux. Neither vhs nor ImageMagick is needed for
+  these pictures any more; a step recorded again whose pictures come out
+  the same leaves its log alone, so recording twice changes nothing. The
+  previews show the 94 × 26 window the check drives, in the bundled
+  JetBrains Mono, and the pages gain `@2x` versions at about the size the
+  old previews and cards took together.
+- **`swtui record render --card` frames a still as a tutorial chapter's
+  card.** The screen's corners are rounded, it is inset on a transparent
+  canvas, and `--logo assets/logo.svg` puts the fox in its corner. The
+  logo is drawn from its SVG by the framework's own rasterizer, which reads
+  the filled rectangles, circles and polygons the logo is made of and
+  refuses anything else by name.
+- **`swtui record render --png-colours indexed` holds a still's colours in
+  one table, as a GIF's.** Every solid colour and both ends of every
+  anti-aliased edge stay exact, and the edge's shades take up to 16 steps:
+  a screen of text comes to about a third of its truecolour bytes. `exact`
+  stays the default, and `png_colours` sets it in `[render]`.
+
 ## [2.13.0] — 2026-12-05 — Layout, shapes and type erasure
 
 A minor release over 2.12.0. SwiftUI's layout modifiers arrive —

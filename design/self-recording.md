@@ -197,7 +197,8 @@ are deduplicated. `--svg-embed-font` embeds the configured font as a `data:`
   integer maths `(fg·a + bg·(255−a) + 127) / 255`.
 - PNG: RGB for stills, RGBA for cards (transparent canvas, rounded clip, the
   fox rasterised from `assets/logo.svg`), indexed automatically when the
-  palette is exact; `IHDR sRGB PLTE tRNS IDAT IEND`, no `tIME`; adaptive row
+  palette is exact, or by `--png-colours indexed` as a GIF's table (step
+  11); `IHDR sRGB PLTE tRNS IDAT IEND`, no `tIME`; adaptive row
   filters for truecolor, none for indexed. `@2x` is rendered at scale 2.
 - Deflate: LZ77 with a 32 KiB window, hash chains (max 128, deterministic),
   one-step lazy matching; each block the smallest of stored, fixed and dynamic
@@ -313,6 +314,68 @@ it.
   drives, logs and renders, always with `--font bundled --missing-glyph fail
   --palette catppuccin-mocha --font-size 15`.
 
+### As built in step 11 (where it differs from the above)
+
+- `run_step(step, build_dir, env, on_stage)` returns why the step failed,
+  or None. It drives each run through `drive(client, run, on_stage)`: a
+  stage's actions, then its checks, then `on_stage(client, index, stage)`,
+  so a callback only ever sees a screen that passed. An error inside a
+  stage, the callback's included, is reported as that stage's failure. The
+  check now runs its apps with `inherit_terminal=False` too, so it sees
+  what a recording draws; its stages and assertions are unchanged. Both
+  build one debug package, `.build-tutorial/`, with warnings as errors, so
+  a recording after a check builds nothing. The chapter tapes still run
+  the release build in `.build-recordings/tutorial/` until step 12.
+- A preview's log holds one screen: `on_stage` starts a recording at the
+  preview's stage, labelled `preview`, and stops it at once (a recording
+  starts on the screen as it is). The log is handed on only if every
+  stage of the step then passes.
+- A log's times differ from run to run, so a fresh recording is compared
+  by what it draws: its pictures are rendered from it, and if every one is
+  byte for byte the committed file, the committed log stays and nothing is
+  written (`record_media.install`). That is what makes a second run leave
+  `git status` clean; a log is rewritten only when a picture changes.
+- swtui renders from an empty directory of its own, so a developer's
+  `[render]` section cannot change the docs' pictures, with every setting
+  given: `--font bundled --missing-glyph fail --palette catppuccin-mocha
+  --font-size 15 --line-height 1.2 --padding 12 --png-colours indexed`.
+- **Stills are indexed for the docs.** `--png-colours indexed` (default
+  `exact`) holds a PNG's colours as a GIF's: `IndexedPaletteBuilder`'s one
+  table, every solid colour and both ends of every edge exact, an edge's
+  shades in up to 16 steps; when the exact colours alone overflow 256 the
+  still is drawn exact. Truecolour stills of the steps were 3–22 KB at 1×
+  and 5–48 KB at 2×, 1.47 MB in all with the cards; indexed they are 2–9
+  KB and 4–20 KB, and the previews and cards with every `@2x` come to
+  about 610 KB, against the 560 KB the vhs previews and cards (no `@2x`)
+  took. A card stays truecolour RGBA when its rounded corners and the fox
+  overflow the table.
+- **The fox is drawn from `assets/logo.svg` itself.** The logo is filled
+  shapes only (a rounded rectangle, polygons, rectangles, circles; class
+  fills from a `<style>`; one `translate`), so `FlatSVG` reads exactly that
+  subset with a tokenizer of its own (no XML library, which Linux's
+  Foundation would need `FoundationXML` and libxml2 for) and draws each
+  shape through `CoverageRasterizer` in integers: coordinates in
+  thousandths of a user unit, circles and rounded corners as the quadratic
+  arcs `GlyphGeometry`'s discs use. Anything outside the subset — a path,
+  a stroke, another transform, a colour by name — is refused naming it,
+  so a redrawn logo fails its render rather than drawing differently.
+  `CardLayout` keeps ImageMagick's frame: the screen inset 36 px with
+  18 px corners on a transparent canvas, the fox 48 px wide at (2, 0),
+  each times the scale. A card is the screen's size plus the margin, so it
+  grows with the 94 × 26 window (942 × 564 at 1×, from 832 × 532).
+- Budgets (`record_media.BUDGETS`, by name and scale, checked before a
+  picture is written): previews 20 KB at 1× and 40 KB `@2x`, cards 25 KB
+  and 80 KB — about twice the largest today, so a regression to
+  truecolour fails.
+- `record_media.py render [--formats png,svg,cast,gif]`: `png` (the
+  default) draws every committed picture; `svg` (the preview's screen),
+  `cast` and `gif` (the whole log) go to `.build-recordings/media/`.
+  `cards` draws only the cards. `--swtui PATH` renders with a given swtui
+  (a Linux one in Docker), else it is built into `.build-recordings/app`.
+- The previews are recorded at the check's 94 × 26, not the ~80 × 21 vhs
+  fitted into 760 × 460 at its font size, so a preview is 870 × 492 and
+  shows the layout the check asserts on.
+
 ## Tests
 
 - Byte-exact on macOS and Linux (CI runs both): CRC-32/Adler-32 vectors;
@@ -346,7 +409,7 @@ it.
 | 8 | Builtin TrueType parser and rasterizer; JetBrains Mono bundled with licence and hashes; NOTICE, README, CLAUDE.md | 7 | all four files parse; exact coverage tests; hashes checked; licence notices in place |
 | 9 | Raster composer: PNG stills, GIF animation, palette builder, render flags and `[render]` | 4, 5, 7, 8 | raster goldens byte-identical on both systems; the README walk GIF within budget; four-format smoke case |
 | 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` |
-| 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
+| 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | built: tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
 | 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | seven GIFs ≤ 150 KB; input-only chapters re-record with no diff |
 | 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | `record_media.py all` runs with no vhs, ffmpeg or ImageMagick on macOS and in Linux Docker; README and Pages animate; budgets met; CI green |
 
