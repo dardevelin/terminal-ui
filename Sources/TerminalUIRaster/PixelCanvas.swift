@@ -73,6 +73,78 @@ package struct PixelCanvas: Equatable, Sendable {
         precondition(x >= 0 && x < width && y >= 0 && y < height, "(\(x), \(y)) outside \(width)×\(height)")
         return (y * width + x) * Self.bytesPerPixel
     }
+
+    // MARK: - Compositing
+
+    /// `colour` at `coverage` over the pixel at (`x`, `y`): Porter and
+    /// Duff's "over" ("Compositing Digital Images", 1984) on straight
+    /// alpha, in integers rounded to nearest, so a picture built of layers
+    /// is the same bytes on every system. With αs the colour's alpha times
+    /// the coverage and αd the pixel's, αo = αs + αd·(1 − αs) and each
+    /// channel is (Cs·αs + Cd·αd·(1 − αs)) / αo.
+    package mutating func composite(_ colour: RGBA, coverage: UInt8, x: Int, y: Int) {
+        let full = Int(UInt8.max)
+        let sourceAlpha = (Int(colour.alpha) * Int(coverage) + full / 2) / full
+        guard sourceAlpha > 0 else { return }
+        let index = offset(x, y)
+        // Both weights in 255ths of 255ths, so the sum is αo · 255².
+        let sourceWeight = sourceAlpha * full
+        let beneathWeight = Int(bytes[index + 3]) * (full - sourceAlpha)
+        let total = sourceWeight + beneathWeight
+        func channel(_ source: UInt8, _ beneath: UInt8) -> UInt8 {
+            UInt8((Int(source) * sourceWeight + Int(beneath) * beneathWeight + total / 2) / total)
+        }
+        bytes[index] = channel(colour.red, bytes[index])
+        bytes[index + 1] = channel(colour.green, bytes[index + 1])
+        bytes[index + 2] = channel(colour.blue, bytes[index + 2])
+        bytes[index + 3] = UInt8((total + full / 2) / full)
+    }
+
+    /// `colour` over the canvas through `coverage`, whose `left` and `top`
+    /// place it on the canvas; what falls outside the canvas is dropped.
+    package mutating func composite(_ colour: RGBA, coverage bitmap: CoverageBitmap) {
+        let (rows, columns) = overlap(of: bitmap)
+        for row in rows {
+            for column in columns where bitmap[column, row] > 0 {
+                composite(colour, coverage: bitmap[column, row], x: bitmap.left + column, y: bitmap.top + row)
+            }
+        }
+    }
+
+    /// `source`, its top-left corner at (`x`, `y`), over the canvas through
+    /// `mask`, which is placed on the canvas as a coverage bitmap is: a
+    /// pixel of `source` the mask does not reach is not drawn.
+    package mutating func composite(_ source: PixelCanvas, x: Int, y: Int, mask: CoverageBitmap) {
+        let (rows, columns) = overlap(of: mask)
+        for row in rows {
+            for column in columns where mask[column, row] > 0 {
+                let (canvasX, canvasY) = (mask.left + column, mask.top + row)
+                let (sourceX, sourceY) = (canvasX - x, canvasY - y)
+                guard sourceX >= 0, sourceX < source.width, sourceY >= 0, sourceY < source.height else { continue }
+                composite(source[sourceX, sourceY], coverage: mask[column, row], x: canvasX, y: canvasY)
+            }
+        }
+    }
+
+    /// `source`, its top-left corner at (`x`, `y`), over the canvas; what
+    /// falls outside the canvas is dropped.
+    package mutating func composite(_ source: PixelCanvas, x: Int, y: Int) {
+        for row in max(0, -y)..<max(max(0, -y), min(source.height, height - y)) {
+            for column in max(0, -x)..<max(max(0, -x), min(source.width, width - x)) {
+                composite(source[column, row], coverage: .max, x: x + column, y: y + row)
+            }
+        }
+    }
+
+    /// The bitmap's rows and columns that land on the canvas.
+    private func overlap(of bitmap: CoverageBitmap) -> (rows: Range<Int>, columns: Range<Int>) {
+        func span(origin: Int, length: Int, limit: Int) -> Range<Int> {
+            let first = max(0, -origin)
+            return first..<max(first, min(length, limit - origin))
+        }
+        return (span(origin: bitmap.top, length: bitmap.height, limit: height),
+                span(origin: bitmap.left, length: bitmap.width, limit: width))
+    }
 }
 
 /// An image of palette indices, row-major, one byte a pixel: the input to

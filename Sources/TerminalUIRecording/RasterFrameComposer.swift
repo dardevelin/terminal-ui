@@ -265,29 +265,51 @@ enum FigureOutline {
         case .polygon(let points):
             return GlyphOutline(contours: [points.map { OutlinePoint($0.x * fixedPerSubpixel, $0.y * fixedPerSubpixel) }])
         case .circle(let centre, let radius):
-            let quarters = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
-            return GlyphOutline(contours: [quarters.flatMap { quarter in
-                arc(centre: centre, radius: radius, horizontal: quarter.0, vertical: quarter.1,
-                    fromHorizontal: quarter.0 == quarter.1)
-                    .dropLast()
-            }])
+            return GlyphOutline(contours: [circle(centreX: centre.x * fixedPerSubpixel, centreY: centre.y * fixedPerSubpixel,
+                                                  radius: radius * fixedPerSubpixel)])
         case .quarterRing(let centre, let inner, let outer, let quarter):
-            let outerArc = arc(centre: centre, radius: outer, horizontal: quarter.horizontal,
-                               vertical: quarter.vertical, fromHorizontal: true)
-            let innerArc = arc(centre: centre, radius: inner, horizontal: quarter.horizontal,
-                               vertical: quarter.vertical, fromHorizontal: true).reversed()
+            let (cx, cy) = (centre.x * fixedPerSubpixel, centre.y * fixedPerSubpixel)
+            let outerArc = arc(centreX: cx, centreY: cy, radius: outer * fixedPerSubpixel,
+                               horizontal: quarter.horizontal, vertical: quarter.vertical, fromHorizontal: true)
+            let innerArc = arc(centreX: cx, centreY: cy, radius: inner * fixedPerSubpixel,
+                               horizontal: quarter.horizontal, vertical: quarter.vertical, fromHorizontal: true).reversed()
             return GlyphOutline(contours: [outerArc + innerArc])
         }
     }
 
-    /// The quarter of a circle in the quadrant whose offsets from `centre`
-    /// have the signs of `horizontal` and `vertical`, as two quadratic
-    /// Béziers: from the horizontal radius to the vertical one when
-    /// `fromHorizontal`, else the other way, both ends on the curve.
-    private static func arc(centre: SubpixelPoint, radius: Int, horizontal: Int, vertical: Int,
+    /// A circle as one contour of eight quadratic Béziers, all in 24.8.
+    static func circle(centreX: Int, centreY: Int, radius: Int) -> [OutlinePoint] {
+        let quarters = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
+        return quarters.flatMap { quarter in
+            arc(centreX: centreX, centreY: centreY, radius: radius, horizontal: quarter.0, vertical: quarter.1,
+                fromHorizontal: quarter.0 == quarter.1)
+                .dropLast()
+        }
+    }
+
+    /// A rectangle whose corners are quarter circles of `radius`, as one
+    /// contour, all in 24.8; the radius is cut to half the shorter side.
+    static func roundedRectangle(left: Int, top: Int, right: Int, bottom: Int, radius: Int) -> [OutlinePoint] {
+        let radius = min(radius, (right - left) / 2, (bottom - top) / 2)
+        guard radius > 0 else {
+            return [OutlinePoint(left, top), OutlinePoint(right, top), OutlinePoint(right, bottom), OutlinePoint(left, bottom)]
+        }
+        // Clockwise on screen (y down): each corner's arc from the side it
+        // leaves to the side it joins, the straight sides between them.
+        let corners = [(right - radius, bottom - radius, 1, 1), (left + radius, bottom - radius, -1, 1),
+                       (left + radius, top + radius, -1, -1), (right - radius, top + radius, 1, -1)]
+        return corners.flatMap { corner in
+            arc(centreX: corner.0, centreY: corner.1, radius: radius, horizontal: corner.2, vertical: corner.3,
+                fromHorizontal: corner.2 == corner.3)
+        }
+    }
+
+    /// The quarter of a circle in the quadrant whose offsets from the
+    /// centre have the signs of `horizontal` and `vertical`, as two
+    /// quadratic Béziers: from the horizontal radius to the vertical one
+    /// when `fromHorizontal`, else the other way, both ends on the curve.
+    private static func arc(centreX cx: Int, centreY cy: Int, radius r: Int, horizontal: Int, vertical: Int,
                             fromHorizontal: Bool) -> [OutlinePoint] {
-        let r = radius * fixedPerSubpixel
-        let (cx, cy) = (centre.x * fixedPerSubpixel, centre.y * fixedPerSubpixel)
         let tangent = roundedDivision(r * tangentOfAnEighthHalf, fractionOne)
         let diagonal = roundedDivision(r * cosineOfAnEighth, fractionOne)
         let points = [
