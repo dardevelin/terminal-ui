@@ -19,7 +19,7 @@ package struct SystemFontFiles: Hashable, Sendable {
 
 /// Why the system engine could not draw: a message for the person who
 /// asked, naming what to do instead.
-package struct SystemFontError: Error, Equatable, CustomStringConvertible {
+package struct SystemFontError: Error, CustomStringConvertible {
     package let description: String
 
     package init(_ description: String) { self.description = description }
