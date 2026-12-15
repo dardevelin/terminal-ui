@@ -330,11 +330,14 @@ README_WALK = readme("demo", "Storybook", [
     Visit("MorseTicker", dwell=3.0, live=True),
 ])
 
+# F1's stats bar, F2's panel on its graph tree, F2 again for its frame
+# timeline and F3's inspector over it all — the keys a reader presses,
+# sent through the socket as `swtui ctl send-key` sends them.
 README_DEBUG = readme("debug", "Demo", [
-    Beat(live=1.5, label="demo"),
-    Beat([Press("f1")], live=3.0, label="stats"),
-    Beat([Press("f2")], live=3.5, label="panel"),
-    Beat([Press("f2"), Press("f3")], live=3.5, label="inspector"),
+    Beat(live=1.5, label="demo", shows=["Build Pipeline"]),
+    Beat([Press("f1")], live=3.0, label="stats", shows=["dbg", "fps"]),
+    Beat([Press("f2")], live=3.5, label="panel", shows=["GRAPH TREE"]),
+    Beat([Press("f2"), Press("f3")], live=3.5, label="inspector", shows=["FRAME TIMELINE", "chain:"]),
 ])
 
 README_SCENES: tuple[Scene, ...] = (README_WALK, README_DEBUG)

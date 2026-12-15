@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import record_media  # noqa: E402
 from terminalui.cases import run_cases  # noqa: E402
 from terminalui.client import RecordingInfo  # noqa: E402
-from terminalui.scenes import CHAPTER_SCENES, Scene, SceneFailed, SpinMissed  # noqa: E402
+from terminalui.scenes import CHAPTER_SCENES, README_DEBUG, README_WALK, Scene, SceneFailed, SpinMissed  # noqa: E402
 from terminalui.tutorial import RESOURCES, STEPS, Stage, Step  # noqa: E402
 
 
@@ -140,6 +140,8 @@ def every_picture_is_rendered_alike() -> None:
         assert command[:4] == ["swtui", "record", "render", f"logs/{picture.log}.tuirec"], command
         assert command[-2:] == ["-o", "out.png"], command
         for flag, value in zip(settings[::2], settings[1::2]):
+            if flag == "--missing-glyph" and picture.boxes:
+                value = "box"
             assert command[command.index(flag) + 1] == value, (flag, command)
         if picture.output.suffix == ".png":
             assert command[command.index("--at") + 1] == record_media.PREVIEW_MARK, command
@@ -155,6 +157,54 @@ def every_chapter_has_its_film_from_its_scenes_log() -> None:
             # The whole log, as it plays, at 1×.
             assert picture.arguments == ("--format", "gif"), picture
     assert record_media.budget(record_media.Picture("demo-ch1", RESOURCES / "demo-ch1.gif", ())) == 150_000
+
+
+ASSETS = record_media.REPO_ROOT / "assets"
+
+
+def the_readme_and_the_landing_are_drawn_from_their_scenes() -> None:
+    readme = {(picture.log, picture.output, picture.arguments) for picture in record_media.pictures()
+              if picture.output.parent == ASSETS}
+    assert readme == {
+        (README_WALK.name, ASSETS / "demo.gif", ("--format", "gif")),
+        (README_WALK.name, ASSETS / "demo.svg", ("--format", "svg")),
+        (README_DEBUG.name, ASSETS / "debug.gif", ("--format", "gif")),
+    }, readme
+    budgets = {name: record_media.budget(record_media.Picture("x", ASSETS / name, ()))
+               for name in ("demo.gif", "demo.svg", "debug.gif")}
+    assert budgets == {"demo.gif": 2_000_000, "demo.svg": 2_000_000, "debug.gif": 800_000}, budgets
+
+
+def the_readme_shows_its_films_and_the_landing_the_svg_with_the_gif_a_line_away() -> None:
+    readme = (record_media.REPO_ROOT / "README.md").read_text()
+    assert 'src="assets/demo.gif"' in readme and 'src="assets/debug.gif"' in readme
+    landing = (record_media.REPO_ROOT / ".github" / "pages" / "index.html").read_text()
+    assert '<img src="demo.svg"' in landing, "the landing shows the animated SVG"
+    workflow = (record_media.REPO_ROOT / ".github" / "workflows" / "docs.yml").read_text()
+    for name in ("demo.svg", "demo.gif"):
+        assert f"cp assets/{name} docs-site/{name}" in workflow, f"the site carries {name}"
+
+
+def only_the_glyphs_a_picture_names_may_be_boxes() -> None:
+    walk = next(picture for picture in record_media.pictures() if picture.output.name == "demo.gif")
+    command = record_media.render_command(Path("swtui"), Path("logs"), walk, Path("out.gif"))
+    assert command[command.index("--missing-glyph") + 1] == "box", command
+    assert command.count("--missing-glyph") == 1, command
+    debug = next(picture for picture in record_media.pictures() if picture.output.name == "debug.gif")
+    command = record_media.render_command(Path("swtui"), Path("logs"), debug, Path("out.gif"))
+    assert command[command.index("--missing-glyph") + 1] == "fail", command
+
+    warning = ("[swtui] WARN: logs/demo.tuirec: no font has a glyph for these, drawn as boxes:\n"
+               "  U+2B50 ⭐ in frame 13\n  U+4E2D 中 in frame 13\n  U+1F642 🙂 in frame 13, 14\n")
+    assert record_media.boxed_glyphs(warning) == {"⭐", "中", "🙂"}, record_media.boxed_glyphs(warning)
+    assert record_media.boxed_glyphs("") == set()
+    record_media.check_boxes(walk, warning)
+    try:
+        record_media.check_boxes(walk, warning + "  U+25E2 ◢ in frame 11\n")
+    except SystemExit as refusal:
+        assert "◢" in str(refusal) and "demo.gif" in str(refusal), refusal
+    else:
+        raise AssertionError("a box for a glyph the picture does not name was let through")
 
 
 def only_a_chapter_renders_only_its_pictures() -> None:
@@ -333,6 +383,10 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("every picture is rendered alike", every_picture_is_rendered_alike),
     ("every chapter has its film, from its scene's log", every_chapter_has_its_film_from_its_scenes_log),
     ("only a chapter renders only its pictures", only_a_chapter_renders_only_its_pictures),
+    ("the README and the landing are drawn from their scenes", the_readme_and_the_landing_are_drawn_from_their_scenes),
+    ("the README shows its films, and the landing the SVG with the GIF a line away",
+     the_readme_shows_its_films_and_the_landing_the_svg_with_the_gif_a_line_away),
+    ("only the glyphs a picture names may be boxes", only_the_glyphs_a_picture_names_may_be_boxes),
     ("a scene that fails writes nothing", a_scene_that_fails_writes_nothing),
     ("a scene whose spinner was missed is recorded again", a_scene_whose_spinner_was_missed_is_recorded_again),
     ("a spinner missed every time fails in the end", a_spinner_missed_every_time_fails_in_the_end),

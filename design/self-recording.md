@@ -471,6 +471,54 @@ it.
 - `render --formats svg` draws a scene's log as an animated SVG, as it
   has no `preview` mark (`extra_arguments`).
 
+### As built in step 13, the README and Pages part (where it differs from the above)
+
+- `README_WALK` goes to each landmark by its title, not by counted
+  presses: a `Visit` presses Down until `storybook_page_title()` reads
+  its page, holding each page it passes for its brisk step and the page
+  for its dwell. The tape's counts drifted whenever a page was added
+  before a landmark, which `test_demo_tape.py` caught by replaying them
+  over `PageID`'s order; now a new page lengthens the walk by one brisk
+  step, and a landmark renamed or gone fails the recording, naming it.
+  `tools/terminalui/storybook.py`, which read that order, went with the
+  test. The dwells are the tape's, its `@250ms` added to each landing.
+- `README_DEBUG` presses F1, F2, then F2 and F3 through the socket and
+  checks each tool's heading. The second F2 turns the panel to its frame
+  timeline rather than closing it, as it did under vhs. Every beat is
+  live: the stats are the point. The walk's last page, the Morse ticker,
+  is live too; every other page is held.
+- Both run from debug builds in `.build-recordings/app` (the socket is
+  debug-only; the README was a release build under vhs) at 97 × 37, the
+  window the smoke suite holds every Storybook page to, now
+  `scenes.README_COLUMNS`/`README_ROWS`. A picture is 897 × 690, from
+  vhs's 1020 × 700.
+- **Two Storybook glyphs became shapes, and four may be boxes.** The walk
+  passes pages drawing ◼ (U+25FC, the ZStack's layers) and ◢ (U+25E2),
+  which the bundled font lacks; `GlyphGeometry` now draws them as it
+  draws ■ and ▲. The Text page's 中, 文, 🙂 and ⭐ are text no bundled
+  font has and no shape can be. They show for a quarter of a second, as
+  hollow boxes: `Picture.boxes` names them for `demo.gif`, which alone
+  renders with `--missing-glyph box`, and `record_media` reads swtui's
+  warning and refuses any other glyph drawn as a box. The SVG leaves them
+  to the browser's fonts. A bundled fallback (a CJK face, a colour emoji
+  font) would draw them; the system engine cannot without giving up
+  identical bytes across systems.
+- Sizes: `demo.gif` 1.6 MB (vhs: 3.3 MB), `debug.gif` 0.3 MB (0.94 MB),
+  `demo.svg` 1.1 MB; `BUDGETS` holds them to the design's 2.0, 0.8 and 2
+  MB. No split was needed.
+- The landing shows `<img src="demo.svg">`; `docs.yml` copies both
+  `demo.svg` and `demo.gif` into the site, so going back to the GIF is that
+  one `src`, as a comment beside it says.
+- The live spans make a fresh `readme` recording differ from the last by
+  a quantum here and there (Risk 11), and the debug tour's numbers differ
+  on every run, so `readme` rewrites its logs and pictures each time it
+  runs, unlike `gifs`. `render` from the committed logs is byte-exact.
+- `check_vhs_compat.py` checked that vhs's xterm.js drew each Storybook
+  page as the framework did. A picture is now drawn from the framework's
+  own frames, and step 1's byte replay checks what reaches a terminal, so
+  it went with its test and the README tapes. No ImageMagick code was
+  left: step 11 had already removed it.
+
 ## Tests
 
 - Byte-exact on macOS and Linux (CI runs both): CRC-32/Adler-32 vectors;
@@ -506,7 +554,7 @@ it.
 | 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` — built |
 | 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | built: tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
 | 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | built: seven GIFs of 9–35 KB; every chapter, the loading ones too, re-records with no diff; the tapes, their release build and `record_gif` gone |
-| 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | `record_media.py all` runs with no vhs, ffmpeg or ImageMagick on macOS and in Linux Docker; README and Pages animate; budgets met; CI green |
+| 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | README and Pages part built: `gifs` and `readme` run with no vhs, ffmpeg or ImageMagick, and their pictures render to the same bytes in Linux Docker; `check_vhs_compat.py`, its test, `test_demo_tape.py` and the README tapes gone. The maps and Showcase films (`run_vhs`, ffmpeg) move separately |
 
 Steps 7 and 8 run beside 2–6; 9 onward need both. Step 10 is off the docs path
 and can land any time after 9. Until step 13, the vhs pipeline keeps working.

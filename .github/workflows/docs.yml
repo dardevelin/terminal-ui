@@ -70,6 +70,7 @@ jobs:
         run: |
           cp .github/pages/index.html docs-site/index.html
           cp assets/logo.svg docs-site/logo.svg
+          cp assets/demo.svg docs-site/demo.svg
           cp assets/demo.gif docs-site/demo.gif
 
       # Inside tutorials, reference links open in a slide-over panel instead
