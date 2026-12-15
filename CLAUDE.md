@@ -58,8 +58,10 @@ swift run Maps --location gpx:Examples/Maps/Tracks/millbrook-drive.gpx  # replay
 #   --location gpsd[:HOST:PORT] | nmea:tcp:HOST:PORT | nmea:udp[:PORT] | here | corelocation
 #   (corelocation needs TERMINALUI_MAPS_LOCATION_PLIST=1, which embeds an Info.plist); --replay-speed N
 TERMINALUI_MAPS_LIVE=1 swift test --filter TerminalUIMapsTests  # also reach the real servers; off by default
+#   maps.gif and maps-3d.gif: record_media.py maps (TERMINALUI_MAPS_CLOCK pins the cards' hours)
 swift run Showcase [3d|canvas]  # full-screen chapters that play on their own; the README's
-                             # 3d.gif and canvas.gif (record_media.py showcase records them)
+                             # 3d.gif and canvas.gif (record_media.py showcase records them,
+                             # a frame at a time: space pauses, . and , step a frame)
 swift run swtui help         # developer CLI for the .terminalui/ diagnostic system
 
 # Single-purpose examples. These double as fixtures for the behavioural
@@ -521,8 +523,13 @@ those same steps, so after changing a step, re-record its preview
 by the check's own driver, the log kept in `assets/recordings/`, the
 preview, its `@2x` and the chapter's card rendered from it by `swtui`.
 `record_media.py render` draws them all again from the logs, with no app
-run — what a renderer, palette or font change needs. The chapter GIFs,
-README, maps and showcase films are still vhs tapes. The
+run — what a renderer, palette or font change needs. The four films —
+`assets/maps.gif`, `maps-3d.gif`, `3d.gif`, `canvas.gif` — are recorded
+the same way (`record_media.py maps`, `record_media.py showcase`), each
+driven by `tools/terminalui/films.py`: the Showcase stepped a frame at a
+time, the map held on each screen once it settles and recorded live
+through its drives. The chapter GIFs and the README are still vhs tapes.
+The
 `--hosting-base-path` is derived from the repo name; don't hardcode it.
 
 **The tutorial code steps are real, compiled-by-the-reader code.** Changing a

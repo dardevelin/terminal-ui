@@ -376,6 +376,74 @@ it.
   fitted into 760 × 460 at its font size, so a preview is 870 × 492 and
   shows the layout the check asserts on.
 
+### As built: films
+
+The four films — `assets/maps.gif`, `assets/maps-3d.gif`, `assets/3d.gif`
+and `assets/canvas.gif`, each copied into the catalog that shows it — left
+vhs and ffmpeg ahead of step 13. `tools/terminalui/films.py` holds them
+(`scenes.py` is the chapter GIFs'): a `Film` is an app, its window, its
+environment, a setup that brings it to its first screen, and a driver.
+`record_media.py maps` and `showcase` build the apps' debug builds into
+`.build-recordings/app`, record each film into
+`assets/recordings/<film>.tuirec` and render it with `--format gif` at
+`--font-size 13`, the vhs films' text size, through `Picture` and
+`install`, so `record_media.py render` draws them again with the rest.
+The release builds the films used are gone.
+
+- **The Showcase is stepped, not played.** Its chapters are a function of
+  their own clock, so the driver pauses a chapter, starts it again at its
+  first frame, and steps it with `.` (new: `.` and `,` step a frame while
+  paused) holding each frame for one frame of the film. Every frame is the
+  one the timeline names at its moment, `Double(k) × interval`, however
+  long a debug build takes to draw it (the 3D chapter's torus draws at
+  about 19 frames a second in debug, short of its 20), and two recordings
+  render to the same bytes. The Canvas chapter's clock reads the wall
+  clock, so `TERMINALUI_SHOWCASE_CLOCK` pins it (10:08:30, read with
+  `TZ=UTC`). The pace variable the vhs tapes slowed the app with stays, as
+  a way to watch the motion, and no recording uses it.
+- **Frame rates are the size budget.** The 3D chapter changes nearly every
+  pixel on every frame in up to 1,200 colours, so the GIF writer gives each
+  frame a local table and maps the rest to their nearest in Oklab (Risk
+  5): the torus's shading and the terrain's fog keep their gradations by
+  eye. At the Showcase's own 20 frames a second the film came to 4.3 MB,
+  at 16.7 to 3.7 MB and at 12.5 to 2.8 MB, the vhs film's 2.7 MB; most of
+  the excess is in fades, where every pixel changes, which ffmpeg's one
+  palette for the whole film had quantised into repeated frames — the
+  terrain's fade-out did not show in it at all. The vhs film's frames,
+  sixteen a second, changed the picture 13.3 times a second, unevenly; the
+  Canvas film's twenty, 15.6. So `TERMINALUI_SHOWCASE_FRAME_RATE` (new)
+  draws the 3D chapter at 12.5 and the Canvas chapter at 16.7, evenly.
+- **A map is held, then live.** The Maps example moves its camera at once
+  and loads tiles in their own time, so the driver presses a key, waits
+  until nothing is loading or connecting and the screen is the same twice
+  running, and holds it for what the tape slept: a held screen is the
+  settled one, never a debug build's slower loading. A turn of the map and
+  the demo drive play on the wall clock and are recorded live, `.script`
+  clock, 40 ms quantum for the flat film and 100 ms (the vhs film's ten a
+  second) for the 3D one; a debug build drew the flat drive at 58 frames a
+  second and the 3D one at 17, above both. A live span lasts until the
+  next mark, so the driver ends one with a hold of nothing before it waits
+  for the map to settle, and the wait is not filmed. The place card's
+  "open now" reads the wall clock, so `TERMINALUI_MAPS_CLOCK` pins it.
+- **A film with live spans is kept by its held screens.** Its live spans
+  differ from run to run, so its GIF does: `install` takes a `same` test,
+  and for these films it is `same_held_screens` — every mark with a hold
+  over nothing, by name and hold, drawn from both logs as an SVG still and
+  compared byte for byte. When they agree the committed log stays and its
+  GIF is drawn from it, so a second run leaves `git status` clean; a change
+  only a live span would show needs its log removed to be re-recorded.
+- **Debug and release draw the same** (Risk 12): the Showcase's release
+  and debug builds, paused at the same frames and repainted whole, sent
+  the terminal the same bytes.
+- The navigation banner's ↰ ↱ ↶ ↺ ↻ are not in JetBrains Mono, so a drive
+  refused to render under `--missing-glyph fail`; they are `GlyphGeometry`
+  shapes now, their arcs as fixed integer points (no sine at run time, so
+  the same pixels everywhere).
+- The logs are large beside the tutorial's: about 4.8 MB for the 3D
+  chapter and 1.1 MB for Canvas (every frame's changed rows, each cell's
+  colours), 2–3 MB for each map. Git keeps them compressed, at about a
+  fifth, and rewrites them only when a film changes.
+
 ## Tests
 
 - Byte-exact on macOS and Linux (CI runs both): CRC-32/Adler-32 vectors;
@@ -414,7 +482,8 @@ it.
 | 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | `record_media.py all` runs with no vhs, ffmpeg or ImageMagick on macOS and in Linux Docker; README and Pages animate; budgets met; CI green |
 
 Steps 7 and 8 run beside 2–6; 9 onward need both. Step 10 is off the docs path
-and can land any time after 9. Until step 13, the vhs pipeline keeps working.
+and can land any time after 9. Until step 13, the vhs pipeline keeps working;
+the four films left it early ("As built: films").
 
 ## Risks
 

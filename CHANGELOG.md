@@ -33,6 +33,36 @@ All notable changes to TerminalUI are documented here. Format based on
   anti-aliased edge stay exact, and the edge's shades take up to 16 steps:
   a screen of text comes to about a third of its truecolour bytes. `exact`
   stays the default, and `png_colours` sets it in `[render]`.
+- **The Maps and Showcase films are recorded by the framework too.**
+  `record_media.py maps` and `record_media.py showcase` drive the examples
+  over their control sockets (`tools/terminalui/films.py`), keep each log
+  under `assets/recordings/`, and render `assets/maps.gif`, `maps-3d.gif`,
+  `3d.gif` and `canvas.gif` and their copies in the documentation with
+  `swtui record render --format gif`; neither vhs nor ffmpeg is needed for
+  them, and `record_media.py render` draws them again from the logs. The
+  Showcase is stepped a frame at a time, so every frame of a chapter is
+  the one its timeline names, however slowly a debug build draws: the 3D
+  chapter plays at 12.5 frames a second and the Canvas chapter at 16.7,
+  evenly, where the vhs films changed their picture 13 and 16 times a
+  second unevenly, and the 3D chapter's fade-out, which the old film's one
+  palette had flattened, now shows. A Maps film holds each screen once the
+  map has settled and plays its turns and drives live, as recorded.
+- **The Showcase steps a frame at a time and draws at a chosen rate.**
+  While paused, `.` and `,` step a frame forward and back (pausing first
+  if it plays); `TERMINALUI_SHOWCASE_FRAME_RATE` sets the frames a second
+  of the programme it draws, and `TERMINALUI_SHOWCASE_CLOCK` pins the time
+  the Canvas chapter's clock shows at the start, as an ISO 8601 instant.
+- **The Maps example can pin the moment its place cards read opening hours
+  at.** `TERMINALUI_MAPS_CLOCK`, an ISO 8601 instant, so a recording made
+  again says the same of whether a place is open.
+
+### Fixed
+
+- **A recording draws the navigation banner's turn arrows.** ↰ ↱ ↶ ↺ ↻
+  are not in the bundled JetBrains Mono, so a picture rendered with
+  `--missing-glyph fail` refused a drive and any other drew boxes; they are
+  now shapes, drawn the same in every format, as the framework's other
+  marks are.
 
 ## [2.13.0] — 2026-12-05 — Layout, shapes and type erasure
 
