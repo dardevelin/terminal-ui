@@ -135,9 +135,10 @@ extension Synthesis {
 /// source for another size (the `@2x` render) is another source.
 ///
 /// There is no shaping. A grapheme cluster is drawn as ``UnshapedCluster``
-/// spells it: a base and a combining mark the font composes as the font's
-/// precomposed letter, else the base with each mark's outline joined to it
-/// where the font's metrics put the mark; an emoji sequence is its base.
+/// spells it: a letter and its combining marks as the font's precomposed
+/// letter when they compose to one, else the base with each mark's outline
+/// joined to it where the font's metrics put the mark; an emoji sequence
+/// is its base.
 /// How many cells a character takes is the caller's to decide.
 package final class BuiltinGlyphSource: GlyphSource {
     /// A glyph whose outline reaches further than this many ems from its

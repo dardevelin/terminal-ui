@@ -69,6 +69,20 @@ All notable changes to TerminalUI are documented here. Format based on
   works. This is developer tooling: swtui alone uses the new
   `TerminalUISystemFonts` target, and no product contains it.
 
+### Fixed
+
+- **A raster picture keeps a letter's combining accent.** `swtui record
+  render` drew only a cluster's first scalar in a PNG or GIF, so the
+  Storybook Text page's "cafe" with a combining acute (e + U+0301) came out
+  as "cafe". The builtin engine (`--font bundled`), and FreeType on Linux,
+  now draw the font's precomposed letter when the cluster composes to one
+  (é), and otherwise the base with each mark over it where the font's
+  metrics place the mark. A mark the font lacks is a missing glyph, which
+  the `--missing-glyph` policy handles, rather than a mark dropped without
+  a word. CoreText already shaped the cluster. Emoji sequences are drawn as
+  before. This is developer tooling, and `assets/demo.gif` is re-rendered
+  with the accent.
+
 ## [2.13.0] — 2026-12-05 — Layout, shapes and type erasure
 
 A minor release over 2.12.0. SwiftUI's layout modifiers arrive —

@@ -78,6 +78,34 @@ struct SystemGlyphSourceTests {
         #expect(zero.advance == (2 * advance.units * 15 + advance.unitsPerEm) / (2 * advance.unitsPerEm))
     }
 
+    // CoreText shapes the cluster through the font's own tables; FreeType
+    // shapes nothing, and draws what UnshapedCluster spells, as the
+    // builtin engine does. Either way the accent is there, where the
+    // builtin engine puts it.
+    @Test("a combining mark is drawn over its base, and a mark the font lacks leaves no glyph", arguments: sizes)
+    func combiningMarks(size: GlyphSize) throws {
+        let system = try SystemGlyphSource(.files(Bundled.files), size: size)
+        let builtin = try Bundled.builtin(size: size)
+        func score(_ first: GlyphBitmap, _ second: GlyphBitmap) -> Double {
+            let glyph = overlap(first, second)
+            return Double(glyph.intersection) / Double(max(glyph.union, 1))
+        }
+        for style in FontStyle.allCases {
+            let decomposed = try #require(system.glyph("e\u{301}", style: style), "\(style)")
+            let precomposed = try #require(system.glyph("\u{E9}", style: style))
+            #expect(score(decomposed, precomposed) >= 0.85, "\(style) e + U+0301 against é")
+
+            let accented = try #require(system.glyph("q\u{301}", style: style), "\(style)")
+            let base = try #require(system.glyph("q", style: style))
+            #expect(accented.advance == base.advance)
+            let (accentBox, baseBox) = (try #require(inkBox(accented)), try #require(inkBox(base)))
+            #expect(accentBox.top < baseBox.top - size.scale, "\(style): ink above the q")
+            let reference = try #require(builtin.glyph("q\u{301}", style: style))
+            #expect(score(accented, reference) >= 0.85, "\(style) q + U+0301 against the builtin engine")
+        }
+        #expect(system.glyph("e\u{331}", style: .regular) == nil, "JetBrains Mono has no macron below")
+    }
+
     @Test("a missing character is nil, and a space has an advance and no ink")
     func missingAndSpace() throws {
         let source = try SystemGlyphSource(.files(Bundled.files), size: GlyphSize(pixelsPerEm: 15))
@@ -207,4 +235,24 @@ struct SystemCascadeTests {
         #expect(toned.advance == plain.advance, "a sequence is one glyph, not two")
     }
     #endif
+}
+
+@Suite("Joining a mark's bitmap to its base's")
+struct OverlaidGlyphTests {
+    @Test("the images are joined on one pen, ink over ink drawn as one colour twice, the base's advance kept")
+    func overlaid() {
+        let base = GlyphBitmap(width: 2, height: 1, left: 1, top: -1, advance: 9, pixels: .coverage([255, 128]))
+        let mark = GlyphBitmap(width: 2, height: 2, left: 2, top: -3, advance: 0, pixels: .coverage([10, 20, 128, 0]))
+        let joined = base.overlaid(by: mark)
+        #expect(joined == GlyphBitmap(width: 3, height: 3, left: 1, top: -3, advance: 9,
+                                      pixels: .coverage([0, 10, 20,
+                                                         0, 128, 0,
+                                                         255, 128, 0])))
+        // Overlapping: 128 + 128·(255 − 128)/255, rounded, is 192.
+        let over = base.overlaid(by: GlyphBitmap(width: 1, height: 1, left: 2, top: -1, advance: 0, pixels: .coverage([128])))
+        #expect(over.pixels == .coverage([255, 192]))
+        let empty = GlyphBitmap(width: 0, height: 0, left: 0, top: 0, advance: 0, pixels: .coverage([]))
+        #expect(base.overlaid(by: empty) == base)
+        #expect(empty.overlaid(by: base).pixels == base.pixels && empty.overlaid(by: base).advance == 0)
+    }
 }

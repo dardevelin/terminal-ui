@@ -4,9 +4,9 @@
 /// moved by a whole pixel rounds the same way wherever it lands. All of it
 /// is on 64-bit `Int`, which is what keeps a glyph the same bytes on
 /// arm64 and x86_64.
-enum IntegerMath {
+package enum IntegerMath {
     /// ⌊numerator / denominator⌋.
-    static func floorDivide(_ numerator: Int, _ denominator: Int) -> Int {
+    package static func floorDivide(_ numerator: Int, _ denominator: Int) -> Int {
         precondition(denominator != 0, "a division by zero")
         let quotient = numerator / denominator
         return (numerator % denominator != 0) && ((numerator < 0) != (denominator < 0)) ? quotient - 1 : quotient
@@ -19,7 +19,7 @@ enum IntegerMath {
 
     /// numerator / denominator to the nearest integer, a half rounded up
     /// (toward positive infinity).
-    static func roundedDivide(_ numerator: Int, _ denominator: Int) -> Int {
+    package static func roundedDivide(_ numerator: Int, _ denominator: Int) -> Int {
         // n/d + 1/2 is (2n + d) / 2d, whichever sign d has.
         floorDivide(2 * numerator + denominator, 2 * denominator)
     }
