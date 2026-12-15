@@ -373,6 +373,58 @@ third-party section naming it; the README licence section gains one sentence
 and "except where a file says otherwise"; CLAUDE.md's licence-sync rule covers
 it.
 
+What JetBrains Mono lacks and no shape can be — the Storybook Text page's
+CJK and emoji — comes from bundled fallback fonts, subsets of free Noto
+fonts holding only the characters the committed logs need, passed as
+`--fallback-font` in every docs render.
+
+### As built: the fallback fonts (where it differs from the above)
+
+- `tools/fonts/Noto/`: `NotoSansSC-Subset.ttf` (中 文, 2,692 bytes) and
+  `NotoEmoji-Subset.ttf` (🙂 ⭐, 2,404 bytes), each with its source's
+  `OFL.txt` (`OFL-NotoSansSC.txt`, `OFL-NotoEmoji.txt`: the copyright
+  lines differ, so one file would not do), and a README of sources and
+  hashes that `test_bundled_font.py` checks as it checks JetBrains Mono's.
+  About 5 KB of fonts, against JetBrains Mono's 1.1 MB and the 17 MB of
+  Noto Sans SC alone.
+- **Which fonts.** Noto Sans SC, because the text is 中文, "Chinese", and
+  Simplified Chinese is the region it names; the ideographs are alike in
+  every region's face. Noto Emoji, the monochrome one: the builtin engine
+  draws outlines as coverage in the cell's colour, and Noto Color Emoji is
+  bitmaps or COLR layers it does not read. So 🙂 and ⭐ draw in the text's
+  colour as Noto Emoji's line art, not as the colour emoji a terminal
+  would show; the SVG still leaves them to the browser.
+- **Which sources.** Google Fonts' builds, `NotoSansSC[wght].ttf` and
+  `NotoEmoji[wght].ttf` at one google/fonts commit, each pinned by
+  SHA-256: variable fonts with TrueType (`glyf`) outlines. Noto CJK's own
+  releases are CFF, which the builtin engine refuses. `TrueTypeFont`
+  reads `glyf` and ignores `gvar`, so a variable font draws its default
+  instance, and Noto Sans SC's is Thin. Each source is therefore subset
+  (no layout tables, since the engine does not shape; no hinting; no
+  glyph names), then instanced at `wght` 400 by fontTools' instancer,
+  which renames it Regular from `STAT`. No CFF-to-quadratic conversion is
+  needed.
+- **`tools/scripts/subset_fonts.py`** writes them. It reads every log
+  under `assets/recordings/` (and any named on its command line, for a
+  recording not yet installed), takes each cluster that no shape and not
+  JetBrains Mono draws, and gives it to one source: a symbol (general
+  category S) to Noto Emoji if it has it, anything else to Noto Sans SC.
+  So no character is in both and the order of the `--fallback-font`s
+  decides nothing. fontTools is pinned to one version's pure-Python wheel
+  by hash and installed in a virtualenv under `.build-fonts/` (gitignored),
+  never the system Python; the fonts keep their sources' `head` timestamp.
+  Two runs, the second from a fresh virtualenv, gave the same bytes.
+- **Coverage without a build.** `tools/terminalui/glyph_coverage.py` reads
+  a font's `cmap` as `CharacterMap` chooses its subtable, spells a cluster
+  as `UnshapedCluster` does, and reads the code points `GlyphGeometry`
+  draws as shapes from its source (refusing, rather than guessing, when
+  `shapeScalar` tests anything else). `test_glyph_coverage.py` holds every
+  committed log to it, and `record_media` checks a log before each render,
+  so a recording that draws a character nothing bundled covers is refused
+  naming the character, its logs and `subset_fonts.py`.
+  `test_subset_fonts.py` fails when the subsets no longer hold exactly
+  what the logs need. The only picture that changed is `demo.gif`.
+
 ## Driving
 
 - `run_step(step, build_dir, env, on_stage)` moves into
@@ -509,17 +561,17 @@ it.
   window the smoke suite holds every Storybook page to, now
   `scenes.README_COLUMNS`/`README_ROWS`. A picture is 897 × 690, from
   vhs's 1020 × 700.
-- **Two Storybook glyphs became shapes, and four may be boxes.** The walk
+- **Two Storybook glyphs became shapes, and four were boxes.** The walk
   passes pages drawing ◼ (U+25FC, the ZStack's layers) and ◢ (U+25E2),
   which the bundled font lacks; `GlyphGeometry` now draws them as it
   draws ■ and ▲. The Text page's 中, 文, 🙂 and ⭐ are text no bundled
-  font has and no shape can be. They show for a quarter of a second, as
-  hollow boxes: `Picture.boxes` names them for `demo.gif`, which alone
-  renders with `--missing-glyph box`, and `record_media` reads swtui's
-  warning and refuses any other glyph drawn as a box. The SVG leaves them
-  to the browser's fonts. A bundled fallback (a CJK face, a colour emoji
-  font) would draw them; the system engine cannot without giving up
-  identical bytes across systems.
+  font had and no shape can be. They showed for a quarter of a second, as
+  hollow boxes: `Picture.boxes` named them for `demo.gif`, which alone
+  rendered with `--missing-glyph box`, and `record_media` read swtui's
+  warning and refused any other glyph drawn as a box. The SVG leaves them
+  to the browser's fonts. The system engine could not draw them without
+  giving up identical bytes across systems; the bundled fallback fonts
+  (see "The bundled font") now do, and the exception is gone.
 - Sizes: `demo.gif` 1.6 MB (vhs: 3.3 MB), `debug.gif` 0.3 MB (0.94 MB),
   `demo.svg` 1.1 MB; `BUDGETS` holds them to the design's 2.0, 0.8 and 2
   MB. No split was needed.
@@ -642,6 +694,7 @@ The release builds the films used are gone.
 | 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | built: tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
 | 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | built: seven GIFs of 9–35 KB; every chapter, the loading ones too, re-records with no diff; the tapes, their release build and `record_gif` gone |
 | 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | built: `gifs`, `readme`, `maps` and `showcase` run with no vhs, ffmpeg or ImageMagick, and their pictures render to the same bytes in Linux Docker; `check_vhs_compat.py`, its test, `test_demo_tape.py`, every tape and `run_vhs` gone |
+| 14 | Bundled fallback fonts: Noto subsets, `subset_fonts.py`, the coverage check; `Picture.boxes` gone | 13 | built: every picture renders with `--missing-glyph fail`; same subset bytes on a second run; `render` gives the same bytes on Linux |
 
 Steps 7 and 8 run beside 2–6; 9 onward need both. Step 10 is off the docs path
 and can land any time after 9. With step 13 built, no picture uses the vhs
@@ -662,7 +715,8 @@ pipeline.
 5. GIF colour limits on gradient-heavy pages: local tables, then nearest in
    Oklab with a warning; PNG and SVG stay exact.
 6. Browser delay clamping: short frames merged, quantum ≥ 20 ms.
-7. Repository size: about 1.1 MB of font plus logs; budgets enforced.
+7. Repository size: about 1.1 MB of font (and 5 KB of fallback subsets) plus
+   logs; budgets enforced.
 8. Licence notices must stay in sync with the font (hash-pinned).
 9. SVG on Pages and DocC: settled by the step 6 spike; the fallback is the last
    frame, and Pages can return to the GIF. Spike: headless Chrome, driven in

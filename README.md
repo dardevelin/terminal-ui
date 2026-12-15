@@ -616,7 +616,12 @@ The JetBrains Mono font in [`tools/fonts/JetBrainsMono/`](tools/fonts/JetBrainsM
 which only developer tooling uses, to draw the documentation's pictures, and
 no library product contains, is Copyright 2020 The JetBrains Mono Project
 Authors under the SIL Open Font License, Version 1.1
-([`OFL.txt`](tools/fonts/JetBrainsMono/OFL.txt)). The OpenStreetMap tiles and
+([`OFL.txt`](tools/fonts/JetBrainsMono/OFL.txt)); the subsets of Noto Sans SC
+(Copyright 2014-2021 Adobe) and Noto Emoji (Copyright 2013 Google LLC) in
+[`tools/fonts/Noto/`](tools/fonts/Noto/), used the same way for the few
+characters JetBrains Mono lacks, are under the same licence
+([`OFL-NotoSansSC.txt`](tools/fonts/Noto/OFL-NotoSansSC.txt),
+[`OFL-NotoEmoji.txt`](tools/fonts/Noto/OFL-NotoEmoji.txt)). The OpenStreetMap tiles and
 answers in [`Tests/TerminalUIMapsTests/Fixtures/`](Tests/TerminalUIMapsTests/Fixtures/),
 test fixtures no library product contains, are © OpenStreetMap contributors
 under the Open Database License 1.0.
