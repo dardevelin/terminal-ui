@@ -14,9 +14,14 @@ private let renderUsage = """
              [--loop-pause 1.5s]   (svg and gif animations)   [--svg-embed-font]   (svg)
              [--font bundled|PATH] [--font-bold PATH] [--font-italic PATH] [--font-bold-italic PATH]
              [--fallback-font PATH]... [--engine auto|builtin] [--missing-glyph system|box|fail]   (png, gif)
+             [--png-colours exact|indexed] [--card [--logo PATH]]   (png)
     An SVG with --at or --frame is a still; without, it plays the recording
     (or --from to --to) as a CSS animation that loops after --loop-pause.
     A PNG is a still; a GIF plays and loops as an animated SVG does.
+    --png-colours indexed holds a PNG's colours in one table of 256, as a
+    GIF's: solid colours exact, anti-aliased edges in up to 16 steps.
+    --card frames a PNG as a tutorial chapter's card, on a transparent
+    canvas, with --logo (an SVG of filled shapes) in its corner.
     Defaults for these flags may be set in the [render] section of .terminalui/terminalui.toml.
     """
 
@@ -72,16 +77,21 @@ private struct PictureSettings {
 /// `--frame` is a still; otherwise it animates, and `--loop-pause` is how
 /// long its last frame stays before it starts again. `--svg-embed-font`
 /// carries the bundled JetBrains Mono, Regular and Bold, inside the SVG. A
-/// PNG is a still, and a GIF animates as an SVG does. Flags not given come
-/// from `[render]` in `.terminalui/terminalui.toml`, when it has them.
+/// PNG is a still, and a GIF animates as an SVG does; `--png-colours
+/// indexed` holds a PNG's colours as a GIF does (``StillColours``).
+/// `--card` frames a PNG as a tutorial chapter's card (``CardLayout``),
+/// with `--logo`, an SVG of filled shapes (``FlatSVG``), in its corner.
+/// Flags not given come from `[render]` in `.terminalui/terminalui.toml`,
+/// when it has them.
 func renderCommand(args: [String]) {
     var options: [String: String] = [:]
     var fallbackFonts: [String] = []
     var operands: [String] = []
     let valued: Set = ["--format", "-o", "--at", "--frame", "--from", "--to", "--clock", "--quantum", "--palette",
                        "--font-size", "--line-height", "--padding", "--scale", "--loop-pause", "--font",
-                       "--font-bold", "--font-italic", "--font-bold-italic", "--engine", "--missing-glyph"]
-    let switches: Set = ["--svg-embed-font"]
+                       "--font-bold", "--font-italic", "--font-bold-italic", "--engine", "--missing-glyph", "--logo",
+                       "--png-colours"]
+    let switches: Set = ["--svg-embed-font", "--card"]
     let repeated: Set = ["--fallback-font"]
     var index = 0
     while index < args.count {
@@ -139,6 +149,10 @@ func renderCommand(args: [String]) {
         if format == .cast, options["--loop-pause"] != nil { fail("--loop-pause is for an SVG or a GIF") }
     }
     if format != .svg, options["--svg-embed-font"] != nil { fail("--svg-embed-font is for an SVG") }
+    let isCard = options["--card"] != nil
+    if isCard, format != .png { fail("--card frames a PNG still, not a \(format.rawValue)") }
+    if options["--logo"] != nil, !isCard { fail("--logo is drawn in a card's corner: give --card too") }
+    let logo = options["--logo"].map(readLogo)
     // The settings file fills in what the command line left out, after the
     // checks above: a project's loop pause does not make every still fail.
     do throws(RenderSettingsError) {
@@ -151,6 +165,13 @@ func renderCommand(args: [String]) {
     let paletteName = options["--palette"] ?? RecordingPalette.catppuccinMocha.name
     guard let palette = RecordingPalette.named(paletteName) else {
         fail("no palette \(paletteName); there are \(RecordingPalette.all.map(\.name).joined(separator: ", "))")
+    }
+    var stillColours = StillColours.exact
+    if let name = options["--png-colours"] {
+        guard let colours = StillColours(rawValue: name) else {
+            fail("--png-colours is \(StillColours.allCases.map(\.rawValue).joined(separator: " or ")), not \(name)")
+        }
+        stillColours = colours
     }
     var raster: (fonts: RasterFonts, missingGlyph: MissingGlyphPolicy)?
     if format == .png || format == .gif {
@@ -229,7 +250,9 @@ func renderCommand(args: [String]) {
             let drawn: RasterPicture
             if format == .png {
                 let screen = try stillScreen()
-                drawn = composer.still(screen, frameNumber: reader.frames[screen.index].number)
+                let number = reader.frames[screen.index].number
+                drawn = isCard ? composer.card(screen, frameNumber: number, logo: logo, colours: stillColours)
+                    : composer.still(screen, frameNumber: number, colours: stillColours)
             } else {
                 drawn = try RasterAnimator(composer: composer, loopPause: loopPause)
                     .animate(reader, timeline: try clock.timeline(of: reader, range: range))
@@ -246,6 +269,16 @@ func renderCommand(args: [String]) {
         guard FileManager.default.createFile(atPath: output, contents: Data(picture)) else {
             fail("cannot write \(output)")
         }
+    } catch {
+        fail("\(path): \(error)")
+    }
+}
+
+/// `--logo`'s picture.
+private func readLogo(_ path: String) -> FlatSVG {
+    guard let data = FileManager.default.contents(atPath: path) else { fail("cannot read the logo \(path)") }
+    do throws(FlatSVGError) {
+        return try FlatSVG(parsing: String(decoding: data, as: UTF8.self))
     } catch {
         fail("\(path): \(error)")
     }

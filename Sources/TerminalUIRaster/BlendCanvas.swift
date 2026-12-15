@@ -186,7 +186,11 @@ package struct BlendCanvas: Equatable, Sendable {
     }
 
     /// The pixels as the colours they show.
-    package var pixelCanvas: PixelCanvas {
+    package var pixelCanvas: PixelCanvas { pixelCanvas(shownAs: \.colour) }
+
+    /// The pixels as `shown` colours them — as a colour table holds them,
+    /// say. It is asked once a run of equal pixels.
+    package func pixelCanvas(shownAs shown: (BlendedPixel) -> RGBA) -> PixelCanvas {
         var bytes = [UInt8](repeating: .max, count: pixels.count * PixelCanvas.bytesPerPixel)
         pixels.withUnsafeBufferPointer { pixels in
             bytes.withUnsafeMutableBufferPointer { bytes in
@@ -194,7 +198,7 @@ package struct BlendCanvas: Equatable, Sendable {
                 var last: (pixel: BlendedPixel, colour: RGBA)?
                 while index < pixels.count {
                     let pixel = pixels[index]
-                    let colour = last?.pixel == pixel ? last!.colour : pixel.colour
+                    let colour = last?.pixel == pixel ? last!.colour : shown(pixel)
                     last = (pixel, colour)
                     let offset = index * PixelCanvas.bytesPerPixel
                     bytes[offset] = colour.red

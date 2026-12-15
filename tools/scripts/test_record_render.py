@@ -15,6 +15,11 @@ its own, so the settings file is the case's:
 4. `--font system` is refused until the system engine is built; `--font
    PATH` draws with that file, and a missing one is named.
 5. A PNG is a still: without `--at` or `--frame` it is refused.
+6. `--png-colours indexed` writes an indexed PNG, smaller than the exact
+   one; an unknown value is refused.
+7. `--card` frames the still on a transparent canvas, the logo given with
+   `--logo` in its corner; it is for a PNG, `--logo` needs it, and a logo
+   outside the SVG it reads is refused by name.
 
 Run::
 
@@ -41,6 +46,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SWTUI_BIN = build_dir_path() / "swtui"
 FIXTURES = REPO_ROOT / "Tests" / "TerminalUIRecordingTests" / "Fixtures"
 BUNDLED_REGULAR = REPO_ROOT / "tools" / "fonts" / "JetBrainsMono" / "JetBrainsMono-Regular.ttf"
+LOGO = REPO_ROOT / "assets" / "logo.svg"
+# A card's margin all round, and the logo's width, at scale 1.
+CARD_INSET, LOGO_WIDTH = 36, 48
 
 # The `styles` log is 16 × 2 cells; a JetBrains Mono cell is 0.6 × 1.2 of
 # the font's size.
@@ -121,12 +129,54 @@ def a_png_without_a_moment_is_refused() -> None:
     assert result.returncode != 0 and "--at" in result.stderr, result.stderr
 
 
+def indexed_colours_make_a_smaller_indexed_png() -> None:
+    project = project_with("")
+    result, output = render(project, "styles", "--format", "png", "--at", "styled")
+    assert result.returncode == 0, result.stderr
+    exact = output.read_bytes()
+    result, output = render(project, "styles", "--format", "png", "--at", "styled", "--png-colours", "indexed")
+    assert result.returncode == 0, result.stderr
+    indexed = output.read_bytes()
+    assert b"PLTE" in indexed and b"PLTE" not in exact, "the indexed still has no table, or the exact one has"
+    assert len(indexed) < len(exact), (len(indexed), len(exact))
+    result, _ = render(project, "styles", "--format", "png", "--at", "styled", "--png-colours", "some")
+    assert result.returncode != 0 and "exact or indexed" in result.stderr, result.stderr
+
+
+def a_card_frames_the_still_with_the_logo_in_its_corner() -> None:
+    project = project_with("")
+    result, output = render(project, "styles", "--format", "png", "--at", "styled", "--font-size", "15",
+                            "--card", "--logo", str(LOGO))
+    assert result.returncode == 0, result.stderr
+    _, pixels, _ = images.decode_png(output.read_bytes())
+    width, height = STYLES_COLUMNS * 9 + 24, STYLES_ROWS * 18 + 24
+    assert (len(pixels[0]), len(pixels)) == (width + 2 * CARD_INSET, height + 2 * CARD_INSET)
+    assert pixels[-1][-1][3] == 0, "the margin is transparent"
+    assert pixels[CARD_INSET + height // 2][CARD_INSET + width // 2][3] == 255, "the picture is opaque"
+    assert pixels[1][2 + LOGO_WIDTH // 2] == (0x0A, 0x0A, 0x0A, 255), "the fox's ground"
+
+
+def a_card_is_a_png_and_a_logo_needs_one() -> None:
+    project = project_with("")
+    result, _ = render(project, "styles", "--format", "gif", "--card")
+    assert result.returncode != 0 and "--card" in result.stderr, result.stderr
+    result, _ = render(project, "styles", "--format", "png", "--at", "styled", "--logo", str(LOGO))
+    assert result.returncode != 0 and "--card" in result.stderr, result.stderr
+    drawn = project / "drawn.svg"
+    drawn.write_text('<svg viewBox="0 0 4 4"><path d="M0 0h4v4z" fill="#ff0000"/></svg>')
+    result, output = render(project, "styles", "--format", "png", "--at", "styled", "--card", "--logo", str(drawn))
+    assert result.returncode != 0 and "<path>" in result.stderr and not output.exists(), result.stderr
+
+
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("[render] sets the size, and a flag wins", the_settings_file_sets_the_size_and_a_flag_wins),
     ("a missing glyph fails or is a box, as asked", a_missing_glyph_fails_or_is_a_box_as_asked),
     ("an unknown key or an unreadable line names its line", an_unknown_key_or_an_unreadable_line_names_its_line),
     ("--font system is refused, and a font file is used", the_system_font_is_refused_and_a_font_file_is_used),
     ("a PNG without --at or --frame is refused", a_png_without_a_moment_is_refused),
+    ("--png-colours indexed makes a smaller, indexed PNG", indexed_colours_make_a_smaller_indexed_png),
+    ("--card frames the still, with the logo in its corner", a_card_frames_the_still_with_the_logo_in_its_corner),
+    ("--card is for a PNG, and --logo needs it", a_card_is_a_png_and_a_logo_needs_one),
 ]
 
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""A recording must describe the terminal it is made in: vhs's; and a
-showcase GIF must be the chapter whole, at the speed it plays.
+"""A recording must describe the terminal it is made in: vhs's; a showcase
+GIF must be the chapter whole, at the speed it plays; and the tutorial's
+pictures are rendered from committed logs, recorded only from a step whose
+stages pass, and rewritten only when what they show changed.
 
 vhs runs its shell under ttyd and draws it with xterm.js, but the shell
 inherits everything the terminal ``record_media.py`` was started from put in
@@ -28,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import record_media  # noqa: E402
 from terminalui.cases import run_cases  # noqa: E402
+from terminalui.client import RecordingInfo  # noqa: E402
+from terminalui.tutorial import RESOURCES, STEPS, Stage, Step  # noqa: E402
 
 
 def the_host_terminal_is_not_passed_on() -> None:
@@ -109,6 +113,147 @@ def a_recorder_that_fell_behind_is_refused() -> None:
         raise AssertionError("a recording that missed a frame was accepted")
 
 
+# MARK: - The tutorial's pictures
+
+def every_step_has_a_preview_and_its_double_from_its_own_log() -> None:
+    previews = {(picture.log, picture.output.name) for picture in record_media.pictures()
+                if picture.output.name.startswith("preview-")}
+    expected = {(step.name, f"preview-{step.name}{suffix}.png") for step in STEPS for suffix in ("", "@2x")}
+    assert previews == expected, sorted(previews ^ expected)
+
+
+def every_chapter_has_a_card_and_its_double_with_the_fox() -> None:
+    cards = [picture for picture in record_media.pictures() if picture.output.name.startswith("card-")]
+    assert {(picture.log, picture.output.name) for picture in cards} == {
+        (step, f"card-ch{chapter}{suffix}.png") for chapter, step in record_media.CARD_STEP.items()
+        for suffix in ("", "@2x")}, cards
+    for picture in cards:
+        assert "--card" in picture.arguments, picture
+        assert str(record_media.LOGO) in picture.arguments, picture
+
+
+def every_picture_is_rendered_alike() -> None:
+    settings = ["--font", "bundled", "--missing-glyph", "fail", "--palette", "catppuccin-mocha", "--font-size", "15"]
+    for picture in record_media.pictures():
+        command = record_media.render_command(Path("swtui"), Path("logs"), picture, Path("out.png"))
+        assert command[:4] == ["swtui", "record", "render", f"logs/{picture.log}.tuirec"], command
+        assert command[-2:] == ["-o", "out.png"], command
+        for flag, value in zip(settings[::2], settings[1::2]):
+            assert command[command.index(flag) + 1] == value, (flag, command)
+        assert command[command.index("--at") + 1] == record_media.PREVIEW_MARK, command
+        assert command[command.index("--scale") + 1] == ("2" if "@2x" in picture.output.name else "1"), command
+
+
+class FakeClient:
+    """Answers the record verbs as an app does, writing nothing."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def record_start(self, path, label=None) -> RecordingInfo:
+        self.calls.append(("start", Path(path).name, label))
+        return RecordingInfo(path=str(path), frames=1, marks=1, duration_ms=0, active=True)
+
+    def record_stop(self) -> RecordingInfo:
+        self.calls.append(("stop",))
+        return RecordingInfo(path=None, frames=1, marks=1, duration_ms=0, active=False)
+
+
+def a_preview_is_recorded_at_its_stage_once_it_passed() -> None:
+    step = Step("tasks9-01-01", [Stage(shows=["a"]), Stage(shows=["b"]), Stage(shows=["c"])], preview=1)
+    client = FakeClient()
+    installed: list[Path] = []
+
+    def run(step: Step, on_stage) -> None:
+        for index, stage in enumerate(step.stages):
+            on_stage(client, index, stage)
+            client.calls.append(("passed", index))
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_preview(step, lambda recorded: installed.append(recorded), run=run,
+                                              work=Path(work))
+    assert failure is None, failure
+    assert client.calls == [("passed", 0), ("start", "tasks9-01-01.tuirec", record_media.PREVIEW_MARK), ("stop",),
+                            ("passed", 1), ("passed", 2)], client.calls
+    assert [path.name for path in installed] == ["tasks9-01-01.tuirec"], installed
+
+
+def a_step_that_fails_writes_nothing() -> None:
+    step = Step("tasks9-01-01", [Stage(shows=["a"])])
+    installed: list[Path] = []
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_preview(step, lambda recorded: installed.append(recorded),
+                                              run=lambda step, on_stage: "stage 1: does not show ['a']",
+                                              work=Path(work))
+    assert failure == "stage 1: does not show ['a']", failure
+    assert installed == [], installed
+
+
+def draws(content: bytes):
+    def draw(log: Path, picture: record_media.Picture, output: Path) -> None:
+        output.write_bytes(content + log.read_bytes())
+    return draw
+
+
+def a_recording_that_shows_the_same_leaves_everything_as_it_was() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        log, recorded = root / "committed.tuirec", root / "work" / "fresh.tuirec"
+        recorded.parent.mkdir()
+        log.write_bytes(b"old times")
+        recorded.write_bytes(b"new times")
+        picture = record_media.Picture("committed", root / "preview-x.png", ())
+        picture.output.write_bytes(b"pixels")
+        # The renderer draws the same pixels from either log.
+        changed = record_media.install(recorded, log, [picture], lambda log, picture, output: output.write_bytes(b"pixels"))
+        assert not changed
+        assert log.read_bytes() == b"old times" and picture.output.read_bytes() == b"pixels"
+
+
+def a_recording_that_shows_something_else_replaces_the_log_and_its_pictures() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        log, recorded = root / "logs" / "committed.tuirec", root / "work" / "fresh.tuirec"
+        recorded.parent.mkdir()
+        recorded.write_bytes(b"new")
+        pictures = [record_media.Picture("committed", root / "preview-x.png", ()),
+                    record_media.Picture("committed", root / "preview-x@2x.png", ())]
+        pictures[0].output.write_bytes(b"pixels old")
+        assert record_media.install(recorded, log, pictures, draws(b"pixels "))
+        assert log.read_bytes() == b"new"
+        assert [picture.output.read_bytes() for picture in pictures] == [b"pixels new", b"pixels new"]
+
+
+def a_picture_over_its_budget_is_refused() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        log, recorded = root / "committed.tuirec", root / "fresh.tuirec"
+        recorded.write_bytes(b"new")
+        picture = record_media.Picture("committed", root / "preview-x@2x.png", ())
+        try:
+            record_media.install(recorded, log, [picture], draws(b"x" * (record_media.budget(picture) + 1)))
+        except SystemExit as refusal:
+            assert "preview-x@2x.png" in str(refusal) and "budget" in str(refusal), refusal
+        else:
+            raise AssertionError("a picture over its budget was written")
+        assert not log.exists() and not picture.output.exists()
+
+
+def every_committed_picture_has_its_log_and_keeps_to_its_budget() -> None:
+    for picture in record_media.pictures():
+        assert (record_media.LOGS / f"{picture.log}.tuirec").exists(), f"no log for {picture.output.name}"
+        size = picture.output.stat().st_size
+        assert size <= record_media.budget(picture), f"{picture.output.name}: {size} bytes"
+
+
+def the_pages_show_each_preview_by_its_name() -> None:
+    # DocC finds an @2x beside the file a page names; the page names the 1x.
+    tutorials = "".join(path.read_text() for path in (RESOURCES.parent / "Tutorials").glob("*.tutorial"))
+    for picture in record_media.pictures():
+        if "@2x" not in picture.output.name:
+            assert f'source: "{picture.output.name}"' in tutorials, picture.output.name
+
+
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("the host terminal is not passed on", the_host_terminal_is_not_passed_on),
     ("everything else is kept", everything_else_is_kept),
@@ -117,6 +262,20 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("a frame lasts as long as it was on screen, at the app's pace",
      a_frame_lasts_as_long_as_it_was_on_screen_at_the_apps_pace),
     ("a recorder that fell behind is refused", a_recorder_that_fell_behind_is_refused),
+    ("every step has a preview and its double, from its own log",
+     every_step_has_a_preview_and_its_double_from_its_own_log),
+    ("every chapter has a card and its double, with the fox", every_chapter_has_a_card_and_its_double_with_the_fox),
+    ("every picture is rendered alike", every_picture_is_rendered_alike),
+    ("a preview is recorded at its stage, once it passed", a_preview_is_recorded_at_its_stage_once_it_passed),
+    ("a step that fails writes nothing", a_step_that_fails_writes_nothing),
+    ("a recording that shows the same leaves everything as it was",
+     a_recording_that_shows_the_same_leaves_everything_as_it_was),
+    ("a recording that shows something else replaces the log and its pictures",
+     a_recording_that_shows_something_else_replaces_the_log_and_its_pictures),
+    ("a picture over its budget is refused", a_picture_over_its_budget_is_refused),
+    ("every committed picture has its log and keeps to its budget",
+     every_committed_picture_has_its_log_and_keeps_to_its_budget),
+    ("the pages show each preview by its name", the_pages_show_each_preview_by_its_name),
 ]
 
 

@@ -223,6 +223,21 @@ def recorded_screen_png_decodes() -> None:
     assert (len(doubled[0]), len(doubled)) == (2 * len(pixels[0]), 2 * len(pixels))
 
 
+def indexed_still_decodes_near_its_exact_one() -> None:
+    """styles-indexed.png, the same screen as styles.png in one table of
+    colours: indexed, and every pixel within half a shading step of the
+    truecolour still's, most of them equal."""
+    kinds, indexed, _ = decode_png(RECORDING_FIXTURES / "styles-indexed.png")
+    _, exact, _ = decode_png(RECORDING_FIXTURES / "styles.png")
+    assert b"PLTE" in kinds, kinds
+    height, width = len(exact), len(exact[0])
+    assert (len(indexed[0]), len(indexed)) == (width, height)
+    worst = max(abs(a - b) for y in range(height) for x in range(width) for a, b in zip(indexed[y][x][:3], exact[y][x][:3]))
+    same = sum(indexed[y][x][:3] == exact[y][x][:3] for y in range(height) for x in range(width))
+    assert worst <= SHADING_STEP, f"a pixel is {worst} from the exact still's"
+    assert same >= width * height * 9 // 10, f"only {same} of {width * height} pixels are the exact still's"
+
+
 def recorded_animation_decodes_to_its_stills() -> None:
     """typing.gif, the `typing` log's three frames: their held times in
     centiseconds, the last held 1.5 s longer for the loop, each after the
@@ -248,6 +263,28 @@ def recorded_animation_decodes_to_its_stills() -> None:
     assert last[0][0] == MOCHA_BASE, last[0][0]
 
 
+# CardLayoutTests' card: a 200 × 120 screen of Catppuccin Mocha's base,
+# 36 pixels of margin all round, the fox's dark ground at (2, 0), 48 wide.
+CARD_SCREEN, CARD_INSET, LOGO_LEFT, LOGO_WIDTH = (200, 120), 36, 2, 48
+LOGO_GROUND = (0x0A, 0x0A, 0x0A, 255)
+
+
+def card_png_decodes_to_its_frame() -> None:
+    """card.png and card@2x.png: the screen inset, its corners open, its
+    edges whole, the margin clear, the fox's ground in the corner."""
+    for scale, name in ((1, "card.png"), (2, "card@2x.png")):
+        _, pixels, _ = decode_png(RECORDING_FIXTURES / name)
+        width, height = (CARD_SCREEN[0] + 2 * CARD_INSET) * scale, (CARD_SCREEN[1] + 2 * CARD_INSET) * scale
+        assert (len(pixels[0]), len(pixels)) == (width, height), (name, len(pixels[0]), len(pixels))
+        inset, right, bottom = CARD_INSET * scale, width - CARD_INSET * scale - 1, height - CARD_INSET * scale - 1
+        for x, y in ((inset, bottom), (right, bottom), (right, inset)):
+            assert pixels[y][x][3] == 0, (name, "corner", x, y, pixels[y][x])
+        for x, y in ((width // 2, inset), (width // 2, bottom), (inset, height // 2), (right, height // 2)):
+            assert pixels[y][x] == MOCHA_BASE + (255,), (name, "edge", x, y, pixels[y][x])
+        assert pixels[height // 2][inset - 1][3] == 0 and pixels[height - 1][width - 1][3] == 0, name
+        assert pixels[scale][(LOGO_LEFT + LOGO_WIDTH // 2) * scale] == LOGO_GROUND, name
+
+
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("zlib fixtures decode with zlib, in the block type chosen", zlib_fixtures_decode),
     ("text compresses about as well as zlib's default level", text_compresses_about_as_well_as_zlib),
@@ -258,7 +295,9 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("a two-frame GIF decodes to both screens, delays and loop", gif_two_frames_decode),
     ("a noise GIF decodes across LZW table resets", gif_noise_decodes_across_table_resets),
     ("a recorded screen's PNG still decodes to its size, ground and underline", recorded_screen_png_decodes),
+    ("an indexed still decodes to within a shading step of its exact one", indexed_still_decodes_near_its_exact_one),
     ("a recording's GIF decodes to its delays, rectangles and last still", recorded_animation_decodes_to_its_stills),
+    ("a card decodes to its inset screen, open corners and the fox", card_png_decodes_to_its_frame),
 ]
 
 
