@@ -387,8 +387,9 @@ it.
   check now runs its apps with `inherit_terminal=False` too, so it sees
   what a recording draws; its stages and assertions are unchanged. Both
   build one debug package, `.build-tutorial/`, with warnings as errors, so
-  a recording after a check builds nothing. The chapter tapes still run
-  the release build in `.build-recordings/tutorial/` until step 12.
+  a recording after a check builds nothing. (The chapter tapes ran a
+  release build in `.build-recordings/tutorial/` until step 12 retired
+  them.)
 - A preview's log holds one screen: `on_stage` starts a recording at the
   preview's stage, labelled `preview`, and stops it at once (a recording
   starts on the screen as it is). The log is handed on only if every
@@ -439,6 +440,37 @@ it.
   fitted into 760 × 460 at its font size, so a preview is 870 × 492 and
   shows the layout the check asserts on.
 
+### As built in step 12 (where it differs from the above)
+
+- A scene (`tools/terminalui/scenes.py`) is a list of beats. A `Beat`
+  sends its keys (the tutorial's `Press`, `Type`, `Loaded`), checks the
+  screen shows and hides what the film is about — the tutorial check's
+  own `verify` — and then marks it, held or live. `typing` and `presses`
+  spell a tape's `Type@90ms` and `Down@300ms 3`. A beat that fails names
+  itself, and the chapter's committed log and GIF stay as they were. Each
+  chapter's scene runs its last code step, as its tape did, from the
+  debug package the check builds (`.build-tutorial/`), at the check's 94 ×
+  26, in a home directory of its own (so chapter 7 finds no saved tasks,
+  where its tape deleted them by hand).
+- The recording starts unlabelled, so the first beat's hold is the
+  picture's start: a labelled start is a live mark, and the few
+  milliseconds before the first hold would round to 0 or 40 ms.
+- **The loads are held too, turn by turn.** Chapters 6 and 7 open on a
+  four-second load whose spinner turns every 100 ms. Played live, its
+  frames land a quantum apart from run to run (Risk 11), and the GIF would
+  change on every recording. A `Spin` waits for the spinner to come round
+  to its first glyph — from the glyph before it, so it never starts on one
+  about to turn — then holds each of 25 screens it draws for 100 ms,
+  checking after each mark that the glyph had not moved on (`SpinMissed`).
+  Polled every 10 ms against a 100 ms turn, a miss is rare;
+  `record_media.record_scene` then plays the scene again, up to three
+  times, since the held film is the same on any try. So every chapter
+  records the same bytes twice, and a second `gifs` run leaves git clean.
+- The films are 9–35 KB (vhs's were 31–105 KB) and recorded in about ten
+  seconds together; `BUDGETS` holds each to the design's 150 KB.
+- `render --formats svg` draws a scene's log as an animated SVG, as it
+  has no `preview` mark (`extra_arguments`).
+
 ## Tests
 
 - Byte-exact on macOS and Linux (CI runs both): CRC-32/Adler-32 vectors;
@@ -473,7 +505,7 @@ it.
 | 9 | Raster composer: PNG stills, GIF animation, palette builder, render flags and `[render]` | 4, 5, 7, 8 | raster goldens byte-identical on both systems; the README walk GIF within budget; four-format smoke case |
 | 10 | `TerminalUISystemFonts`: CoreText; FreeType and fontconfig via `dlopen`; `--font system` the default | 9 | property tests on both systems; the stated error without libfreetype; no new packages to build on `swift:6.2` — built |
 | 11 | Tutorial previews and cards from the shared driver; logs committed; `record_media.py render` | 3, 9 | built: tutorial check unchanged; previews written only after their stages pass; same files rendered on Linux and macOS; a second run leaves git clean |
-| 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | seven GIFs ≤ 150 KB; input-only chapters re-record with no diff |
+| 12 | Chapter intro GIFs from `CHAPTER_SCENES` | 9, 11 | built: seven GIFs of 9–35 KB; every chapter, the loading ones too, re-records with no diff; the tapes, their release build and `record_gif` gone |
 | 13 | README GIFs and the Pages SVG; vhs retired (`check_vhs_compat.py`, its test, `test_demo_tape.py`, the tapes, the vhs and ImageMagick code) | 1, 6, 9 | `record_media.py all` runs with no vhs, ffmpeg or ImageMagick on macOS and in Linux Docker; README and Pages animate; budgets met; CI green |
 
 Steps 7 and 8 run beside 2–6; 9 onward need both. Step 10 is off the docs path

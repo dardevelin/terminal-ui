@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import record_media  # noqa: E402
 from terminalui.cases import run_cases  # noqa: E402
 from terminalui.client import RecordingInfo  # noqa: E402
+from terminalui.scenes import CHAPTER_SCENES, Scene, SceneFailed, SpinMissed  # noqa: E402
 from terminalui.tutorial import RESOURCES, STEPS, Stage, Step  # noqa: E402
 
 
@@ -140,8 +141,26 @@ def every_picture_is_rendered_alike() -> None:
         assert command[-2:] == ["-o", "out.png"], command
         for flag, value in zip(settings[::2], settings[1::2]):
             assert command[command.index(flag) + 1] == value, (flag, command)
-        assert command[command.index("--at") + 1] == record_media.PREVIEW_MARK, command
-        assert command[command.index("--scale") + 1] == ("2" if "@2x" in picture.output.name else "1"), command
+        if picture.output.suffix == ".png":
+            assert command[command.index("--at") + 1] == record_media.PREVIEW_MARK, command
+            assert command[command.index("--scale") + 1] == ("2" if "@2x" in picture.output.name else "1"), command
+
+
+def every_chapter_has_its_film_from_its_scenes_log() -> None:
+    films = {(picture.log, picture.output) for picture in record_media.pictures()
+             if picture.output.name.startswith("demo-ch")}
+    assert films == {(scene.name, RESOURCES / f"{scene.name}.gif") for scene in CHAPTER_SCENES.values()}, films
+    for picture in record_media.pictures():
+        if picture.output.suffix == ".gif":
+            # The whole log, as it plays, at 1×.
+            assert picture.arguments == ("--format", "gif"), picture
+    assert record_media.budget(record_media.Picture("demo-ch1", RESOURCES / "demo-ch1.gif", ())) == 150_000
+
+
+def only_a_chapter_renders_only_its_pictures() -> None:
+    names = {picture.output.name for picture in record_media.pictures("3")}
+    assert "demo-ch3.gif" in names and "card-ch3.png" in names, names
+    assert not any(name.startswith(("demo-ch1", "card-ch1", "preview-tasks-")) for name in names), names
 
 
 class FakeClient:
@@ -187,6 +206,52 @@ def a_step_that_fails_writes_nothing() -> None:
                                               work=Path(work))
     assert failure == "stage 1: does not show ['a']", failure
     assert installed == [], installed
+
+
+SCENE = Scene("demo-ch9", "tasks90101", [])
+
+
+def a_scene_that_fails_writes_nothing() -> None:
+    installed: list[Path] = []
+
+    def record(scene, path, build_dir) -> None:
+        path.write_bytes(b"half a film")
+        raise SceneFailed("beat 2: does not show ['Delete task?']")
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_scene(SCENE, Path("build"), lambda recorded: installed.append(recorded),
+                                            record=record, work=Path(work))
+    assert failure == "beat 2: does not show ['Delete task?']", failure
+    assert installed == [], installed
+
+
+def a_scene_whose_spinner_was_missed_is_recorded_again() -> None:
+    installed: list[bytes] = []
+    attempts: list[int] = []
+
+    def record(scene, path, build_dir) -> None:
+        attempts.append(len(attempts))
+        assert not path.exists(), "an attempt starts from no log"
+        path.write_bytes(b"attempt %d" % len(attempts))
+        if len(attempts) < 2:
+            raise SpinMissed("the spinner turned past ⠋ before its screen was marked")
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_scene(SCENE, Path("build"),
+                                            lambda recorded: installed.append(recorded.read_bytes()),
+                                            record=record, work=Path(work))
+    assert failure is None, failure
+    assert installed == [b"attempt 2"], installed
+
+
+def a_spinner_missed_every_time_fails_in_the_end() -> None:
+    def record(scene, path, build_dir) -> None:
+        raise SpinMissed("the spinner turned past ⠋ before its screen was marked")
+
+    with tempfile.TemporaryDirectory() as work:
+        failure = record_media.record_scene(SCENE, Path("build"), lambda recorded: None, record=record,
+                                            work=Path(work))
+    assert failure is not None and "turned past" in failure, failure
 
 
 def draws(content: bytes):
@@ -250,7 +315,7 @@ def the_pages_show_each_preview_by_its_name() -> None:
     # DocC finds an @2x beside the file a page names; the page names the 1x.
     tutorials = "".join(path.read_text() for path in (RESOURCES.parent / "Tutorials").glob("*.tutorial"))
     for picture in record_media.pictures():
-        if "@2x" not in picture.output.name:
+        if "@2x" not in picture.output.name and picture.output.parent == RESOURCES:
             assert f'source: "{picture.output.name}"' in tutorials, picture.output.name
 
 
@@ -266,6 +331,11 @@ CASES: list[tuple[str, Callable[[], None]]] = [
      every_step_has_a_preview_and_its_double_from_its_own_log),
     ("every chapter has a card and its double, with the fox", every_chapter_has_a_card_and_its_double_with_the_fox),
     ("every picture is rendered alike", every_picture_is_rendered_alike),
+    ("every chapter has its film, from its scene's log", every_chapter_has_its_film_from_its_scenes_log),
+    ("only a chapter renders only its pictures", only_a_chapter_renders_only_its_pictures),
+    ("a scene that fails writes nothing", a_scene_that_fails_writes_nothing),
+    ("a scene whose spinner was missed is recorded again", a_scene_whose_spinner_was_missed_is_recorded_again),
+    ("a spinner missed every time fails in the end", a_spinner_missed_every_time_fails_in_the_end),
     ("a preview is recorded at its stage, once it passed", a_preview_is_recorded_at_its_stage_once_it_passed),
     ("a step that fails writes nothing", a_step_that_fails_writes_nothing),
     ("a recording that shows the same leaves everything as it was",
