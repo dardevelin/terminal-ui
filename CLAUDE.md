@@ -520,9 +520,13 @@ those same steps, so after changing a step, re-record its preview
 (`record_media.py previews --only STEP`): the app recorded over its socket
 by the check's own driver, the log kept in `assets/recordings/`, the
 preview, its `@2x` and the chapter's card rendered from it by `swtui`.
+Each chapter's intro GIF is a scene in `tools/terminalui/scenes.py`
+(`CHAPTER_SCENES`): the chapter's last step driven beat by beat, each
+screen checked and held, recorded the same way (`record_media.py gifs
+--only N`); a story the step no longer tells fails its beat.
 `record_media.py render` draws them all again from the logs, with no app
-run — what a renderer, palette or font change needs. The chapter GIFs,
-README, maps and showcase films are still vhs tapes. The
+run — what a renderer, palette or font change needs. The README, maps and
+showcase films are still vhs tapes. The
 `--hosting-base-path` is derived from the repo name; don't hardcode it.
 
 **The tutorial code steps are real, compiled-by-the-reader code.** Changing a

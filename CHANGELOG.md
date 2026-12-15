@@ -22,6 +22,15 @@ All notable changes to TerminalUI are documented here. Format based on
   previews show the 94 × 26 window the check drives, in the bundled
   JetBrains Mono, and the pages gain `@2x` versions at about the size the
   old previews and cards took together.
+- **The tutorial's chapter films are recorded by the framework too.** Each
+  chapter's intro GIF is a scene in `tools/terminalui/scenes.py`: the
+  chapter's last code step driven beat by beat, each screen checked against
+  the story it tells and shown for the time its vhs tape gave it, then
+  drawn by `swtui record render --format gif` from a log committed beside
+  the previews'. `record_media.py gifs` needs nothing installed, records
+  all seven in seconds, and a second run changes nothing — the loading
+  chapters too, whose spinner is followed turn by turn. The GIFs come to
+  9–35 KB, from 31–105 KB, and the chapter tapes are gone.
 - **`swtui record render --card` frames a still as a tutorial chapter's
   card.** The screen's corners are rounded, it is inset on a transparent
   canvas, and `--logo assets/logo.svg` puts the fox in its corner. The
