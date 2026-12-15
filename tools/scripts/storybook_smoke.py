@@ -3335,9 +3335,10 @@ def maps_search_flies_to_a_street_and_zooms(app: Client) -> None:
     and a card show it — and `+` and the wheel zoom in."""
     def braille_cells(client: Client) -> int:
         return sum(ord(ch) in BRAILLE for row in client.cells().rows for ch in row)
-    # The tiles land in their own time, as tasks.
-    assert_true(app.wait_until(lambda c: braille_cells(c) > 100),
-                "the town's streets should be drawn in braille")
+    # The tiles land in their own time, as tasks: a sanitized build's first
+    # ones took longer than a two-second look.
+    _maps_settled(app)
+    assert_true(braille_cells(app) > 100, "the town's streets should be drawn in braille")
     assert_contains(app.cells(), "Sample data: Millbrook is fictional", "the source's credit")
     status = _maps_status(app)
     assert_true("Sample" in status and "z15.0" in status, f"status bar: {status!r}")
@@ -3643,8 +3644,7 @@ def maps_3d_view_tips_the_map_and_back(app: Client) -> None:
                 in enumerate(zip(first, second)) if before != after]
         return "\n".join(rows[:4])
 
-    assert_true(app.wait_until(lambda c: braille(c.cells().rows[:-2]) > 100),
-                "the town's streets should be drawn in braille")
+    assert_true(braille(_maps_settled(app)) > 100, "the town's streets should be drawn in braille")
     flat = _maps_settled(app)
     assert_true("tilt" not in _maps_status(app), f"straight down shows no tilt: {_maps_status(app)!r}")
     app.send_key("3")
@@ -3693,7 +3693,8 @@ def maps_map_types_change_the_map(app: Client) -> None:
         app.send_key("enter")
         assert_true(title in _maps_status(app), f"the status bar names {title}: {_maps_status(app)!r}")
 
-    assert_true(app.wait_until(lambda c: braille(c) > 100), "the town's streets should be drawn in braille")
+    _maps_settled(app)
+    assert_true(braille(app) > 100, "the town's streets should be drawn in braille")
     assert_true("Explore" in _maps_status(app), f"status bar: {_maps_status(app)!r}")
     explore_braille = braille(app)
 
