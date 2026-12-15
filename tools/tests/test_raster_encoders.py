@@ -223,6 +223,21 @@ def recorded_screen_png_decodes() -> None:
     assert (len(doubled[0]), len(doubled)) == (2 * len(pixels[0]), 2 * len(pixels))
 
 
+def indexed_still_decodes_near_its_exact_one() -> None:
+    """styles-indexed.png, the same screen as styles.png in one table of
+    colours: indexed, and every pixel within half a shading step of the
+    truecolour still's, most of them equal."""
+    kinds, indexed, _ = decode_png(RECORDING_FIXTURES / "styles-indexed.png")
+    _, exact, _ = decode_png(RECORDING_FIXTURES / "styles.png")
+    assert b"PLTE" in kinds, kinds
+    height, width = len(exact), len(exact[0])
+    assert (len(indexed[0]), len(indexed)) == (width, height)
+    worst = max(abs(a - b) for y in range(height) for x in range(width) for a, b in zip(indexed[y][x][:3], exact[y][x][:3]))
+    same = sum(indexed[y][x][:3] == exact[y][x][:3] for y in range(height) for x in range(width))
+    assert worst <= SHADING_STEP, f"a pixel is {worst} from the exact still's"
+    assert same >= width * height * 9 // 10, f"only {same} of {width * height} pixels are the exact still's"
+
+
 def recorded_animation_decodes_to_its_stills() -> None:
     """typing.gif, the `typing` log's three frames: their held times in
     centiseconds, the last held 1.5 s longer for the loop, each after the
@@ -280,6 +295,7 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("a two-frame GIF decodes to both screens, delays and loop", gif_two_frames_decode),
     ("a noise GIF decodes across LZW table resets", gif_noise_decodes_across_table_resets),
     ("a recorded screen's PNG still decodes to its size, ground and underline", recorded_screen_png_decodes),
+    ("an indexed still decodes to within a shading step of its exact one", indexed_still_decodes_near_its_exact_one),
     ("a recording's GIF decodes to its delays, rectangles and last still", recorded_animation_decodes_to_its_stills),
     ("a card decodes to its inset screen, open corners and the fox", card_png_decodes_to_its_frame),
 ]

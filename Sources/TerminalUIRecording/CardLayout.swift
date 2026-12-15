@@ -52,13 +52,13 @@ package struct CardLayout: Sendable {
 
 extension RasterFrameComposer {
     /// One screen as a chapter's card (``CardLayout``), at the composer's
-    /// scale, with `logo` in its corner.
-    package func card(_ screen: RecordingReader.Screen, frameNumber: Int, logo: FlatSVG?) -> RasterPicture {
+    /// scale, with `logo` in its corner, the screen's colours held as
+    /// `colours` says.
+    package func card(_ screen: RecordingReader.Screen, frameNumber: Int, logo: FlatSVG?,
+                      colours: StillColours = .exact) -> RasterPicture {
         let frame = compose(screen.buffer, windowBackground: screen.windowBackground)
-        let card = CardLayout(scale: metrics.scale).card(of: frame.canvas.pixelCanvas, logo: logo)
-        var missing = MissingGlyphs()
-        for character in frame.missing { missing.add(character, frame: frameNumber) }
+        let card = CardLayout(scale: metrics.scale).card(of: Self.pixels(of: frame.canvas, colours: colours), logo: logo)
         return RasterPicture(bytes: CardLayout.png(card), width: card.width, height: card.height, frames: 1,
-                             missing: missing, warnings: [])
+                             missing: frame.missing(atFrame: frameNumber), warnings: [])
     }
 }

@@ -196,6 +196,43 @@ struct RasterFrameComposerTests {
         #expect((still.width, still.height) == (168 * scale, 60 * scale))
     }
 
+    @Test
+    func anIndexedStillRendersToItsGolden() throws {
+        let still = try composer().still(try screen(log("styles")), frameNumber: 1, colours: .indexed)
+        try expectGolden(still.bytes, named: "styles-indexed.png")
+        // An indexed PNG: colour type 3 in IHDR (PNG §11.2.2).
+        #expect(still.bytes[25] == 3)
+    }
+
+    @Test(arguments: [1, 2])
+    func anIndexedStillKeepsEverySolidColourAndShadesEdgesInSixteenSteps(scale: Int) throws {
+        let frame = try composer(scale: scale).compose(try screen(log("styles")).buffer, windowBackground: nil)
+        let exact = frame.canvas.pixelCanvas
+        let indexed = RasterFrameComposer.pixels(of: frame.canvas, colours: .indexed)
+        #expect(IndexedImage(exactly: exact) == nil, "the screen shows more than 256 colours as drawn")
+        #expect(IndexedImage(exactly: indexed) != nil)
+        // An edge's shade is the nearest of 16 steps between its colours:
+        // at most half a step, 255 / 30, from the exact one, plus rounding.
+        let halfStep = Int(UInt8.max) / 30 + 1
+        for y in 0..<exact.height {
+            for x in 0..<exact.width {
+                let (drawn, shown) = (exact[x, y], indexed[x, y])
+                if frame.canvas[x, y].isSolid {
+                    #expect(drawn == shown, "a solid pixel at (\(x), \(y))")
+                } else {
+                    let worst = max(abs(Int(drawn.red) - Int(shown.red)), abs(Int(drawn.green) - Int(shown.green)),
+                                    abs(Int(drawn.blue) - Int(shown.blue)))
+                    #expect(worst <= halfStep, "an edge at (\(x), \(y)) is \(worst) away")
+                }
+            }
+        }
+    }
+
+    @Test func anExactStillIsEveryPixelAsDrawn() throws {
+        let frame = try composer().compose(try screen(log("styles")).buffer, windowBackground: nil)
+        #expect(RasterFrameComposer.pixels(of: frame.canvas, colours: .exact) == frame.canvas.pixelCanvas)
+    }
+
     @Test func textIsAntiAliasedBetweenTheCellsColours() throws {
         let frame = try composer().compose(try screen(log("styles")).buffer, windowBackground: Color.rgb(0x10, 0x10, 0x20))
         let mauve = RGBA(0xCB, 0xA6, 0xF7), window = RGBA(0x10, 0x10, 0x20)

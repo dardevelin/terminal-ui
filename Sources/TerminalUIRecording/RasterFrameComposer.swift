@@ -204,17 +204,53 @@ package struct RasterPicture: Sendable {
     package var warnings: [String]
 }
 
+/// How a PNG still holds its colours.
+package enum StillColours: String, CaseIterable, Sendable {
+    /// Every pixel as drawn: an indexed PNG when the picture shows at most
+    /// 256 colours, which changes none of them, else truecolour.
+    case exact
+    /// One table of at most 256 colours, as a GIF frame's
+    /// (``IndexedPaletteBuilder``): every solid colour and both ends of
+    /// every anti-aliased edge exact, the edge's shades in up to 16 steps
+    /// between them. A screen of text then takes a third of truecolour's
+    /// bytes, and no colour the terminal drew changes. When the exact
+    /// colours alone overflow the table, the still is `exact`.
+    case indexed
+}
+
 extension RasterFrameComposer {
-    /// One screen as a PNG: indexed when it shows at most 256 colours,
-    /// which changes none of them, else RGB.
-    package func still(_ screen: RecordingReader.Screen, frameNumber: Int) -> RasterPicture {
+    /// One screen as a PNG, its colours held as `colours` says.
+    package func still(_ screen: RecordingReader.Screen, frameNumber: Int,
+                       colours: StillColours = .exact) -> RasterPicture {
         let frame = compose(screen.buffer, windowBackground: screen.windowBackground)
-        let canvas = frame.canvas.pixelCanvas
+        let canvas = Self.pixels(of: frame.canvas, colours: colours)
         let bytes = IndexedImage(exactly: canvas).map(PNGWriter.encode) ?? PNGWriter.encode(canvas, colourType: .rgb)
-        var missing = MissingGlyphs()
-        for character in frame.missing { missing.add(character, frame: frameNumber) }
         return RasterPicture(bytes: bytes, width: canvas.width, height: canvas.height, frames: 1,
-                             missing: missing, warnings: [])
+                             missing: frame.missing(atFrame: frameNumber), warnings: [])
+    }
+
+    /// The canvas's pixels as `colours` holds them.
+    static func pixels(of canvas: BlendCanvas, colours: StillColours) -> PixelCanvas {
+        guard colours == .indexed else { return canvas.pixelCanvas }
+        var builder = IndexedPaletteBuilder()
+        canvas.forEachRun(in: PixelRectangle(x: 0, y: 0, width: canvas.width, height: canvas.height), since: nil) {
+            pixel, count in
+            if let pixel { builder.add(pixel, count: count) }
+        }
+        guard builder.exactColours.count <= IndexedImage.maximumPaletteCount else { return canvas.pixelCanvas }
+        let palette = builder.build(capacity: IndexedImage.maximumPaletteCount, reservingTransparency: false,
+                                    coordinates: RasterAnimator.oklab)
+        return canvas.pixelCanvas(shownAs: palette.shown)
+    }
+}
+
+extension RasterFrame {
+    /// The characters no glyph source had, as a picture of frame
+    /// `frameNumber` reports them.
+    func missing(atFrame frameNumber: Int) -> MissingGlyphs {
+        var missing = MissingGlyphs()
+        for character in self.missing { missing.add(character, frame: frameNumber) }
+        return missing
     }
 }
 

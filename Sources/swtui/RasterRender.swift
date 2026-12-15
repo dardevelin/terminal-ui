@@ -26,7 +26,7 @@ enum RenderSection {
     /// The keys `[render]` takes: each one's flag.
     static let flags: [String: String] = Dictionary(uniqueKeysWithValues: [
         "palette", "font-size", "line-height", "padding", "scale", "quantum", "clock", "loop-pause",
-        "font", "font-bold", "font-italic", "font-bold-italic", "engine", "missing-glyph",
+        "font", "font-bold", "font-italic", "font-bold-italic", "engine", "missing-glyph", "png-colours",
     ].map { ($0.replacingOccurrences(of: "-", with: "_"), "--" + $0) })
 
     /// The section's settings as flags and their values, and its fallback
