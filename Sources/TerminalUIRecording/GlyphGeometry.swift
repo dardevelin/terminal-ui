@@ -519,8 +519,8 @@ private enum Chrome {
 
     /// An arrow up the right of the cell that turns left at the top, its
     /// head pointing left.
-    static let leftTurn = GlyphShape(polyline([(12, 18), (12, -6), (-6, -6)])
-        + polygon([(-6, -16), (-20, -6), (-6, 4)]).primitives)
+    static let leftTurn = GlyphShape(polyline([(12, 20), (12, -8), (-2, -8)])
+        + polygon([(-2, -22), (-22, -8), (-2, 6)]).primitives)
 
     /// Most of a circle, clockwise from the top right round to the top
     /// left, its head there pointing on round: the points every thirty
@@ -528,12 +528,12 @@ private enum Chrome {
     /// units and made symmetric, so no system's sine is asked.
     static let clockwiseCircle = GlyphShape(polyline([(8, -11), (13, -5), (15, 2), (13, 10), (8, 15), (0, 17),
                                                       (-8, 15), (-13, 10), (-15, 2), (-13, -5)])
-        + polygon([(-19, -9), (-8, -14), (-7, -2)]).primitives)
+        + polygon([(-21, -10), (-7, -16), (-5, -1)]).primitives)
 
     /// Half a circle over the top, from the right to the left, its head
     /// there pointing down: radius 13 about (0, 4), every thirty degrees.
     static let uTurn = GlyphShape(polyline([(13, 4), (11, -2), (7, -7), (0, -9), (-7, -7), (-11, -2), (-13, 4)])
-        + polygon([(-20, 4), (-13, 14), (-6, 4)]).primitives)
+        + polygon([(-22, 4), (-13, 16), (-4, 4)]).primitives)
 
     static let shapes: [UInt32: GlyphShape] = [
         0x21B0: leftTurn,                                                 // ↰
