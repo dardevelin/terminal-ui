@@ -5,11 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Deploying to Pages needs these; everything else stays read-only.
+# The build reads the code; only the job that deploys may write.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   # Pages deployments are not meaningfully parallel — the last push wins.
@@ -137,6 +135,11 @@ jobs:
     name: Deploy to GitHub Pages
     needs: build
     runs-on: ubuntu-latest
+    # What actions/deploy-pages asks for: the deployment, and the identity
+    # Pages checks it came from this workflow by.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
