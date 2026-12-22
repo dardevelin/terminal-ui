@@ -572,9 +572,6 @@ public final class AttributeGraph: @unchecked Sendable {
                 } else {
                     node.isFocusable = false
                 }
-                if case .focusScope(let scopeID) = newEffect {
-                    stampScopeID(scopeID, on: node.children)
-                }
                 // same env-apply window as constructModifier so
                 // descendant body re-evaluations during update see the
                 // ancestor's environment value, not the default.
@@ -1885,11 +1882,6 @@ public final class AttributeGraph: @unchecked Sendable {
         }
         _ = previousEnvironment
 
-        // stamp scope onto focusable descendants after children exist.
-        if case .focusScope(let scopeID) = effect {
-            stampScopeID(scopeID, on: node.children)
-        }
-
         // Fire lifecycle on the modifier node itself (onAppear, onChange's
         // first probe, onDisappear's closure capture). Without this, an
         // onAppear attached at the root never fires until the *second*
@@ -1971,17 +1963,6 @@ public final class AttributeGraph: @unchecked Sendable {
         if case .modifier(.focusable) = node.kind { below = node.id } else { below = focusable }
         for child in node.children {
             invalidateFocusReaders(in: child, focusable: below, moved: moved, invalidated: &invalidated)
-        }
-    }
-
-    /// Walk the subtree and record scopeID on every focusable descendant.
-    /// Called during construction and reconciliation of a .focusScope modifier.
-    /// Stops descending into nested scopes — inner .focusScope wins for its subtree.
-    func stampScopeID(_ id: String, on nodes: [AttributeNode]) {
-        for node in nodes {
-            if case .modifier(.focusScope) = node.kind { continue }
-            if node.isFocusable { node.scopeID = id }
-            stampScopeID(id, on: node.children)
         }
     }
 

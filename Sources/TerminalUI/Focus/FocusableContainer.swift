@@ -185,8 +185,7 @@ extension AttributeNode: FocusableContainer {
             // content short-circuits before the unit check repeats the walk.
             let unitsAllowed = panesAreFocusUnits
             return children.filter { child in
-                if child.isFocusable { return true }
-                return child.containsFocusable() || unitsAllowed
+                child.containsFocusable() || unitsAllowed
             }
         case .vstack, .hstack:
             // Structural stacks are compiler-introduced grouping, not layout
@@ -213,7 +212,7 @@ extension AttributeNode: FocusableContainer {
     var navigableFocusables: [AttributeNode] {
         // A destination stops the descent: whatever is inside a control is the
         // control's business, not a set of places to arrow to.
-        if isFocusable { return [self] }
+        if acceptsFocus { return [self] }
         if isTransparentGrouping { return children.flatMap { $0.navigableFocusables } }
         return containsFocusable() ? [self] : []
     }
@@ -275,7 +274,7 @@ extension AttributeNode: FocusableContainer {
     /// leads only to focusables outside the scope is not a navigation
     /// candidate, because arrows stay within their scope.
     func containsFocusable(inScope scope: String? = nil) -> Bool {
-        if isFocusable, scope == nil || scopeID == scope { return true }
+        if acceptsFocus, scope == nil || scopeID == scope { return true }
         return children.contains { $0.containsFocusable(inScope: scope) }
     }
 
@@ -316,7 +315,7 @@ extension AttributeNode: FocusableContainer {
     /// user never gets; `.disabled()` dropping out of Tab order is SwiftUI
     /// parity and applies to every consumer equally.
     var participatesInFocus: Bool {
-        isFocusableUnit && (_resolvedEnv?.isEnabled ?? true) && !isReadOnlyFocus
+        isFocusableUnit && (!isDisabled || holdsDisabledFocus) && !isReadOnlyFocus
     }
 
     /// Whether focus here is a reading position rather than an operable one.
@@ -327,6 +326,21 @@ extension AttributeNode: FocusableContainer {
     /// what `containsFocusable` and the directional walk consult; Tab does not,
     /// because `participatesInFocus` above builds its index.
     var isReadOnlyFocus: Bool {
-        isFocusable && (_resolvedEnv?.focusIsReadOnly ?? false)
+        isFocusable && isReadOnly
+    }
+
+    /// Whether arrows and clicks may put focus on this node, or leave it
+    /// there: a focusable that is not disabled, or was only while focused.
+    var acceptsFocus: Bool { isFocusable && (!isDisabled || holdsDisabledFocus) }
+
+    /// This node, or the nearest one around it up to `scope`, that is
+    /// focusable and enabled.
+    func enabledFocusable(within scope: AttributeNode) -> AttributeNode? {
+        var current: AttributeNode? = self
+        while let node = current {
+            if node.isFocusable, !node.isDisabled { return node }
+            current = node === scope ? nil : node.parent
+        }
+        return nil
     }
 }

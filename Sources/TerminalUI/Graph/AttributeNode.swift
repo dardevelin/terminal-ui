@@ -68,10 +68,18 @@ public class AttributeNode: @unchecked Sendable {
         layoutEffect = modifier.layoutEffect
     }
 
-    /// Identifier of the nearest enclosing focus scope, or nil if not in one.
-    /// Set during reconciliation by .focusScope(id) — the modifier propagates its id
-    /// to every focusable descendant. FocusEngine uses it to clamp directional
-    /// navigation: arrows stay within a scope, Tab still crosses scopes.
+    /// Whether a `.disabled()` above switches this node off. Read from the
+    /// tree by `FocusEngine.rebuildIndex`, as the three below are.
+    var isDisabled = false
+    /// Whether focus was on this node when it was disabled. It stays there
+    /// until the user moves it: a button that disables itself while it works
+    /// would otherwise send the next Enter to whatever comes after it.
+    var holdsDisabledFocus = false
+    /// Whether focus here is a reading position; see `isReadOnlyFocus`.
+    var isReadOnly = false
+    /// Identifier of the nearest `.focusScope(id)` around this focusable, or
+    /// nil outside one. FocusEngine clamps directional navigation to it:
+    /// arrows stay within a scope, Tab still crosses scopes.
     public var scopeID: String?
 
     /// How many presented modals enclose this node: 0 outside any modal,
@@ -316,17 +324,6 @@ public class AttributeNode: @unchecked Sendable {
     /// `.focused`.
     var _focusStateBinding: (any FocusStateBinding)?
 
-    /// Drops every handler stamped on the node, for a view disabled since
-    /// they were.
-    func forgetHandlers() {
-        _keyHandler = nil
-        _clickHandler = nil
-        _tapHandler = nil
-        _dragHandler = nil
-        _wheelHandler = nil
-        _pasteHandler = nil
-        _hoverHandler = nil
-    }
     /// The drag gesture this view follows.
     var _dragHandler: DragGesture?
     /// Rewrites the ratios of the SplitView split this node lays out, in the

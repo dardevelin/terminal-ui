@@ -70,8 +70,6 @@ struct DisabledHandlerGatingTests {
         }
         #expect(engine.keyHandlers[nodeID] == nil,
                 "disabled subtree must not register key handler — found one in keyHandlers map")
-        #expect(node._keyHandler == nil,
-                "disabled subtree must not stamp the handler on the node either")
     }
 
     @Test("onClick handler is NOT registered when env.isEnabled == false")
@@ -116,18 +114,8 @@ struct DisabledFocusSkipTests {
     @Test("focusable in disabled subtree is excluded from focusableList")
     func focusableSkippedWhenDisabled() {
         let graph = AttributeGraph()
-        graph.update(from: VStack { Text("a"); Text("b") })
+        graph.update(from: VStack { Text("a").focusable().disabled(); Text("b").focusable() })
         let root = graph.root!
-        // Mark both focusable. The FIRST is in a disabled subtree (env.isEnabled
-        // false on the node itself); the SECOND is not.
-        root.children[0].isFocusable = true
-        root.children[0]._resolvedEnv = {
-            var env = EnvironmentValues()
-            env.isEnabled = false
-            return env
-        }()
-        root.children[1].isFocusable = true
-        root.children[1]._resolvedEnv = EnvironmentValues()  // default isEnabled=true
 
         let engine = FocusEngine()
         engine.rebuildIndex(root: root)
@@ -140,17 +128,12 @@ struct DisabledFocusSkipTests {
     @Test("Tab cycles only through enabled focusables")
     func tabCyclesEnabledOnly() {
         let graph = AttributeGraph()
-        graph.update(from: VStack { Text("a"); Text("b"); Text("c") })
+        graph.update(from: VStack {
+            Text("a").focusable()
+            Text("b").focusable().disabled()
+            Text("c").focusable()
+        })
         let root = graph.root!
-        for child in root.children { child.isFocusable = true }
-        // Disable the middle one.
-        root.children[1]._resolvedEnv = {
-            var env = EnvironmentValues()
-            env.isEnabled = false
-            return env
-        }()
-        root.children[0]._resolvedEnv = EnvironmentValues()
-        root.children[2]._resolvedEnv = EnvironmentValues()
 
         let engine = FocusEngine()
         engine.rebuildIndex(root: root)

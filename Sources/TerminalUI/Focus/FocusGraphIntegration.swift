@@ -1,68 +1,53 @@
 /// Protocol for modifiers that need to register with the FocusEngine
 /// during graph construction.
 ///
-/// Registration stamps the handler onto the **node** as well as the engine's
-/// table. The engine's table is cleared and rebuilt every frame; the node
-/// persists across a cached update where the modifier's lifecycle does not
-/// re-fire, so the stamped copy is what `FocusEngine.rebuildIndex` re-registers
-/// to keep a cached control alive.
+/// It stamps its handler on the **node**. The engine's tables are cleared and
+/// rebuilt every frame; the node persists across a cached update where the
+/// modifier does not run again, so the stamp is what
+/// `FocusEngine.rebuildIndex` registers — or, under `.disabled()`, does not.
 protocol _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode)
-    /// Whether the modifier registers under a `.disabled()` ancestor too:
-    /// one that only reports, never acts.
-    var registersWhileDisabled: Bool { get }
-}
-
-extension _FocusGraphModifier {
-    var registersWhileDisabled: Bool { false }
+    func stampHandler(on node: AttributeNode)
 }
 
 extension OnKeyPressModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._keyHandler = handler
-        GraphContext.currentFocusEngine?.registerKeyHandler(for: node.id, handler: handler)
     }
 }
 
 extension OnScrollWheelModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._wheelHandler = handler
-        GraphContext.currentFocusEngine?.registerWheelHandler(for: node.id, handler: handler)
     }
 }
 
 extension OnClickModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._clickHandler = handler
-        GraphContext.currentFocusEngine?.registerClickHandler(for: node.id, handler: handler)
     }
 }
 
 extension TapGestureModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._tapHandler = gesture
-        GraphContext.currentFocusEngine?.registerTapHandler(for: node.id, gesture: gesture)
     }
 }
 
 extension DragGestureModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._dragHandler = gesture
-        GraphContext.currentFocusEngine?.registerDragHandler(for: node.id, gesture: gesture)
     }
 }
 
 extension OnPasteModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._pasteHandler = handler
-        GraphContext.currentFocusEngine?.registerPasteHandler(for: node.id, handler: handler)
     }
 }
 
 extension OnHoverModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    func stampHandler(on node: AttributeNode) {
         node._hoverHandler = handler
-        GraphContext.currentFocusEngine?.registerHoverHandler(for: node.id, handler: handler)
         #if DEBUG
         // Surface a stable-coded framework warning for the only
         // suspicious policy + .onHover pairing. .clickToLock /
@@ -140,20 +125,13 @@ enum FocusGraphIntegration {
     /// After constructing or updating a modifier node, register any focus-related
     /// behavior with the FocusEngine.
     ///
-    /// Gated on `EnvironmentValues.isEnabled` so a `.disabled()` ancestor
-    /// drops the handler from the engine entirely — there is no later
-    /// "should I fire?" check on dispatch, the handler simply isn't there.
-    /// Matches SwiftUI's `\.isEnabled` semantics.
+    /// The handler is stamped whether or not the view is enabled, and put
+    /// in the engine's tables only while it is.
     static func registerIfNeeded(modifier: any ViewModifier, node: AttributeNode) {
-        if let focusMod = modifier as? any _FocusGraphModifier {
-            let env = GraphContext.currentEnvironment ?? EnvironmentValues()
-            guard env.isEnabled || focusMod.registersWhileDisabled else {
-                // Disabled since it was drawn: what was stamped then would
-                // be registered again by `rebuildIndex` every frame.
-                node.forgetHandlers()
-                return
-            }
-            focusMod.registerWithFocusEngine(node: node)
+        guard let focusModifier = modifier as? any _FocusGraphModifier else { return }
+        focusModifier.stampHandler(on: node)
+        if GraphContext.currentEnvironment?.isEnabled ?? true {
+            GraphContext.currentFocusEngine?.registerHandlers(of: node)
         }
     }
 

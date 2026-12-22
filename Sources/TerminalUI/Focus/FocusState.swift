@@ -288,14 +288,11 @@ public struct FocusedModifier: ViewModifier {
 }
 
 extension FocusedModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    /// A disabled view reports to its focus state too, and a write to it
+    /// moves nothing: the engine finds no focusable it can reach.
+    func stampHandler(on node: AttributeNode) {
         node._focusStateBinding = binding
     }
-
-    /// A disabled view still reports to its focus state: it is never
-    /// focused, so the state reads `false`, and a write to it moves nothing
-    /// — the engine finds no focusable it can reach.
-    var registersWhileDisabled: Bool { true }
 }
 
 extension TerminalView {

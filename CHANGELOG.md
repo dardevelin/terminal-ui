@@ -21,6 +21,16 @@ All notable changes to TerminalUI are documented here. Format based on
   `.overlay`, `.backgroundView` or presented `.modal` a second time and threw
   the copy away, so its `onAppear` ran again and its `.task` started again,
   with nothing to cancel it.
+- **`.disabled()` reaches every control, and focus stays off disabled ones.**
+  A custom control whose own inputs had not changed kept taking keys and
+  clicks after it was disabled, and stayed dead after it was enabled again.
+  The first focus, a click and the arrows could land on a disabled control;
+  they now pass it, as Tab does. A control disabled while it holds focus
+  keeps its place, and takes no keys, until the user moves on.
+- **A focusable that appears later is in the `.focusScope` around it.** It
+  belonged to none, so arrows could not reach it from inside the scope.
+- **A paste stays in the dialog that has the keyboard**, as keys do, instead
+  of reaching an `.onPaste` in the view behind it.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
