@@ -180,6 +180,10 @@ public struct HunkDiffView: TerminalView {
         let visualAnchorBinding = $visualAnchor
         let scrollBinding = $scrollOffset
 
+        // The app may have handed over fewer lines since these were set.
+        let cursor = Self.clamp(cursor, to: totalLines)
+        let visualAnchor = Self.clamp(visualAnchor, to: totalLines)
+
         // Compute selection range from visual mode
         let selectionRange: (Int, Int)? = visualMode
             ? (min(visualAnchor, cursor), max(visualAnchor, cursor))
@@ -189,7 +193,7 @@ public struct HunkDiffView: TerminalView {
 
         // Build all display rows: hunk headers + content lines
         let rows = buildRows(
-            scroll: scrollOffset,
+            scroll: scroll(from: scrollOffset, showing: cursor),
             cursor: cursor,
             selectionRange: selectionRange,
             theme: theme
@@ -203,25 +207,19 @@ public struct HunkDiffView: TerminalView {
             Text(spans: rows)
         }
         .focusable()
-        .onKeyPress { [cursorBinding, visualModeBinding, visualAnchorBinding, scrollBinding, onLineSelect, onRangeSelect, visibleCount, totalLines] event in
+        .onKeyPress { [self, cursorBinding, visualModeBinding, visualAnchorBinding, scrollBinding, onLineSelect, onRangeSelect, visibleCount, totalLines] event in
             guard totalLines > 0, !event.isModifiedNavigation else { return .ignored }
 
-            let cur = cursorBinding.get()
+            let cur = Self.clamp(cursorBinding.get(), to: totalLines)
+            let anchor = Self.clamp(visualAnchorBinding.get(), to: totalLines)
             let isVisual = visualModeBinding.get()
 
             func moveCursor(to next: Int) {
                 cursorBinding.set(next)
-                // Adjust scroll to keep cursor visible
-                let scroll = scrollBinding.get()
-                if next < scroll {
-                    scrollBinding.set(next)
-                } else if next >= scroll + visibleCount {
-                    scrollBinding.set(next - visibleCount + 1)
-                }
+                scrollBinding.set(self.scroll(from: scrollBinding.get(), showing: next))
                 if !isVisual {
                     onLineSelect?(next)
                 } else {
-                    let anchor = visualAnchorBinding.get()
                     onRangeSelect?(min(anchor, next), max(anchor, next))
                 }
             }
@@ -237,7 +235,6 @@ public struct HunkDiffView: TerminalView {
 
             case .character("v"):
                 if isVisual {
-                    let anchor = visualAnchorBinding.get()
                     onRangeSelect?(min(anchor, cur), max(anchor, cur))
                     visualModeBinding.set(false)
                 } else {
@@ -330,7 +327,7 @@ public struct HunkDiffView: TerminalView {
 
             case .line(let line, let globalIdx):
                 let isCursor = globalIdx == cursor
-                let inSelection = isInRange(globalIdx, selectionRange: selectionRange)
+                let inSelection = isInRange(globalIdx, selectionRange: selectionRange, cursor: cursor)
                 let locked = isLocked(globalIdx)
 
                 spans.append(contentsOf: renderLine(
@@ -429,7 +426,7 @@ public struct HunkDiffView: TerminalView {
 
     // MARK: - Range Checks
 
-    private func isInRange(_ idx: Int, selectionRange: (Int, Int)?) -> Bool {
+    private func isInRange(_ idx: Int, selectionRange: (Int, Int)?, cursor: Int) -> Bool {
         if let range = selectionRange {
             return idx >= range.0 && idx <= range.1
         }
@@ -446,34 +443,32 @@ public struct HunkDiffView: TerminalView {
 
     // MARK: - Scroll Adjustment
 
-    /// Keep cursor visible within the scroll window.
-    /// Only moves the window when cursor goes outside it.
-    private func adjustScroll(scrollOffset: Int, cursor: Int, totalLines: Int) -> Int {
-        // Total display rows = hunk headers + content lines
-        let hunkHeaderCount = hunks.count
-        let totalRows = totalLines + hunkHeaderCount
+    /// `line` kept among `totalLines` lines; 0 when there are none.
+    private static func clamp(_ line: Int, to totalLines: Int) -> Int {
+        max(0, min(line, totalLines - 1))
+    }
 
-        guard totalRows > visibleCount else { return 0 }
-
-        // Map cursor (global line index) to its display row position
+    /// The first row shown so that the cursor's line is, moving the window
+    /// from `offset` only as far as that takes. Counted in rows, `@@`
+    /// headers included, as the window is; the cursor counts lines. A
+    /// hunk's first line brings its header with it, which no line of its own
+    /// would otherwise bring back.
+    private func scroll(from offset: Int, showing cursor: Int) -> Int {
+        let totalRows = hunks.reduce(0) { $0 + 1 + $1.lines.count }
         let cursorRow = cursorDisplayRow(cursor)
+        let headerRow = isFirstLineOfHunk(cursor) ? cursorRow - 1 : cursorRow
+        let lowest = cursorRow - visibleCount + 1
+        let offset = max(lowest, min(offset, headerRow))
+        return max(0, min(offset, totalRows - visibleCount))
+    }
 
-        var offset = scrollOffset
-
-        // Cursor below visible window
-        if cursorRow >= offset + visibleCount {
-            offset = cursorRow - visibleCount + 1
+    private func isFirstLineOfHunk(_ globalIndex: Int) -> Bool {
+        var first = 0
+        for hunk in hunks where !hunk.lines.isEmpty {
+            if first == globalIndex { return true }
+            first += hunk.lines.count
         }
-
-        // Cursor above visible window
-        if cursorRow < offset {
-            offset = cursorRow
-        }
-
-        // Clamp
-        let maxOffset = max(0, totalRows - visibleCount)
-        offset = max(0, min(maxOffset, offset))
-        return offset
+        return false
     }
 
     /// Convert a global line index to its position in the display row list

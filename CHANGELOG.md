@@ -57,6 +57,13 @@ All notable changes to TerminalUI are documented here. Format based on
   line break typed, pasted or yanked takes the ending of the text's first,
   LF when it has none. A diff leaves the endings out: two texts that differ
   only in them have no changed lines.
+- **`HunkDiffView` keeps its cursor in view.** Its window is counted in
+  rows and its cursor in lines, and the two were compared as they stood, so
+  the cursor went below the window by a row for each `@@` header above it.
+  A hunk's first line now brings its header with it, the diff's first
+  header included, which scrolling back up did not show. A diff that shrank
+  while scrolled shows its last lines, the cursor on the last, where it said
+  "(no hunks)".
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
