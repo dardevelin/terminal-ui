@@ -10,8 +10,8 @@ of its own, and the site carried some 3,500 pages that only repeated others
 This check builds the documentation exactly as ``.github/workflows/docs.yml``
 publishes it — every module the site carries, ``TARGETS`` — and reads each
 module's DocC coverage report: it fails on a symbol page
-without an abstract, and on any DocC warning (a broken link, an article that
-shadows a symbol). Plumbing no reader uses — a view's ``body``, a modifier's
+without an abstract, on any DocC warning (a broken link, an article that
+shadows a symbol), and on an article that links from its summary. Plumbing no reader uses — a view's ``body``, a modifier's
 ``ModifierType`` — is kept off the site with
 ``@_documentation(visibility: internal)`` rather than given words for the
 sake of the count. The pages left alone are the ones the compiler writes —
@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -47,6 +48,7 @@ PUBLISHED_OPTIONS = ["--experimental-skip-synthesized-symbols"]
 # Pages the compiler writes, with no declaration to carry a comment: a
 # Codable type's decoder and a raw-value enum's initializer.
 COMPILER_WRITTEN = {("Initializer", "init(from:)"), ("Initializer", "init(rawValue:)")}
+MARKDOWN_LINK = re.compile(r"<(?:doc|https?):|\]\(")
 
 
 def is_projection(entry: dict) -> bool:
@@ -75,7 +77,26 @@ def naked_pages(coverage: list[dict], target: str = TARGETS[0]) -> list[str]:
 
 
 def docc_warnings(log: str) -> list[str]:
-    return [line.strip() for line in log.splitlines() if line.lstrip().startswith("warning:")]
+    """Each warning DocC wrote, with the place it names on the line below."""
+    lines = [line.strip() for line in log.splitlines()]
+    return [f"{line} {below}" if below.startswith("-->") else line
+            for line, below in zip(lines, [*lines[1:], ""]) if line.startswith("warning:")]
+
+
+def summary_has_link(article: str) -> bool:
+    """Whether an article's summary, the paragraph under its title, holds a
+    link. DocC drops it wherever the article is listed, leaving a hole in the
+    sentence; Swift 6.2's DocC warns of it and 6.4's does not."""
+    blocks = re.split(r"\n\s*\n", article.strip())
+    return len(blocks) > 1 and not blocks[1].startswith("#") and bool(MARKDOWN_LINK.search(blocks[1]))
+
+
+def linked_summaries() -> list[str]:
+    """Every published article whose summary holds a link."""
+    return [f"links from its summary: {path.relative_to(REPO_ROOT)}"
+            for target in TARGETS
+            for path in sorted((REPO_ROOT / "Sources" / target).glob("*.docc/**/*.md"))
+            if summary_has_link(path.read_text(encoding="utf-8"))]
 
 
 def build(scratch_path: str) -> tuple[int, str, dict[str, Path]]:
@@ -102,7 +123,7 @@ def main() -> int:
         print("\n".join(log.splitlines()[-20:]))
         print("the documentation did not build")
         return 1
-    problems = docc_warnings(log)
+    problems = docc_warnings(log) + linked_summaries()
     pages = 0
     for target, archive in archives.items():
         coverage = json.loads((archive / "documentation-coverage.json").read_text())

@@ -80,6 +80,33 @@ def warnings_are_counted() -> None:
         "warning: 'Gone' doesn't exist at '/TerminalUI/Thing'", "warning: another"]
 
 
+def a_warning_names_the_file_it_is_about() -> None:
+    log = ("warning: Link in document summary will not be displayed\n"
+           " --> Articles/Performance.md:8:11-8:52\n"
+           "6 | builds\n"
+           "warning: another\n")
+    assert checker.docc_warnings(log) == [
+        "warning: Link in document summary will not be displayed --> Articles/Performance.md:8:11-8:52",
+        "warning: another"], checker.docc_warnings(log)
+
+
+def a_link_in_an_articles_summary_is_found() -> None:
+    # DocC drops it from the pages that list the article. Swift 6.2's says so
+    # and 6.4's does not, so the check reads the article itself.
+    for link in ("<doc:Performance>", "[a page](https://example.com)", "<https://example.com>"):
+        assert checker.summary_has_link(f"\n# Title\n\nWhat it is,\nsee {link}.\n\n## Overview\n"), link
+
+
+def a_link_below_an_articles_summary_passes() -> None:
+    assert not checker.summary_has_link(
+        "# Title\n\nWhat ``Text`` is.\n\nSee <doc:Performance>.\n")
+    assert not checker.summary_has_link("# Title\n\n## Overview\n\nSee <doc:Performance>.\n")
+
+
+def no_published_article_links_from_its_summary() -> None:
+    assert checker.linked_summaries() == [], checker.linked_summaries()
+
+
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("a page with nothing to say is reported", a_page_with_nothing_to_say_is_reported),
     ("a documented page passes", a_documented_page_passes),
@@ -89,6 +116,10 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("every published module is checked", every_published_module_is_checked),
     ("a hand-written initializer still needs words", a_hand_written_initializer_still_needs_words),
     ("warnings are counted", warnings_are_counted),
+    ("a warning names the file it is about", a_warning_names_the_file_it_is_about),
+    ("a link in an article's summary is found", a_link_in_an_articles_summary_is_found),
+    ("a link below an article's summary passes", a_link_below_an_articles_summary_passes),
+    ("no published article links from its summary", no_published_article_links_from_its_summary),
 ]
 
 
