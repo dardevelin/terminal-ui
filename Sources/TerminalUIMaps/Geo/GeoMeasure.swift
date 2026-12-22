@@ -49,10 +49,16 @@ enum GeoMeasure {
 
     /// The point a fraction of the way from one point to another, straight
     /// across the projected map: within a street's length, the same point
-    /// as along the great circle to well under a centimetre.
+    /// as along the great circle to well under a centimetre. Across the
+    /// antimeridian, the short way round.
     static func interpolate(_ from: GeoCoordinate, _ to: GeoCoordinate, fraction: Double) -> GeoCoordinate {
-        GeoCoordinate(latitude: from.latitude + (to.latitude - from.latitude) * fraction,
-                      longitude: from.longitude + (to.longitude - from.longitude) * fraction)
+        let deltaLongitude = to.longitude - from.longitude
+        let latitude = from.latitude + (to.latitude - from.latitude) * fraction
+        guard abs(deltaLongitude) > Degrees.halfTurn else {
+            return GeoCoordinate(latitude: latitude, longitude: from.longitude + deltaLongitude * fraction)
+        }
+        let shortWay = deltaLongitude - (deltaLongitude > 0 ? Degrees.fullTurn : -Degrees.fullTurn)
+        return GeoCoordinate(latitude: latitude, longitude: from.longitude + shortWay * fraction).normalized
     }
 
     /// A bearing brought into 0 ..< 360.

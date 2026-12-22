@@ -269,6 +269,23 @@ struct AntimeridianTests {
         #expect(found.first?.coordinate == at(-179))
     }
 
+    /// A track, a route and the camera following one all go between two
+    /// points, and went round the world the other way.
+    @Test func aWayAcrossItTakesTheShortWayRound() throws {
+        let west = at(179.9), east = at(-179.9)
+        #expect(GeoMeasure.distance(GeoMeasure.interpolate(west, east, fraction: 0.5), at(180)) < 1)
+        for (start, end) in [(west, east), (east, west)] {
+            let quarter = GeoMeasure.interpolate(start, end, fraction: 0.25)
+            #expect(isClose(abs(quarter.longitude), 179.95) && quarter.longitude * start.longitude > 0, "\(quarter)")
+            #expect(GeoMeasure.distance(GeoMeasure.interpolate(start, end, fraction: 1), end) < 1)
+        }
+        let line = RouteLine([west, east])
+        #expect(GeoMeasure.distance(line.coordinate(atDistance: line.length / 2), at(180)) < 10)
+        let replayed = try #require(TrackTimeline(points: [west, east], offsets: [0, 10]).sample(at: 5))
+        #expect(GeoMeasure.distance(replayed.coordinate, at(180)) < 1)
+        #expect(GeoMeasure.interpolate(at(-80), at(80), fraction: 0.5) == at(0))
+    }
+
     @Test func streetImageryIsAskedForLongitudesThereAre() async throws {
         let transport = StubTransport { _ in .json(#"{"type":"FeatureCollection","features":[]}"#) }
         _ = try await PanoramaxImagery(transport: transport).images(near: GeoCoordinate(latitude: 0, longitude: 179.9999),
