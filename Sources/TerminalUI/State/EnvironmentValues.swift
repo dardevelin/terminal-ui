@@ -415,11 +415,15 @@ public struct TerminalEnvironment<Value> {
     }
 }
 
-extension TerminalEnvironment: GraphBoundProperty {
-    static func bind(_ location: EnvironmentLocation, to node: AttributeNode, in graph: AttributeGraph) {
-        location.node = node
-        location.graph = graph
+extension TerminalEnvironment: GraphBoundProperty {}
+
+extension EnvironmentLocation: GraphBoundLocation {
+    func bind(to node: AttributeNode, in graph: AttributeGraph) {
+        self.node = node
+        self.graph = graph
     }
+
+    func unbound() -> EnvironmentLocation { EnvironmentLocation() }
 }
 
 /// The node a `@TerminalEnvironment` wrapper's view was last evaluated at,

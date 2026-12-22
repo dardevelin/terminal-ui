@@ -127,15 +127,25 @@ public final class AttributeGraph: @unchecked Sendable {
                 dirtyQueue[ObjectIdentifier(posted)] = posted
                 continue
             }
-            // A ForEach posts itself for what its row closure read (see
-            // `trackingRow`); the body holding it is what runs again.
-            var node = posted
-            while node.bodyReplay == nil, let parent = node.parent {
-                node = parent
+            let node = Self.rerun(for: posted)
+            if node.readerWatch != nil {
+                node.readerWatch?.reset()
+                node._readerBuild = nil
             }
             node.markDirty()
             dirtyQueue[ObjectIdentifier(node)] = node
         }
+    }
+
+    /// The node whose closure runs again when `posted` was: a body, or a
+    /// reader's. A ForEach posts itself for what its row closure read (see
+    /// `trackingRow`), and what holds it is what runs again.
+    private static func rerun(for posted: AttributeNode) -> AttributeNode {
+        var node = posted
+        while node.bodyReplay == nil, node.readerWatch == nil, let parent = node.parent {
+            node = parent
+        }
+        return node
     }
 
     /// A node a reconciliation replaced no longer belongs to the tree, and
@@ -182,7 +192,14 @@ public final class AttributeGraph: @unchecked Sendable {
             // (e.g. parent flipped an if/else branch). Skip silently.
             guard isAttached(node) else { continue }
             GraphContext.$currentEnvironment.withValue(environment(at: node)) {
-                node.bodyReplay?(self, node)
+                if let replay = node.bodyReplay {
+                    replay(self, node)
+                } else if let size = node.readerWatch?.lastSize {
+                    // Layout builds it again for the size it has then; built
+                    // here, what it presents is there for the next key.
+                    node.geometryRebuilder?(size, node)
+                    node.isDirty = false
+                }
             }
         }
 
@@ -330,13 +347,7 @@ public final class AttributeGraph: @unchecked Sendable {
     /// hand the inner one what decides it.
     var dueBodiesHoldPresentations: Bool {
         let holds = { (posted: AttributeNode) -> Bool in
-            // The body a posted node belongs to is what runs again, as
-            // `applyInvalidations` finds it.
-            var node = posted
-            while node.bodyReplay == nil, let parent = node.parent {
-                node = parent
-            }
-            return Self.holdsPresentation(node)
+            Self.holdsPresentation(Self.rerun(for: posted))
         }
         return dirtyQueue.values.contains(where: holds) || invalidations.containsPosted(where: holds)
     }
@@ -374,7 +385,7 @@ public final class AttributeGraph: @unchecked Sendable {
         // throw) and isolates it to this task — `Task.detached` callers
         // cannot observe these values.
         node.environmentReads.removeAll(keepingCapacity: true)
-        bindProperties(of: view, to: node)
+        let view = bindProperties(of: view, to: node)
         let body: V.Body = GraphContext.$currentNode.withValue(node) {
             GraphContext.$currentGraph.withValue(self) {
                 withObservationTracking {
@@ -405,22 +416,55 @@ public final class AttributeGraph: @unchecked Sendable {
     /// the wrappers, costs microseconds a body — more than many bodies cost.
     /// So it is asked once per type (`learnLayout`), and each body after
     /// reads the wrappers' location references straight out of the value.
-    private func bindProperties<V: TerminalView>(of view: V, to node: AttributeNode) {
+    ///
+    /// Returns the view to run the body of: `view`, or, when it is already
+    /// in another place of the tree — one value put in a stack twice — a
+    /// copy with locations of its own, so each place keeps its own state.
+    private func bindProperties<V: TerminalView>(of view: V, to node: AttributeNode) -> V {
         switch boundPropertyLayouts[ObjectIdentifier(V.self)] ?? learnLayout(of: view) {
         case .none:
-            return
+            return view
         case .offsets(let fields):
-            withUnsafeBytes(of: view) { bytes in
+            let isElsewhere = withUnsafeBytes(of: view) { bytes in
+                var isElsewhere = false
                 for field in fields {
-                    let object = bytes.loadUnaligned(fromByteOffset: field.offset, as: UnsafeRawPointer.self)
-                    field.type.bind(locationAt: object, to: node, in: self)
+                    let location = field.type.location(at: bytes.loadUnaligned(fromByteOffset: field.offset,
+                                                                               as: UnsafeRawPointer.self))
+                    if let owner = location.node, owner !== node, !owner.isRetired {
+                        isElsewhere = true
+                        break
+                    }
+                    location.bind(to: node, in: self)
                 }
+                return isElsewhere
             }
+            return isElsewhere ? bindCopy(of: view, fields: fields, to: node) : view
         case .reflected:
             for case let property as any GraphBoundProperty in Mirror(reflecting: Self.holder(of: view)).children.map(\.value) {
-                property.bind(to: node, in: self)
+                property.location.bind(to: node, in: self)
+            }
+            return view
+        }
+    }
+
+    /// A copy of `view` whose locations are new ones, bound to `node`.
+    ///
+    /// Each field's word is a strong reference the copy owns (`learnLayout`
+    /// found the location's address there), so the one written over is
+    /// released and the one written is retained.
+    private func bindCopy<V: TerminalView>(of view: V, fields: [BoundPropertyField], to node: AttributeNode) -> V {
+        var copy = view
+        withUnsafeMutableBytes(of: &copy) { bytes in
+            for field in fields {
+                let shared = bytes.loadUnaligned(fromByteOffset: field.offset, as: UnsafeRawPointer.self)
+                let own = field.type.location(at: shared).unbound()
+                own.bind(to: node, in: self)
+                bytes.storeBytes(of: UnsafeRawPointer(Unmanaged.passRetained(own as AnyObject).toOpaque()),
+                                 toByteOffset: field.offset, as: UnsafeRawPointer.self)
+                Unmanaged<AnyObject>.fromOpaque(shared).release()
             }
         }
+        return copy
     }
 
     /// The value whose stored properties are `view`'s wrappers: the
@@ -643,13 +687,16 @@ public final class AttributeGraph: @unchecked Sendable {
             }
         }
 
-        // SplitView — reconcile the layout tree with the SplitState's
-        // current root, pane by pane; see `updateSplitChildren`.
+        // SplitView — its root is read by a body, which watches it; what
+        // that body builds is reconciled pane by pane (`updateSplitChildren`).
         if let split = view as? any _GraphSplitView {
-            switch split.state.root {
+            return updateNode(node, from: SplitRoot(state: split.state))
+        }
+        if let split = view as? SplitTree {
+            switch split.root {
             case .leaf(let pane, _):
                 // One pane has no split around it: the node is the pane's.
-                return canUpdateInPlaceTyped(node, from: pane) && updateNode(node, from: pane)
+                return canUpdateInPlace(node, from: pane) && updateAnyView(node, from: pane)
             case .split(let axis, let children, let ratios):
                 guard node.kind.isLayout(.split(axis)) else { return false }
                 updateSplitChildren(node, from: children, ratios: ratios, state: split.state, path: [])
@@ -669,6 +716,7 @@ public final class AttributeGraph: @unchecked Sendable {
             // drain hands one over without a new update generation, and the
             // memo of the old closure's build would keep its content.
             node._readerBuild = nil
+            node.readerWatch?.reset()
             node.isDirty = false
             return true
         }
@@ -1283,9 +1331,12 @@ public final class AttributeGraph: @unchecked Sendable {
         // A split matches on its root's axis; one collapsed to a single
         // pane has no split around it, and matches as that pane does.
         if let split = view as? any _GraphSplitView {
-            switch split.state.root {
+            return canUpdateInPlaceTyped(node, from: SplitRoot(state: split.state))
+        }
+        if let split = view as? SplitTree {
+            switch split.root {
             case .split(let axis, _, _): return node.kind.isLayout(.split(axis))
-            case .leaf(let pane, _): return canUpdateInPlaceTyped(node, from: pane)
+            case .leaf(let pane, _): return canUpdateInPlace(node, from: pane)
             }
         }
         // Modifiers, conditionals, forEach — check structural kind
@@ -1344,7 +1395,10 @@ public final class AttributeGraph: @unchecked Sendable {
             return constructScrollView(scroll, id: id)
         }
         if let split = view as? any _GraphSplitView {
-            return constructSplitView(split, id: id)
+            return constructComposite(SplitRoot(state: split.state), id: id)
+        }
+        if let split = view as? SplitTree {
+            return constructSplitNode(split.root, id: id, state: split.state, path: [])
         }
         if let geom = view as? any _GraphGeometryReader {
             return constructGeometryReader(geom, id: id)
@@ -1375,12 +1429,23 @@ public final class AttributeGraph: @unchecked Sendable {
         let termSize = GraphContext.currentEnvironment?.terminalSize ?? .default
         let seedSize = GraphContext.currentProposedSize
             ?? Size(width: termSize.cols, height: termSize.rows)
-        let seed = geom.rebuild(with: seedSize)
+        let seed = readerContent(geom, for: seedSize, in: node)
         let childNode = constructAnyView(seed, id: childID)
         childNode.parent = node
         node.children.append(childNode)
         node._readerBuild = (width: seedSize.width, generation: updateGeneration)
         return node
+    }
+
+    /// Runs a reader's closure for `size`, watching what it reads unless it
+    /// is watched for that size already; see ``ReaderWatch``.
+    private func readerContent(_ geom: any _GraphGeometryReader, for size: Size,
+                               in node: AttributeNode) -> any TerminalView {
+        var watch = node.readerWatch ?? ReaderWatch(lastSize: size)
+        watch.lastSize = size
+        let isUnwatched = watch.begin(geom.sizing == .width ? Size(width: size.width, height: 0) : size)
+        node.readerWatch = watch
+        return isUnwatched ? trackingRow(of: node) { geom.rebuild(with: size) } : geom.rebuild(with: size)
     }
 
     /// The closure a reader node rebuilds its content with, for whichever
@@ -1415,7 +1480,7 @@ public final class AttributeGraph: @unchecked Sendable {
             // environment those modifiers resolve to, not whatever the caller
             // happens to have bound.
             GraphContext.$currentEnvironment.withValue(graph.environment(at: parent)) {
-                let view = geom.rebuild(with: size)
+                let view = graph.readerContent(geom, for: size, in: parent)
                 if !parent.children.isEmpty {
                     graph.updateChild(at: 0, of: parent, from: view)
                 } else {
@@ -1739,10 +1804,6 @@ public final class AttributeGraph: @unchecked Sendable {
     /// `node.splitRatios`. Leaves construct as their underlying view.
     ///
     /// Reassigning `root` re-enters via `updateSplitChildren`.
-    func constructSplitView(_ split: any _GraphSplitView, id: NodeID) -> AttributeNode {
-        constructSplitNode(split.state.root, id: id, state: split.state, path: [])
-    }
-
     /// `path` is the child indices from the state's root to `tree`.
     private func constructSplitNode(_ tree: SplitNode, id: NodeID, state: SplitState,
                                     path: [Int]) -> AttributeNode {
@@ -2167,12 +2228,25 @@ protocol _GraphScrollView {
     func graphChild() -> Any
 }
 
-/// SplitView's graph hook. The view exposes its `SplitState` so the
-/// graph can walk the recursive `SplitNode` tree at construct/update
-/// time and build a matching tree of `LayoutKind.split(...)` nodes —
-/// each carrying the per-child ratios that drive `Layout.placeSplit`.
+/// SplitView's graph hook: the graph builds a ``SplitRoot`` for its state.
 protocol _GraphSplitView {
     var state: SplitState { get }
+}
+
+/// What the graph builds for a `SplitView`, whose public body is `Never`:
+/// a body that reads the state's tree, so an assignment to it runs again.
+struct SplitRoot: TerminalView {
+    let state: SplitState
+    var body: some TerminalView { SplitTree(root: state.root, state: state) }
+}
+
+/// A `SplitNode` tree the graph builds a matching tree of
+/// `LayoutKind.split(...)` nodes for, each carrying the per-child ratios
+/// that drive `Layout.placeSplit`.
+struct SplitTree: TerminalView {
+    let root: SplitNode
+    let state: SplitState
+    var body: Never { fatalError("SplitTree is a layout primitive — the graph builds it") }
 }
 
 /// Marks the size-reading views so the graph can detect them and install

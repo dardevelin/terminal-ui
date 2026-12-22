@@ -31,6 +31,13 @@ All notable changes to TerminalUI are documented here. Format based on
   belonged to none, so arrows could not reach it from inside the scope.
 - **A paste stays in the dialog that has the keyboard**, as keys do, instead
   of reaching an `.onPaste` in the view behind it.
+- **One view value in two places has state of its own in each**, as in
+  SwiftUI. `let row = Row()` put twice in a stack kept one location for its
+  `@TerminalState`, `@TerminalFocusState` and `@TerminalEnvironment`, so
+  pressing the first changed the second.
+- **State read in a `GeometryReader` or `WidthReader` closure is watched**,
+  and so is a `SplitState`'s `root` wherever the `SplitView` is. A change to
+  either drew nothing until something else did.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

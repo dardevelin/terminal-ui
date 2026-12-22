@@ -114,27 +114,33 @@ extension TerminalState where Value: ExpressibleByNilLiteral {
 /// of the view value — what lets the graph find it at a fixed offset in the
 /// view's bytes (`AttributeGraph.bindProperties`).
 protocol GraphBoundProperty {
-    associatedtype Location: AnyObject
+    associatedtype Location: GraphBoundLocation
     var location: Location { get }
-    static func bind(_ location: Location, to node: AttributeNode, in graph: AttributeGraph)
 }
 
 extension GraphBoundProperty {
-    func bind(to node: AttributeNode, in graph: AttributeGraph) {
-        Self.bind(location, to: node, in: graph)
-    }
-
-    /// Binds the location whose address `object` is: a reference this type
-    /// holds, read out of a view value that keeps it alive.
-    static func bind(locationAt object: UnsafeRawPointer, to node: AttributeNode, in graph: AttributeGraph) {
-        bind(Unmanaged<Location>.fromOpaque(object).takeUnretainedValue(), to: node, in: graph)
+    /// The location whose address `object` is: a reference this type holds,
+    /// read out of a view value that keeps it alive.
+    static func location(at object: UnsafeRawPointer) -> any GraphBoundLocation {
+        Unmanaged<Location>.fromOpaque(object).takeUnretainedValue()
     }
 }
 
-extension TerminalState: GraphBoundProperty {
-    static func bind(_ location: StateLocation<Value>, to node: AttributeNode, in graph: AttributeGraph) {
-        location.bind(to: node)
-    }
+/// Where a wrapper reads and writes, once the graph has pointed it there.
+protocol GraphBoundLocation: AnyObject {
+    /// The node it points at; nil before a body binds it, and after the
+    /// node is gone.
+    var node: AttributeNode? { get }
+    func bind(to node: AttributeNode, in graph: AttributeGraph)
+    /// A location for the same property that points nowhere yet.
+    func unbound() -> Self
+}
+
+extension TerminalState: GraphBoundProperty {}
+
+extension StateLocation: GraphBoundLocation {
+    func bind(to node: AttributeNode, in graph: AttributeGraph) { bind(to: node) }
+    func unbound() -> StateLocation { StateLocation(key: key, initialValue: initialValue) }
 }
 
 /// Where one `@TerminalState` wrapper reads and writes: the slot on its
@@ -148,11 +154,14 @@ final class StateLocation<Value>: @unchecked Sendable {
     /// The slot's key on its node: the wrapper's source location.
     let key: String
     private let initialValue: Value
-    /// Guards `storage`, and every read and write through it. Nothing done
+    /// Guards `storage` and `boundNode`, and every read and write through it. Nothing done
     /// while it is held takes it again: the observers a write calls only
     /// post a node to its graph's inbox.
     private let lock = Mutex(())
     private var storage: StateStorage<Value>?
+    private weak var boundNode: AttributeNode?
+
+    var node: AttributeNode? { lock.withLock { _ in boundNode } }
 
     init(key: String, initialValue: Value) {
         self.key = key
@@ -207,7 +216,10 @@ final class StateLocation<Value>: @unchecked Sendable {
             slot = StateSlot(key: key, initialValue: initialValue)
             node.stateSlots[key] = slot
         }
-        lock.withLock { _ in storage = slot.storage }
+        lock.withLock { _ in
+            storage = slot.storage
+            boundNode = node
+        }
     }
 }
 

@@ -413,6 +413,8 @@ public class AttributeNode: @unchecked Sendable {
     /// the memo `WidthReader` rebuilds consult. Cleared when the node is
     /// handed a new closure, which may build other content.
     var _readerBuild: (width: Int, generation: Int)?
+    /// What watches the state a reader's closure reads; nil on any other node.
+    var readerWatch: ReaderWatch?
 
     /// A list given a `visibleCount`: rebuilds its rows for the width a pass
     /// lays it out or measures it at. Apart from ``geometryRebuilder`` so the
@@ -953,4 +955,25 @@ public final class ViewBodyInfo {
     public init(viewTypeName: String) {
         self.viewTypeName = viewTypeName
     }
+}
+
+/// The watches set on what a reader's closure read.
+///
+/// The closure runs on every pass, and a watch lasts until what it watches
+/// changes: one set each time would pile up, a frame at a time, on state
+/// that held still. So a size is watched once, until the closure is another
+/// one or a watch fires.
+struct ReaderWatch {
+    private(set) var sizes: [Size] = []
+    /// The size the closure was last run for, which a drain runs it for again.
+    var lastSize: Size
+
+    /// Whether `size` still needs a watch, noting that it now has one.
+    mutating func begin(_ size: Size) -> Bool {
+        guard !sizes.contains(size) else { return false }
+        sizes.append(size)
+        return true
+    }
+
+    mutating func reset() { sizes.removeAll() }
 }
