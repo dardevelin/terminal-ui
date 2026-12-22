@@ -15,12 +15,16 @@ import TerminalUI
 public final class ImageRenderingPipeline: Sendable {
     private let renderers: [GraphicsProtocol: any ImageRenderer]
 
-    public init(renderers: [any ImageRenderer]) {
-        var dict: [GraphicsProtocol: any ImageRenderer] = [:]
-        for r in renderers {
-            dict[r.supportedProtocol] = r
+    /// A pipeline of `renderers`, one for each protocol; of two for the same
+    /// protocol, the later is used. An ``ASCIIRenderer`` stands beneath them
+    /// unless one of them takes its place, so a terminal that asks for no
+    /// colour still gets a picture.
+    public init(renderers: [any ImageRenderer] = [HalfBlockRenderer()]) {
+        var byProtocol: [GraphicsProtocol: any ImageRenderer] = [.asciiArt: ASCIIRenderer()]
+        for renderer in renderers {
+            byProtocol[renderer.supportedProtocol] = renderer
         }
-        self.renderers = dict
+        self.renderers = byProtocol
     }
 
     /// Render `image` into `buffer` using the best renderer for

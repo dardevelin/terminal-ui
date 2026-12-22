@@ -6,8 +6,8 @@ import Foundation
 // rect-mean color helpers used by per-protocol renderers.
 
 /// RGBA pixel buffer. Always 4 bytes per pixel: red, green, blue,
-/// alpha — premultiplied or straight is the consumer's choice
-/// (renderers that care document their expectation).
+/// alpha, in sRGB with straight alpha — the colours not multiplied by it —
+/// as every ``ImageDecoder`` gives them and every renderer reads them.
 public struct ImageBuffer: Sendable, Equatable {
     public let rgba: [UInt8]
     public let width: Int
@@ -37,10 +37,13 @@ public struct ImageBuffer: Sendable, Equatable {
         return (rgba[offset], rgba[offset + 1], rgba[offset + 2], rgba[offset + 3])
     }
 
-    /// Box-filter downsample to target dimensions. Each output
-    /// pixel is the average of the source pixels covering its
-    /// rect. Used by renderers to reduce source pixels to the
-    /// cell-grid output size.
+    /// The image at `targetWidth` × `targetHeight`, each pixel the mean of
+    /// the source pixels it covers, or, where the target is the larger, the
+    /// one it falls in.
+    ///
+    /// Pixels are averaged as light, in linear values rather than sRGB's,
+    /// and each by its alpha, so a transparent pixel's colour — black, in
+    /// most files — does not darken the edge of what is beside it.
     public func downsample(toWidth targetWidth: Int, height targetHeight: Int) -> ImageBuffer {
         guard targetWidth > 0, targetHeight > 0 else {
             // Caller error; return self unchanged rather than
@@ -49,40 +52,51 @@ public struct ImageBuffer: Sendable, Equatable {
         }
         guard targetWidth != width || targetHeight != height else { return self }
 
-        var output = [UInt8](repeating: 0, count: targetWidth * targetHeight * 4)
-        for ty in 0..<targetHeight {
-            for tx in 0..<targetWidth {
-                // Source rect this output pixel covers.
-                let srcX0 = (tx * width) / targetWidth
-                let srcX1 = max(srcX0 + 1, ((tx + 1) * width) / targetWidth)
-                let srcY0 = (ty * height) / targetHeight
-                let srcY1 = max(srcY0 + 1, ((ty + 1) * height) / targetHeight)
-
-                var rSum = 0, gSum = 0, bSum = 0, aSum = 0
-                var count = 0
-                for sy in srcY0..<srcY1 {
-                    for sx in srcX0..<srcX1 {
-                        let (r, g, b, a) = pixel(at: sx, sy)
-                        rSum += Int(r)
-                        gSum += Int(g)
-                        bSum += Int(b)
-                        aSum += Int(a)
-                        count += 1
+        var output = [UInt8](repeating: 0, count: targetWidth * targetHeight * Self.channels)
+        let columns = (0..<targetWidth).map { Self.covered($0, of: targetWidth, from: width) }
+        let decode = LinearLight.fromByte
+        rgba.withUnsafeBufferPointer { source in
+            for targetY in 0..<targetHeight {
+                let rows = Self.covered(targetY, of: targetHeight, from: height)
+                for targetX in 0..<targetWidth {
+                    let offset = (targetY * targetWidth + targetX) * Self.channels
+                    let covered = columns[targetX]
+                    // One pixel stays exactly itself.
+                    if rows.count == 1, covered.count == 1 {
+                        let from = (rows.lowerBound * width + covered.lowerBound) * Self.channels
+                        for channel in 0..<Self.channels { output[offset + channel] = source[from + channel] }
+                        continue
                     }
-                }
-                if count > 0 {
-                    let outOffset = (ty * targetWidth + tx) * 4
-                    output[outOffset]     = UInt8(rSum / count)
-                    output[outOffset + 1] = UInt8(gSum / count)
-                    output[outOffset + 2] = UInt8(bSum / count)
-                    output[outOffset + 3] = UInt8(aSum / count)
+                    var light = SIMD3<Float>.zero
+                    var cover: Float = 0
+                    for y in rows {
+                        var from = (y * width + covered.lowerBound) * Self.channels
+                        for _ in covered {
+                            let alpha = Float(source[from + 3])
+                            light += alpha * SIMD3(decode[Int(source[from])], decode[Int(source[from + 1])],
+                                                   decode[Int(source[from + 2])])
+                            cover += alpha
+                            from += Self.channels
+                        }
+                    }
+                    guard cover > 0 else { continue }
+                    light /= cover
+                    output[offset] = LinearLight.byte(light.x)
+                    output[offset + 1] = LinearLight.byte(light.y)
+                    output[offset + 2] = LinearLight.byte(light.z)
+                    output[offset + 3] = UInt8((cover / Float(rows.count * covered.count)).rounded())
                 }
             }
         }
-        // Force-cast through `try!` is acceptable here: we just built
-        // the array with exact dimensions. A consumer constructing
-        // ImageBuffer manually still goes through the throwing init.
         return (try? ImageBuffer(rgba: output, width: targetWidth, height: targetHeight)) ?? self
+    }
+
+    private static let channels = 4
+
+    /// The source rows or columns that target `index` of `count` covers.
+    private static func covered(_ index: Int, of count: Int, from extent: Int) -> Range<Int> {
+        let start = index * extent / count
+        return start..<max(start + 1, (index + 1) * extent / count)
     }
 }
 

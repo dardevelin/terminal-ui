@@ -277,7 +277,9 @@ let package = Package(
         ),
         .testTarget(
             name: "TerminalUIIOTests",
-            dependencies: ["TerminalUIIO", "TerminalUI"],
+            // TerminalUIRaster to draw the bundled font and count the ink the
+            // ASCII renderer's characters are said to carry.
+            dependencies: ["TerminalUIIO", "TerminalUI", "TerminalUIRaster"],
             path: "Tests/TerminalUIIOTests",
             // InflateTests resolves these via `#filePath` against the
             // source tree — not Bundle.module — so they must be excluded
@@ -327,7 +329,9 @@ let package = Package(
             name: "TerminalUI3DTests",
             // TerminalUI to draw a scene into a canvas's planes and read the
             // cells, as its own canvas tests do.
-            dependencies: ["TerminalUI3D", "TerminalUI"],
+            // TerminalUIRaster to draw the bundled font and count the ink a
+            // ramp's characters are said to carry.
+            dependencies: ["TerminalUI3D", "TerminalUI", "TerminalUIRaster"],
             path: "Tests/TerminalUI3DTests",
             swiftSettings: strictSettings
         ),
