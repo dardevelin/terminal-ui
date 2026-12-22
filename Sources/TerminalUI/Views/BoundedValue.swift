@@ -87,7 +87,7 @@ struct BoundedValueScale<Value: BinaryFloatingPoint> {
     /// 50 by default, so both faults were reachable by ordinary use.
     static func format(_ value: Value) -> String {
         let double = Double(value)
-        if double == double.rounded() { return String(Int(double)) }
+        if let whole = Int(exactly: double) { return String(whole) }
         // Two decimal places, with trailing zeros trimmed so 0.50 reads "0.5".
         var text = String(format: "%.2f", double)
         while text.hasSuffix("0") { text.removeLast() }

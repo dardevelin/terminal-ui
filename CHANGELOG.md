@@ -24,6 +24,20 @@ All notable changes to TerminalUI are documented here. Format based on
   its markers with it: recalling a prompt that began with spaces drew the
   marker over the wrong characters, and one whose paste ended in a newline
   could crash. A paste trimmed away whole leaves no marker.
+- **A chart draws values off its scale instead of crashing on them.** A
+  negative bar in a `BarChart`, a NaN or infinite sample in a `Sparkline`
+  and a value below a `HeatMap`'s pinned minimum each stopped the app. All
+  three now keep one rule: a value past an end of the scale, infinity
+  included, is drawn at that end, and NaN is not drawn — a bar with no
+  length, a gap in the line, a blank cell. Neither NaN nor infinity
+  stretches a scale taken from the data. So a bar past `maxValue` fills its
+  column rather than running over its value, a sparkline past a pinned
+  `min:` or `max:` follows the edge rather than leaving the chart, a lone
+  sample is a dot, and a negative value past a thousand is shortened as a
+  positive one is. A `BrailleCanvas` curve with a coordinate that is not a
+  finite number draws nothing, and one that runs far off the canvas no
+  longer crashes. A `Slider`, `Stepper` or `Gauge` writes a value too large
+  for an `Int`.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

@@ -5,7 +5,9 @@
 /// (`▏▎▍▌▋▊▉█`) for sub-cell precision — a 30-cell bar resolves 240
 /// distinct lengths. Values are auto-formatted with `K`/`M` suffixes.
 /// Bars scale against the largest value unless `maxValue` pins the scale
-/// (pin it when charts must be comparable across frames or panes).
+/// (pin it when charts must be comparable across frames or panes). A bar
+/// starts at zero: a negative value has an empty one, a value past the scale
+/// a full one, and NaN none, each with its value written after it.
 ///
 /// Reach for `BarChart` to compare categories at a point in time; for a
 /// value's history over time in a compact strip, use ``Sparkline``; for a
@@ -39,7 +41,7 @@ public struct BarChart: TerminalView {
     public struct Item {
         /// Row label, padded to the widest label in the chart.
         public let label: String
-        /// Bar magnitude; expected non-negative.
+        /// Bar magnitude. A negative value draws an empty bar.
         public let value: Double
         /// Optional per-bar color, carried with the item. The precomputed
         /// text rendering styles the chart uniformly — set the overall
@@ -97,7 +99,8 @@ public struct BarChart: TerminalView {
     func renderChart(containerWidth: Int = 80) -> String {
         guard !items.isEmpty else { return "" }
 
-        let hi = maxValue ?? (items.map(\.value).max() ?? 1)
+        // From zero, not the least value: a bar's length is its magnitude.
+        let scale = ChartScale(items.map(\.value), low: 0, high: maxValue)
         let labelWidth = items.map(\.label.displayWidth).max() ?? 0
         let valueWidth = showValues
             ? items.map { formatValue($0.value).count }.max() ?? 0
@@ -111,7 +114,7 @@ public struct BarChart: TerminalView {
         var lines: [String] = []
         for item in items {
             let label = item.label + String(repeating: " ", count: labelWidth - item.label.displayWidth)
-            let ratio = hi > 0 ? item.value / hi : 0
+            let ratio = scale.position(of: item.value) ?? 0
 
             // Full cells + fractional part
             let totalEighths = Int(ratio * Double(width * 8))
@@ -138,8 +141,9 @@ public struct BarChart: TerminalView {
     }
 
     func formatValue(_ v: Double) -> String {
-        if v >= 1_000_000 { return String(format: "%.1fM", v / 1_000_000) }
-        if v >= 1_000 { return String(format: "%.1fK", v / 1_000) }
+        guard v.isFinite else { return "\(v)" }
+        if v.magnitude >= 1_000_000 { return String(format: "%.1fM", v / 1_000_000) }
+        if v.magnitude >= 1_000 { return String(format: "%.1fK", v / 1_000) }
         if v == v.rounded() { return String(Int(v)) }
         return String(format: "%.1f", v)
     }
