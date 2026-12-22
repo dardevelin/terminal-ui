@@ -10,6 +10,8 @@ enum GZipError: Error, Sendable, Equatable {
     case notGzip
     /// A header flag RFC 1952 reserves.
     case reservedFlags
+    /// The data would inflate to more than the bytes allowed.
+    case outputLimitExceeded(limit: Int)
     /// The deflate data inside would not inflate.
     case inflate(InflateError)
     /// The trailer's CRC-32 or length does not match what inflated.
@@ -53,8 +55,10 @@ enum GZip {
         return iterator.next() == Header.firstMagic && iterator.next() == Header.secondMagic
     }
 
-    /// The bytes one gzip member holds.
-    static func decompress(_ bytes: [UInt8]) throws(GZipError) -> [UInt8] {
+    /// The bytes one gzip member holds, refused once they number more than
+    /// `outputLimit`: deflate can expand a thousand to one, so a small
+    /// body says nothing of what it holds.
+    static func decompress(_ bytes: [UInt8], outputLimit: Int) throws(GZipError) -> [UInt8] {
         guard bytes.count >= Header.fixedLength + trailerLength else { throw .truncated }
         guard bytes[0] == Header.firstMagic, bytes[1] == Header.secondMagic,
               bytes[2] == Header.deflateMethod else { throw .notGzip }
@@ -81,9 +85,12 @@ enum GZip {
 
         let inflated: [UInt8]
         do {
-            inflated = Array(try Inflate.decode(Data(bytes[position..<trailerStart])))
+            inflated = Array(try Inflate.decode(Data(bytes[position..<trailerStart]), outputLimit: outputLimit))
         } catch {
-            throw .inflate(error)
+            switch error {
+            case .outputLimitExceeded(let limit): throw .outputLimitExceeded(limit: limit)
+            case .malformed(let malformed): throw .inflate(malformed)
+            }
         }
         let expectedCRC = littleEndianWord(bytes, at: trailerStart)
         let expectedLength = littleEndianWord(bytes, at: trailerStart + trailerLength / 2)

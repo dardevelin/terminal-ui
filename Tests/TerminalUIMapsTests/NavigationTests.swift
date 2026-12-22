@@ -234,6 +234,122 @@ struct NavigationTests {
     }
 }
 
+/// Routes that pass one place more than once: the matching has to know
+/// which time this is.
+@Suite("Routes that come back")
+struct ReturningRouteTests {
+    private static let home = GeoCoordinate(latitude: 48, longitude: 2)
+
+    /// The point `east` and `north` metres from home.
+    private static func place(_ east: Double, _ north: Double) -> GeoCoordinate {
+        LocalPlane(reference: home).coordinate(east: east, north: north)
+    }
+
+    private static func session(through corners: [(Double, Double)]) -> NavigationSession {
+        let line = corners.map { place($0.0, $0.1) }
+        let steps = line.enumerated().map { index, corner in
+            RouteStep(instruction: "corner \(index)",
+                      distance: index + 1 < line.count ? GeoMeasure.distance(corner, line[index + 1]) : 0,
+                      duration: 0, coordinate: corner)
+        }
+        let length = GeoMeasure.length(of: line)
+        return NavigationSession(route: Route(coordinates: line, distance: length, duration: length, steps: steps))
+    }
+
+    /// A square block, a kilometre round, from home and back to it.
+    private static func block() -> NavigationSession {
+        session(through: [(0, 0), (250, 0), (250, 250), (0, 250), (0, 0)])
+    }
+
+    /// Half a kilometre out along one street and back along it.
+    private static func outAndBack() -> NavigationSession { session(through: [(0, 0), (500, 0), (0, 0)]) }
+
+    @Test(arguments: [(0.0, 0.0), (1, 8), (-6, 3), (5, 12), (-10, -10)])
+    func aRoundTripBeginsAtItsStart(east: Double, north: Double) {
+        var session = Self.block()
+        #expect(session.update(fix(Self.place(east, north))) == [.started(step: 0)])
+        #expect(session.state == .onRoute && session.distanceAlong < 20)
+        // Standing there, whichever leg each fix is nearer, is not arriving.
+        for (second, (east, north)) in [(-3.0, 6.0), (4, -2), (0, 9), (2, 1)].enumerated() {
+            #expect(session.update(fix(Self.place(east, north), speed: 0, at: Double(second + 1))).isEmpty)
+        }
+        #expect(session.distanceAlong < 20)
+    }
+
+    @Test func aRoundTripArrivesWhenItHasBeenMade() {
+        var session = Self.block()
+        var events: [NavigationEvent] = []
+        for metre in stride(from: 0.0, through: 1_000, by: 5) {
+            events += session.update(fix(session.line.coordinate(atDistance: metre), speed: 1.4, at: metre))
+            if session.state != .arrived { #expect(abs(session.distanceAlong - metre) < 1) }
+        }
+        #expect(events == [.started(step: 0), .advanced(from: 0, to: 1), .advanced(from: 1, to: 2),
+                           .advanced(from: 2, to: 3), .advanced(from: 3, to: 4), .arrived])
+    }
+
+    /// On foot no course is trusted, and each fix wanders a few metres to
+    /// either side of the street.
+    @Test func aWalkerGoesOutBeforeTheyComeBack() {
+        var session = Self.outAndBack()
+        for (index, metre) in stride(from: 0.0, through: 1_000, by: 2).enumerated() where session.state != .arrived {
+            let along = metre <= 500 ? metre : 1_000 - metre
+            let wander = [3.0, -4, 0, 5, -2][index % 5]
+            session.update(fix(Self.place(along, wander), course: 200, speed: 0.8, at: metre))
+            // Within a few steps of the turn the street is one place, and
+            // past it, it takes the look-behind to know they turned.
+            let slack = (475...550).contains(metre) ? 60.0 : 15
+            #expect(abs(session.distanceAlong - metre) <= slack, "\(metre) m walked, \(session.distanceAlong) along")
+        }
+        #expect(session.state == .arrived)
+    }
+
+    @Test func aStepOnBothLegsIsTheOutwardOnes() {
+        let session = Self.session(through: [(0, 0), (170, 0.4), (500, 0), (330, 0.2), (0, 0)])
+        let expected = [0.0, 170, 500, 670, 1_000]
+        for (start, distance) in zip(session.stepStarts, expected) { #expect(abs(start - distance) < 1) }
+    }
+
+    @Test func aFixMidwayStartsMidway() {
+        var session = Self.block()
+        #expect(session.update(fix(Self.place(250, 125))) == [.started(step: 1)])
+        #expect(abs(session.distanceAlong - 375) < 1)
+        // On the leg home of a street gone out by, the course says which.
+        var returning = Self.outAndBack()
+        returning.update(fix(Self.place(200, 0), course: 270, speed: 10))
+        #expect(abs(returning.distanceAlong - 800) < 1)
+    }
+
+    @Test func aGapIsCaughtUpWith() {
+        var session = Self.outAndBack()
+        session.update(fix(Self.place(100, 0), course: 90, speed: 10))
+        session.update(fix(Self.place(300, 0), course: 270, speed: 10, at: 90))
+        #expect(abs(session.distanceAlong - 700) < 1, "out of a tunnel, on the way home")
+        var block = Self.block()
+        block.update(fix(Self.place(20, 0)))
+        block.update(fix(Self.place(0, 200), at: 300))
+        #expect(abs(block.distanceAlong - 800) < 1)
+    }
+
+    @Test func aRoundTripAReroutePutsInPlaceBeginsAtItsStart() {
+        var session = Self.outAndBack()
+        session.update(fix(Self.place(0, 5)))
+        session.update(fix(Self.place(0, 200), at: 60))
+        #expect(session.state != .onRoute)
+        let route = Self.session(through: [(0, 200), (250, 200), (250, 0), (0, 0), (0, 200)]).route
+        #expect(session.reroute(route) == [.rerouted])
+        #expect(session.state == .onRoute && session.distanceAlong < 1)
+    }
+
+    /// A pass that fits, but further from the traveller than a route may
+    /// be, does not put them off a route another pass has them on.
+    @Test func anEarlierPassTooFarAwayIsNotPreferred() {
+        var session = Self.session(through: [(0, 0), (500, 0), (500, 80), (0, 80)])
+        session.update(fix(Self.place(250, 52)))
+        #expect(session.state == .onRoute)
+        #expect(abs(session.distanceAlong - 830) < 1)
+    }
+}
+
 @Suite("Following camera")
 struct FollowCameraTests {
     private let viewport = DotSize(columns: 100, rows: 30)
@@ -294,6 +410,12 @@ struct NavigationWordingTests {
         #expect(NavigationWording.clockTime(SampleDrive.startDate, timeZone: TimeZone(identifier: "UTC")!) == "09:00")
         #expect(NavigationWording.duration(20) == "<1 min")
         #expect(NavigationWording.duration(3_900) == "1 h 5 min")
+    }
+
+    /// OSRM's durations are whatever its JSON says.
+    @Test(arguments: [1e300, .infinity, .nan, -1e300])
+    func aDurationNoClockCountsIsNotSaid(seconds: Double) {
+        #expect(NavigationWording.duration(seconds) == "—")
     }
 
     @Test func aTravellerArrowPointsTheirWayOnTheScreen() {

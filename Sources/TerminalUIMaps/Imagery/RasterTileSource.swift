@@ -12,7 +12,7 @@ public enum RasterEncoding: String, Sendable, Codable, Equatable {
     /// The tile the bytes hold, decoded in pure Swift, so every system
     /// draws the same: PNG or JPEG by their signatures.
     func decode(_ bytes: [UInt8]) throws -> MapTile {
-        let image = try RasterEncoding.image(bytes)
+        let image = try RasterEncoding.image(bytes, maximumPixelCount: RasterEncoding.maximumTilePixels)
         switch self {
         case .picture: return .raster(image)
         case .terrarium: return .elevation(Terrarium.elevation(of: image))
@@ -27,10 +27,19 @@ public enum RasterEncoding: String, Sendable, Codable, Equatable {
     /// ITU-T T.81 B.2.1: the SOI marker every JPEG starts with.
     static let jpegSignature: [UInt8] = [0xFF, 0xD8]
 
-    static func image(_ bytes: [UInt8]) throws(ImageDecodeError) -> ImageBuffer {
+    /// The most pixels a tile may have, 2048 × 2048: tiles are 256 or 512
+    /// pixels a side, 1024 at the most for a dense screen, and a header
+    /// may claim any size.
+    static let maximumTilePixels = 2_048 * 2_048
+
+    /// A picture's pixels, refused by its header when it claims more than
+    /// `maximumPixelCount`.
+    static func image(_ bytes: [UInt8], maximumPixelCount: Int) throws(ImageDecodeError) -> ImageBuffer {
         let data = Data(bytes)
-        if bytes.starts(with: jpegSignature) { return try JPEGDecoder().decode(data) }
-        return try PNGDecoder().decode(data)
+        if bytes.starts(with: jpegSignature) {
+            return try JPEGDecoder(maximumPixelCount: maximumPixelCount).decode(data)
+        }
+        return try PNGDecoder(maximumPixelCount: maximumPixelCount).decode(data)
     }
 }
 
@@ -95,7 +104,9 @@ public struct RasterTileSource: EncodedTileSource {
         }
     }
 
-    /// The tile decoded as its ``encoding`` says, or nil where there is none.
+    /// The tile decoded as its ``encoding`` says, or nil where there is
+    /// none. A picture of more than 2048 × 2048 pixels is no tile, and
+    /// throws.
     public func tile(_ id: TileID) async throws -> MapTile? {
         guard let bytes = try await tileData(id) else { return nil }
         return try encoding.decode(bytes)

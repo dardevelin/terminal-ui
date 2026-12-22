@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import Synchronization
 
 /// An HTTP GET a backend makes.
 public struct HTTPRequest: Sendable, Hashable {
@@ -52,31 +53,180 @@ enum HTTPStatus {
 /// handing it over (on Linux, as libcurl is asked to) — the vector tile
 /// decoder takes the bytes either way.
 public struct URLSessionTransport: HTTPTransport {
+    #if canImport(FoundationNetworking)
+    private let session: RoutedSession
+    #else
     private let session: URLSession
+    #endif
+    private let maximumResponseSize: Int
 
     /// How long a request may wait for its server, the way a map wants it:
     /// short enough that a tile which will not come is given up on.
     public static let defaultTimeout: TimeInterval = 30
 
-    /// A transport over `session`, the shared one unless another is given.
+    /// The most bytes a response's body may have unless told otherwise, 64
+    /// MiB: a tile is under a megabyte, a street photo a few, and a route
+    /// across a continent with every step some tens.
+    public static let defaultMaximumResponseSize = 64 << 20
+
+    /// A transport over `session`, the shared one unless another is given,
+    /// that refuses a body of more than ``defaultMaximumResponseSize``.
     public init(session: URLSession = .shared) {
+        self.init(session: session, maximumResponseSize: URLSessionTransport.defaultMaximumResponseSize)
+    }
+
+    /// A transport over `session`, the shared one unless another is given,
+    /// that refuses a body of more than `maximumResponseSize` bytes, counted
+    /// once the session has inflated it. On Linux the requests go through a
+    /// session of the transport's own, of `session`'s configuration, and a
+    /// delegate `session` has is not asked.
+    public init(session: URLSession = .shared, maximumResponseSize: Int) {
+        #if canImport(FoundationNetworking)
+        self.session = session === URLSession.shared ? .shared : RoutedSession(session.configuration)
+        #else
         self.session = session
+        #endif
+        self.maximumResponseSize = maximumResponseSize
     }
 
     /// Fetches the request through the session, waiting at most
-    /// ``defaultTimeout`` for the server; any status is returned, not thrown.
+    /// ``defaultTimeout`` for the server; any status is returned, not
+    /// thrown. A body past the transport's limit throws
+    /// ``MapServiceError/invalidResponse(_:)`` as soon as it is, the rest
+    /// not fetched.
     public func get(_ request: HTTPRequest) async throws -> HTTPResponse {
         var urlRequest = URLRequest(url: request.url, timeoutInterval: URLSessionTransport.defaultTimeout)
         for (field, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: field)
         }
-        let (data, response) = try await session.data(for: urlRequest)
+        let (body, response) = try await BoundedFetch(limit: maximumResponseSize).run { fetch in
+            session.dataTask(with: urlRequest, reportingTo: fetch)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw MapServiceError.invalidResponse("not an HTTP response")
         }
-        return HTTPResponse(statusCode: http.statusCode, body: Array(data))
+        return HTTPResponse(statusCode: http.statusCode, body: body)
     }
 }
+
+/// One data task whose body is counted as it arrives, and which is
+/// cancelled once it is past a limit. `URLSession.data(for:)` hands over a
+/// body whole, and its `bytes(for:)` a byte at a time, and not on Linux.
+private final class BoundedFetch: NSObject, URLSessionDataDelegate {
+    private struct State {
+        var body: [UInt8] = []
+        var isTooLarge = false
+        var outcome: Result<Void, any Error>?
+        var waiter: CheckedContinuation<Void, any Error>?
+    }
+
+    private let limit: Int
+    private let state = Mutex(State())
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    /// The body and response of the task `makeTask` makes, which reports
+    /// to the fetch it is given.
+    func run(_ makeTask: (BoundedFetch) -> URLSessionDataTask) async throws -> ([UInt8], URLResponse?) {
+        let task = makeTask(self)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                // A task cancelled before it began may have ended already.
+                let outcome = state.withLock { state in
+                    if state.outcome == nil { state.waiter = continuation }
+                    return state.outcome
+                }
+                if let outcome { continuation.resume(with: outcome) } else { task.resume() }
+            }
+        } onCancel: {
+            task.cancel()
+        }
+        return (state.withLock { $0.body }, task.response)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        // The length the server states, when it does, saves reading up to
+        // the limit; it is not trusted to be under it.
+        let stated = dataTask.response?.expectedContentLength ?? 0
+        let isTooLarge = state.withLock { state in
+            state.isTooLarge = state.isTooLarge || stated > Int64(limit) || data.count > limit - state.body.count
+            if !state.isTooLarge { state.body += data }
+            return state.isTooLarge
+        }
+        if isTooLarge { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let host = task.originalRequest?.url?.host() ?? "server"
+        let (waiter, outcome) = state.withLock { state in
+            let outcome: Result<Void, any Error> = if state.isTooLarge {
+                .failure(MapServiceError.invalidResponse("\(host): a response of more than \(limit) bytes"))
+            } else if let error {
+                .failure(error)
+            } else {
+                .success(())
+            }
+            state.outcome = outcome
+            defer { state.waiter = nil }
+            return (state.waiter, outcome)
+        }
+        waiter?.resume(with: outcome)
+    }
+}
+
+#if canImport(FoundationNetworking)
+/// A session that reports each task's events to a fetch of its own.
+/// swift-corelibs-foundation reports them to the session's delegate or to no
+/// one: a task's `delegate` is not asked, and a session cannot be given a
+/// delegate once made, so this one is made from another's configuration.
+private final class RoutedSession: Sendable {
+    /// What stands in for `URLSession.shared`, so the backends share its
+    /// connections.
+    static let shared = RoutedSession(.default)
+
+    private let session: URLSession
+    private let router = Router()
+
+    init(_ configuration: URLSessionConfiguration) {
+        session = URLSession(configuration: configuration, delegate: router, delegateQueue: nil)
+    }
+
+    deinit {
+        // A session holds its delegate until it is told it is done with.
+        session.finishTasksAndInvalidate()
+    }
+
+    func dataTask(with request: URLRequest, reportingTo fetch: BoundedFetch) -> URLSessionDataTask {
+        let task = session.dataTask(with: request)
+        router.fetches.withLock { $0[task.taskIdentifier] = fetch }
+        return task
+    }
+
+    private final class Router: NSObject, URLSessionDataDelegate {
+        /// The fetches under way, by their tasks' identifiers.
+        let fetches = Mutex<[Int: BoundedFetch]>([:])
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            fetches.withLock { $0[dataTask.taskIdentifier] }?.urlSession(session, dataTask: dataTask, didReceive: data)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            fetches.withLock { $0.removeValue(forKey: task.taskIdentifier) }?
+                .urlSession(session, task: task, didCompleteWithError: error)
+        }
+    }
+}
+#else
+extension URLSession {
+    fileprivate func dataTask(with request: URLRequest, reportingTo fetch: BoundedFetch) -> URLSessionDataTask {
+        let task = dataTask(with: request)
+        task.delegate = fetch
+        return task
+    }
+}
+#endif
 
 /// Why a backend request failed.
 public enum MapServiceError: Error, Sendable, Equatable {

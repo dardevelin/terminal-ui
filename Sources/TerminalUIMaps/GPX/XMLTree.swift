@@ -52,6 +52,13 @@ struct XMLReadError: Error, Sendable, Equatable, CustomStringConvertible {
 /// It does not read a DTD or expand entities one declares — GPX declares
 /// none — and it does not validate.
 enum XMLReader {
+    /// The most elements that may be open at once, the root among them.
+    /// The reader keeps its own list of them, but freeing a tree recurses,
+    /// so without a limit a file of open tags runs off the end of the
+    /// stack. libxml2 long stopped at the same 256 (`xmlParserMaxDepth`);
+    /// GPX itself goes six deep, and extensions a few more.
+    static let maximumDepth = 256
+
     static func parse(_ text: String) throws -> XMLNode {
         var parser = Parser(bytes: Array(text.utf8))
         return try parser.document()
@@ -91,6 +98,17 @@ enum XMLReader {
     private struct Parser {
         let bytes: [UInt8]
         var position = 0
+        /// The elements begun and not ended, the root first.
+        private var open: [OpenElement] = []
+
+        /// An element whose content is being read.
+        private struct OpenElement {
+            var node: XMLNode
+            /// Its name as written, prefix included, which its end tag
+            /// repeats.
+            let qualified: String
+            var text: [UInt8] = []
+        }
 
         init(bytes: [UInt8]) {
             self.bytes = bytes
@@ -176,7 +194,37 @@ enum XMLReader {
             return String(qualified[qualified.utf8.index(after: colon)...])
         }
 
+        /// The element that begins here, and everything in it.
         mutating func element() throws -> XMLNode {
+            if let empty = try startTag() { return empty }
+            while position < bytes.count {
+                let innermost = open.count - 1
+                if bytes[position] != Byte.lessThan {
+                    let start = position
+                    while position < bytes.count, bytes[position] != Byte.lessThan { position += 1 }
+                    open[innermost].text += try Parser.decodeEntities(bytes[start..<position], at: start).utf8
+                } else if starts(with: "</") {
+                    let node = try endTag()
+                    if open.isEmpty { return node }
+                    open[innermost - 1].node.children.append(node)
+                } else if starts(with: "<![CDATA[") {
+                    position += "<![CDATA[".utf8.count
+                    let start = position
+                    try skip(past: "]]>")
+                    open[innermost].text += bytes[start..<(position - "]]>".utf8.count)]
+                } else if try !skipMisc(), let empty = try startTag() {
+                    open[innermost].node.children.append(empty)
+                }
+            }
+            throw fail("<\(open.last?.qualified ?? "")> is never closed")
+        }
+
+        /// Read a start tag: its element is now the innermost open one, or,
+        /// ended by `/>`, is returned whole.
+        private mutating func startTag() throws -> XMLNode? {
+            guard open.count < XMLReader.maximumDepth else {
+                throw fail("more than \(XMLReader.maximumDepth) elements inside one another")
+            }
             position += 1
             let qualified = try name()
             var node = XMLNode(name: Parser.localName(qualified))
@@ -194,7 +242,8 @@ enum XMLReader {
                 }
                 if byte == Byte.greaterThan {
                     position += 1
-                    break
+                    open.append(OpenElement(node: node, qualified: qualified))
+                    return nil
                 }
                 let attribute = try name()
                 skipWhitespace()
@@ -216,44 +265,24 @@ enum XMLReader {
                     node.attributes[Parser.localName(attribute)] = value
                 }
             }
-            try content(of: &node, qualified: qualified)
-            return node
         }
 
-        mutating func content(of node: inout XMLNode, qualified: String) throws {
-            var text: [UInt8] = []
-            while position < bytes.count {
-                if bytes[position] != Byte.lessThan {
-                    let start = position
-                    while position < bytes.count, bytes[position] != Byte.lessThan { position += 1 }
-                    text += Array(try Parser.decodeEntities(bytes[start..<position], at: start).utf8)
-                    continue
-                }
-                if starts(with: "</") {
-                    position += 2
-                    let closing = try name()
-                    guard closing == qualified else {
-                        throw fail("</\(closing)> closes <\(qualified)>")
-                    }
-                    skipWhitespace()
-                    guard position < bytes.count, bytes[position] == Byte.greaterThan else {
-                        throw fail("expected > to close </\(closing)>")
-                    }
-                    position += 1
-                    node.text = String(decoding: text, as: UTF8.self)
-                    return
-                }
-                if starts(with: "<![CDATA[") {
-                    position += "<![CDATA[".utf8.count
-                    let start = position
-                    try skip(past: "]]>")
-                    text += bytes[start..<(position - "]]>".utf8.count)]
-                    continue
-                }
-                if try skipMisc() { continue }
-                node.children.append(try element())
+        /// Read the end tag of the innermost open element, which it closes.
+        private mutating func endTag() throws -> XMLNode {
+            position += 2
+            let closing = try name()
+            guard let element = open.last, closing == element.qualified else {
+                throw fail("</\(closing)> closes <\(open.last?.qualified ?? "")>")
             }
-            throw fail("<\(qualified)> is never closed")
+            skipWhitespace()
+            guard position < bytes.count, bytes[position] == Byte.greaterThan else {
+                throw fail("expected > to close </\(closing)>")
+            }
+            position += 1
+            open.removeLast()
+            var node = element.node
+            node.text = String(decoding: element.text, as: UTF8.self)
+            return node
         }
 
         /// Character data with `&lt;` `&gt;` `&amp;` `&quot;` `&apos;` and

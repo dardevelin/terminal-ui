@@ -211,7 +211,7 @@ struct TileLabel: Sendable {
                                        featureID: feature.id)
         }
         self.init(text: name, role: role, x: Double(first.x) * scale, y: Double(first.y) * scale,
-                  importance: feature.properties["rank"]?.numberValue.map { Int($0) } ?? TileLabel.unranked,
+                  importance: feature.properties["rank"]?.wholeValue ?? TileLabel.unranked,
                   pointOfInterest: kind)
     }
 
@@ -257,7 +257,7 @@ struct LineLabel: Sendable {
         // name, the biggest roads named first.
         importance = role == .roadLabel
             ? LineLabel.roadPriority(feature.properties["class"]?.stringValue)
-            : feature.properties["rank"]?.numberValue.map { Int($0) } ?? TileLabel.unranked
+            : feature.properties["rank"]?.wholeValue ?? TileLabel.unranked
         xs = line.map { Double($0.x) * scale }
         ys = line.map { Double($0.y) * scale }
         var distances = [0.0]

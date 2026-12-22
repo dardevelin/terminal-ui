@@ -114,18 +114,19 @@ extension GeoCoordinate {
     /// metres at this one's latitude.
     func metres(to other: GeoCoordinate) -> Double {
         let start = WebMercator.project(self), end = WebMercator.project(other)
-        let deltaX = end.x - start.x, deltaY = end.y - start.y
+        let deltaX = WebMercator.shortestDeltaX(from: start.x, to: end.x), deltaY = end.y - start.y
         return (deltaX * deltaX + deltaY * deltaY).squareRoot() * WebMercator.metresPerWorldUnit(atLatitude: latitude)
     }
 
-    /// A box `metres` either way of the coordinate.
+    /// A box `metres` either way of the coordinate, as far as the
+    /// antimeridian: the services' boxes stop there.
     func box(metres: Double) -> GeoRect {
         let northEast = moved(metres: metres, bearing: CompassBearing.north).moved(metres: metres,
                                                                                   bearing: CompassBearing.east)
         let southWest = moved(metres: metres, bearing: CompassBearing.south).moved(metres: metres,
                                                                                   bearing: CompassBearing.west)
-        return GeoRect(south: southWest.latitude, west: southWest.longitude, north: northEast.latitude,
-                       east: northEast.longitude)
+        return GeoRect(south: southWest.latitude, unwrappedWest: southWest.longitude, north: northEast.latitude,
+                       unwrappedEast: northEast.longitude).onOneSide
     }
 }
 
@@ -145,9 +146,13 @@ enum CompassBearing {
 }
 
 extension HTTPTransport {
+    /// The most pixels a photo may have, 32 megapixels: the services are
+    /// asked for reduced ones, two thousand pixels across at the most.
+    private static var maximumPhotoPixels: Int { 1 << 25 }
+
     /// A photo's bytes, decoded: JPEG or PNG by its signature.
     func photo(at url: URL, userAgent: String) async throws -> ImageBuffer {
         let bytes = try await body(of: HTTPRequest(url: url, headers: [MapUserAgent.headerField: userAgent]))
-        return try RasterEncoding.image(bytes)
+        return try RasterEncoding.image(bytes, maximumPixelCount: Self.maximumPhotoPixels)
     }
 }

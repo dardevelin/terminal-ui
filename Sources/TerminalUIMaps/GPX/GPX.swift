@@ -200,7 +200,7 @@ public struct GPXDocument: Sendable, Hashable {
         }
         writer.start(element, attributes)
         if let elevation = point.elevation { writer.element("ele", text: number(elevation)) }
-        if let time = point.time { writer.element("time", text: XSDDateTime.format(time)) }
+        if let time = point.time.flatMap(XSDDateTime.format) { writer.element("time", text: time) }
         if let name = point.name { writer.element("name", text: name) }
         if let description = point.description { writer.element("desc", text: description) }
         if let dilution = point.horizontalDilution { writer.element("hdop", text: number(dilution)) }

@@ -10,6 +10,9 @@ func instant(_ day: Int, _ hour: Int, _ minute: Int = 0, in zone: TimeZone = utc
     return calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
 }
 
+/// A moment written as ISO 8601 gives it, for a day a clock changes.
+private func moment(_ text: String) -> Date { try! Date(text, strategy: .iso8601) }
+
 let utc = TimeZone(identifier: "UTC")!
 private let monday = 9, tuesday = 10, friday = 13, saturday = 14, sunday = 15
 
@@ -58,6 +61,45 @@ struct OpeningHoursTests {
         #expect(hours.status(at: instant(tuesday, 23), in: utc) == .open(until: instant(tuesday + 1, 0)))
         let late = OpeningHours("18:00-26:00")
         #expect(late.schedule?.spans[.monday] == [1_080..<1_560])
+    }
+
+    /// An end that is no later than its start even a day on is no span.
+    @Test(arguments: ["26:00-01:00", "24:30-00:15", "Mo-Fr 09:00-17:00; Sa 24:00-00:00"])
+    func aSpanThatWouldEndBeforeItStartsHasNoSchedule(text: String) {
+        #expect(OpeningHours(text).schedule == nil)
+    }
+
+    @Test func aSpanFromMidnightsOtherNameRunsIntoTheNextDay() {
+        #expect(OpeningHours("24:00-02:00").schedule?.spans[.monday] == [1_440..<1_560])
+    }
+
+    /// Paris goes from 02:00 to 03:00 on 29 March 2026: its day has 23
+    /// hours, and a clock there still reads what the hours are written in.
+    @Test func hoursAreTheClocksOnTheDayItGoesForward() throws {
+        let paris = try #require(TimeZone(identifier: "Europe/Paris"))
+        let hours = OpeningHours("Mo-Su 09:00-18:00")
+        #expect(hours.status(at: moment("2026-03-29T07:30:00Z"), in: paris)
+            == .open(until: moment("2026-03-29T16:00:00Z")), "09:30, until 18:00")
+        #expect(hours.status(at: moment("2026-03-29T06:30:00Z"), in: paris)
+            == .closed(until: moment("2026-03-29T07:00:00Z")), "08:30, until 09:00")
+        #expect(hours.status(at: moment("2026-03-28T20:00:00Z"), in: paris)
+            == .closed(until: moment("2026-03-29T07:00:00Z")), "the evening before")
+    }
+
+    /// Paris goes from 03:00 back to 02:00 on 25 October 2026, at 01:00 UTC.
+    @Test func hoursAreTheClocksOnTheDayItGoesBack() throws {
+        let paris = try #require(TimeZone(identifier: "Europe/Paris"))
+        let hours = OpeningHours("Mo-Su 09:00-18:00")
+        #expect(hours.status(at: moment("2026-10-25T07:30:00Z"), in: paris)
+            == .closed(until: moment("2026-10-25T08:00:00Z")), "08:30, until 09:00")
+        #expect(hours.status(at: moment("2026-10-25T16:30:00Z"), in: paris)
+            == .open(until: moment("2026-10-25T17:00:00Z")), "17:30, until 18:00")
+        // 02:30 comes twice: from the second 02:15 it is the second one.
+        let late = OpeningHours("Mo-Su 20:00-02:30")
+        #expect(late.status(at: moment("2026-10-25T00:15:00Z"), in: paris)
+            == .open(until: moment("2026-10-25T00:30:00Z")))
+        #expect(late.status(at: moment("2026-10-25T01:15:00Z"), in: paris)
+            == .open(until: moment("2026-10-25T01:30:00Z")))
     }
 
     @Test func offAndClosedCloseTheDaysTheyName() {

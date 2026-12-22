@@ -149,6 +149,59 @@ All notable changes to TerminalUI are documented here. Format based on
 - **`swtui set` refuses a value the setting cannot take,** such as
   `frame_limit abc`, which it wrote and the app then read as the default.
   `trace.frame_limit 0` removes the limit, as `frame_limit 0` does.
+||||||| 981d65e
+- **A map's opening hours survive any span, and a clock change.**
+  `OpeningHours("26:00-01:00")`, whose end is before its start even a day
+  on, ended the app; such hours are now ones it does not read. On the day a
+  clock goes forward or back, `OpeningHours.status(at:in:)` was an hour off
+  after the change, taking the minutes since midnight for the clock's: a
+  shop open 09:00-18:00 read as open until 19:00. It now reads the clock.
+- **A number in a tile, a route or a position no longer ends the app.** A
+  vector tile whose `rank` was a NaN, an infinity or too large for an `Int`
+  trapped as the tile was made ready; such a name is now unranked.
+  `NavigationWording.duration(_:)` trapped on a duration a router's JSON can
+  hold (`1e300`), and gives a dash. An NMEA time such as `08181e99`, or an
+  `inf` speed, was read as given, and saving a track of it as GPX trapped;
+  the first is now no time, the second no speed, and GPX leaves out a time
+  outside the years four digits write.
+- **A GPX file of deeply nested elements is refused, not a crash.** Reading
+  one recursed an element at a time and ran off the end of the stack.
+  `GPXDocument` now throws past 256 elements inside one another; GPX goes six
+  deep.
+- **What a tile server sends has a bound.** A gzipped vector tile was inflated
+  however much it held — 97 KB of one can be 100 MB — a picture tile could
+  claim 64 megapixels, and a response's body had no limit. A vector tile may
+  now be 16 MiB inflated, a picture or terrain tile 2048 × 2048 pixels, a
+  street photo 32 megapixels, and `URLSessionTransport` stops reading a body
+  at 64 MiB, or at the new `init(session:maximumResponseSize:)`'s limit.
+  Each is several times the largest real one.
+- **A round trip no longer arrives before it begins.** Navigation matched
+  a fix to the nearest point of the whole route, so on one that ends where
+  it starts the first fix could be the destination, and arriving is final;
+  on a street gone out and back along, a walker's fix could jump to the way
+  back. Where a fix fits more than one pass of the route, within the new
+  `NavigationConfiguration.passAmbiguity` (25 m), `NavigationSession` takes
+  the first the traveller has not left behind. A start midway, a gap in the
+  fixes and a reroute find their place as before, and a trusted course still
+  tells the two directions of a street apart. A step on a street gone along
+  twice is found on its own pass too.
+- **A map across the antimeridian knows what it shows.** `MapCamera`'s
+  `visibleRegion(in:)` gave the rest of the world for a view of Fiji, so a
+  search preferred the wrong half and a download counted a world of tiles. A
+  `GeoRect` can now cross it, its `east` running past 180 (170 to 190 is
+  170° E to 170° W): `contains`, `intersects`, `center`, `TileID.covering`
+  and `MapCamera.fitting` follow it round, and `union` and
+  `init(covering:)` take the shorter way. A box short of the antimeridian
+  is as it was. An app that reads `east` as a longitude of its own should
+  use `northEast`, which stays within ±180.
+- **Turning in street view no longer loses the photo.** `turn(by:)` while a
+  photo loaded, or while a look searched, cancelled it and left
+  `StreetViewModel.status` at `.loadingPhoto` or `.searching` for good. It
+  now asks only for the images either side again. Those are shown as they
+  come rather than after the photo, so a photo that fails can be stepped
+  past.
+- **A Plus Code can be searched for with Nominatim.** The `+` in one was sent
+  as it is, which a server reads as a space.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

@@ -27,7 +27,10 @@ let search = NominatimSearch(userAgent: agent)
 
 Every request goes through an ``HTTPTransport``, ``URLSessionTransport``
 unless given another: an app can route the maps through its own cache or
-proxy, and a test answers from a stub and makes no network call.
+proxy, and a test answers from a stub and makes no network call. It gives
+up on a body past 64 MiB, or the limit it is made with, and a tile that
+inflates to more than 16 MiB or claims more than 2048 × 2048 pixels is
+refused, whatever transport brought it.
 
 ## The map
 

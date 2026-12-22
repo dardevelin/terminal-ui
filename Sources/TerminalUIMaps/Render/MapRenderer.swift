@@ -339,8 +339,7 @@ final class MapRenderer {
         /// way round, as the camera takes a coordinate.
         func square(of tile: TileID) -> (x: Double, y: Double, side: Double) {
             let count = Double(TileID.tilesPerSide(atZoom: tile.zoom))
-            var middle = (Double(tile.x) + Self.tileMiddle) / count - centre.x
-            if middle > Self.halfWorld { middle -= 1 } else if middle < -Self.halfWorld { middle += 1 }
+            let middle = WebMercator.shortestDeltaX(from: centre.x, to: (Double(tile.x) + Self.tileMiddle) / count)
             let side = dotsPerWorld / count
             return (viewport.width / 2 + middle * dotsPerWorld - side / 2,
                     viewport.height / 2 + (Double(tile.y) / count - centre.y) * dotsPerWorld,
@@ -348,7 +347,6 @@ final class MapRenderer {
         }
 
         private static let tileMiddle = 0.5
-        private static let halfWorld = 0.5
     }
 
     /// The tiles of a source to draw: those at hand at the frame's zoom,
