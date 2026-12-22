@@ -104,6 +104,70 @@ struct StreetImageryTests {
     }
 }
 
+/// A gate asked for something, which waits until it is opened.
+@MainActor
+private final class Gate {
+    private var isOpen = false
+    private var asked = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var watching: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        asked = true
+        watching.forEach { $0.resume() }
+        watching = []
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    /// Returns once something has asked to pass since the gate last closed.
+    func isAsked() async {
+        if !asked { await withCheckedContinuation { watching.append($0) } }
+    }
+
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
+    func close() {
+        isOpen = false
+        asked = false
+    }
+}
+
+/// Imagery whose search and photo wait to be let through, and which fails
+/// a photo asked for by a task since cancelled, as a request does. Its
+/// images have no heading, and its neighbours name the bearing asked for.
+@MainActor
+private final class HeldImagery: StreetImagery {
+    nonisolated static let place = GeoCoordinate(latitude: 48, longitude: 2)
+    nonisolated let name = "Held"
+    let search = Gate(), photo = Gate()
+
+    nonisolated init() {}
+
+    private nonisolated static func image(_ id: String) -> StreetImage {
+        StreetImage(id: id, coordinate: place, heading: nil, licence: "", attribution: "")
+    }
+
+    func images(near coordinate: GeoCoordinate, within metres: Double) async throws -> [StreetImage] {
+        await search.pass()
+        try Task.checkCancellation()
+        return [Self.image("found")]
+    }
+
+    func neighbours(of image: StreetImage, along bearing: Double) async throws -> StreetImageNeighbours {
+        StreetImageNeighbours(previous: nil, next: Self.image("next at \(Int(bearing))"))
+    }
+
+    func photo(of image: StreetImage) async throws -> ImageBuffer {
+        await photo.pass()
+        try Task.checkCancellation()
+        return try ImageBuffer(rgba: [0, 0, 0, 255], width: 1, height: 1)
+    }
+}
+
 @Suite("The street view model")
 @MainActor
 struct StreetViewModelTests {
@@ -135,6 +199,53 @@ struct StreetViewModelTests {
         await first.value
         await second.value
         #expect(model.image?.sequence != "Market Street")
+    }
+
+    @Test func turningWhileAPhotoLoadsLeavesItLoading() async throws {
+        let imagery = HeldImagery()
+        imagery.search.open()
+        let model = StreetViewModel(imagery: imagery)
+        let look = model.look(at: HeldImagery.place)
+        await imagery.photo.isAsked()
+        #expect(model.status == .loadingPhoto)
+        let turn = try #require(model.turn(by: 90))
+        await turn.value
+        #expect(model.status == .loadingPhoto)
+        imagery.photo.open()
+        await look.value
+        #expect(model.status == .showing && model.photo != nil)
+        #expect(model.neighbours.next?.id == "next at 90", "the way last turned")
+    }
+
+    @Test func turningWhileSearchingLeavesTheSearch() async throws {
+        let imagery = HeldImagery()
+        imagery.photo.open()
+        let model = StreetViewModel(imagery: imagery)
+        imagery.search.open()
+        await model.look(at: HeldImagery.place).value
+        imagery.search.close()
+        let look = model.look(at: HeldImagery.place)
+        await imagery.search.isAsked()
+        model.turn(by: 90)
+        #expect(model.status == .searching)
+        imagery.search.open()
+        await look.value
+        #expect(model.status == .showing && model.photo != nil)
+        #expect(model.neighbours.next?.id == "next at 90")
+    }
+
+    @Test func aTurnIsDroppedByALaterStep() async throws {
+        let imagery = HeldImagery()
+        imagery.search.open()
+        imagery.photo.open()
+        let model = StreetViewModel(imagery: imagery)
+        await model.look(at: HeldImagery.place).value
+        let turn = model.turn(by: 90)
+        let step = try #require(model.step(.forward))
+        await turn?.value
+        await step.value
+        #expect(model.image?.id == "next at 0" && model.status == .showing)
+        #expect(model.neighbours.next?.id == "next at 90")
     }
 
     @Test func turningRotatesTheWalkingBearing() {

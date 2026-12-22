@@ -52,6 +52,14 @@ All notable changes to TerminalUI are documented here. Format based on
   `init(covering:)` take the shorter way. A box short of the antimeridian
   is as it was. An app that reads `east` as a longitude of its own should
   use `northEast`, which stays within ±180.
+- **Turning in street view no longer loses the photo.** `turn(by:)` while a
+  photo loaded, or while a look searched, cancelled it and left
+  `StreetViewModel.status` at `.loadingPhoto` or `.searching` for good. It
+  now asks only for the images either side again. Those are shown as they
+  come rather than after the photo, so a photo that fails can be stepped
+  past.
+- **A Plus Code can be searched for with Nominatim.** The `+` in one was sent
+  as it is, which a server reads as a space.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

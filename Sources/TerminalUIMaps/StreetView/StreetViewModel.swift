@@ -9,7 +9,8 @@ import TerminalUIIO
 /// ``look(at:)`` finds the image nearest a place; ``step(_:)`` walks to the
 /// next or previous along the street. Each starts a task and returns it,
 /// so a test awaits the answer rather than a clock; a look or step that a
-/// later one overtakes is cancelled, and its answer dropped.
+/// later one overtakes is cancelled, and its answer dropped. ``turn(by:)``
+/// asks only for the images either side, and leaves a look or step be.
 ///
 /// ```swift
 /// let street = StreetViewModel(imagery: PanoramaxImagery(userAgent: "MyMaps/1.0 (me@example.com)"))
@@ -66,8 +67,12 @@ public final class StreetViewModel {
     static let turnStep = 45.0
 
     @ObservationIgnored private var generation = 0
-    /// The look, step or turn under way, cancelled by the next.
+    /// The look or step under way, cancelled by the next.
     @ObservationIgnored private var current: Task<Void, Never>?
+    /// The search for the shown image's neighbours, cancelled by the next
+    /// and by a look or step. Apart from `current`, so that turning, which
+    /// asks for them again, does not give up the photo on its way.
+    @ObservationIgnored private var neighbourSearch: Task<Void, Never>?
 
     /// A street view showing nothing yet, with images from `imagery`.
     public init(imagery: any StreetImagery) {
@@ -81,6 +86,7 @@ public final class StreetViewModel {
         imageryName = newImagery.name
         generation += 1
         current?.cancel()
+        neighbourSearch?.cancel()
         image = nil
         photo = nil
         neighbours = .none
@@ -98,6 +104,7 @@ public final class StreetViewModel {
                 let found = try await imagery.images(near: coordinate, within: Self.searchRadius)
                 guard let self, self.generation == generation else { return }
                 guard let nearest = found.first else {
+                    self.neighbourSearch?.cancel()
                     self.image = nil
                     self.photo = nil
                     self.neighbours = .none
@@ -112,9 +119,10 @@ public final class StreetViewModel {
         })
     }
 
-    /// Cancel the task under way and keep `task` as the one now.
+    /// Cancel the look or step under way and keep `task` as the one now.
     private func replaceCurrent(_ task: Task<Void, Never>) -> Task<Void, Never> {
         current?.cancel()
+        neighbourSearch?.cancel()
         current = task
         return task
     }
@@ -135,21 +143,29 @@ public final class StreetViewModel {
     }
 
     /// Turn the bearing steps walk, for imagery without sequences: the
-    /// neighbours are asked again on the new bearing.
+    /// neighbours are asked again on the new bearing. A look or step under
+    /// way goes on.
     @discardableResult
     public func turn(by degrees: Double) -> Task<Void, Never>? {
         walkingBearing = CompassBearing.normalised(walkingBearing + degrees)
-        guard let image else { return nil }
-        generation += 1
-        let generation = generation, imagery = imagery, bearing = walkingBearing
-        return replaceCurrent(Task { [weak self] in
-            let found = (try? await imagery.neighbours(of: image, along: bearing)) ?? .none
-            guard let self, self.generation == generation else { return }
-            self.neighbours = found
-        })
+        return image.map(findNeighbours)
     }
 
-    /// Show `image`: its photo, then its neighbours.
+    /// Ask for the images either side of `shown` on the walking bearing,
+    /// in place of any asked for before.
+    private func findNeighbours(of shown: StreetImage) -> Task<Void, Never> {
+        neighbourSearch?.cancel()
+        let imagery = imagery, bearing = walkingBearing
+        let search = Task { [weak self] in
+            let found = (try? await imagery.neighbours(of: shown, along: bearing)) ?? .none
+            guard !Task.isCancelled else { return }
+            self?.neighbours = found
+        }
+        neighbourSearch = search
+        return search
+    }
+
+    /// Show `image`: its photo and its neighbours, each as it comes.
     private func show(_ shown: StreetImage, generation: Int) async {
         guard self.generation == generation else { return }
         image = shown
@@ -157,20 +173,16 @@ public final class StreetViewModel {
         neighbours = .none
         status = .loadingPhoto
         if let heading = shown.heading { walkingBearing = CompassBearing.normalised(heading) }
-        let imagery = imagery, bearing = walkingBearing
+        let around = findNeighbours(of: shown)
         do {
-            async let photo = imagery.photo(of: shown)
-            async let neighbours = imagery.neighbours(of: shown, along: bearing)
-            let loaded = try await photo
+            let loaded = try await imagery.photo(of: shown)
             guard self.generation == generation else { return }
-            self.photo = loaded
+            photo = loaded
             status = .showing
-            let around = (try? await neighbours) ?? .none
-            guard self.generation == generation else { return }
-            self.neighbours = around
         } catch {
             guard self.generation == generation, !Task.isCancelled else { return }
             status = .failed(String(describing: error))
         }
+        await around.value
     }
 }
