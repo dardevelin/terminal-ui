@@ -705,6 +705,7 @@ public final class TerminalRuntime<RootView: TerminalView> {
         let drawsEveryPass = if case .uncapped = renderMode { true } else { false }
 
         while running {
+            giveThreadAlternateSignalStack()
             #if DEBUG
             // pump the remote-control server before draining events
             // so anything the MCP client just injected (send_key, send_text)

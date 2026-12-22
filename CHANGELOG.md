@@ -6,6 +6,24 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.15.0] — 2026-12-22 — What it is given, it survives
+
+A minor release over 2.14.0, from a review of the whole repository: some
+thirty defects fixed, with tests that hold them fixed. A change to a view,
+its state or its environment always reaches the screen; focus and `.disabled()` agree about every control; text, charts, Markdown
+and maps take whatever an app, a file or a server hands them; and the
+terminal is restored however an app ends. The API gains two settings for
+maps and loses nothing. Two behaviours to know of: a map region across the
+antimeridian has an `east` past 180, and on Linux `URLSessionTransport` no
+longer asks a delegate of the session it is given.
+
+### Added
+
+- **`URLSessionTransport.init(session:maximumResponseSize:)`**, and the
+  `defaultMaximumResponseSize` it otherwise keeps to: 64 MiB.
+- **`NavigationConfiguration.passAmbiguity`:** how alike two passes of a
+  route must be, in metres, for a fix to be taken for the earlier.
+
 ### Fixed
 
 - **A view that changes is drawn as it now is.** An update kept part of the
@@ -2626,7 +2644,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.14.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.15.0...HEAD
+[2.15.0]: https://github.com/dardevelin/terminal-ui/compare/v2.14.0...v2.15.0
 [2.14.0]: https://github.com/dardevelin/terminal-ui/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/dardevelin/terminal-ui/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/dardevelin/terminal-ui/compare/v2.11.0...v2.12.0

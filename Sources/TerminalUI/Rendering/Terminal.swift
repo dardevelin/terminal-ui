@@ -247,24 +247,44 @@ internal func _terminalAtExitHandler() {
 /// over the 2 KiB to 32 KiB the kernels ask for at the least (MINSIGSTKSZ).
 private let alternateSignalStackSize = 128 * 1024
 
+/// The calling thread's alternate signal stack, freed as the thread ends.
+private let alternateSignalStackKey: pthread_key_t = {
+    var key = pthread_key_t()
+    pthread_key_create(&key) { memory in
+        // Given back before it is freed: until the thread is gone, a signal
+        // may still be handled on it.
+        var none = stack_t()
+        none.ss_flags = Int32(SS_DISABLE)
+        none.ss_size = alternateSignalStackSize
+        _ = sigaltstack(&none, nil)
+        free(memory)
+    }
+    return key
+}()
+
 /// Gives the calling thread a stack for its signal handlers, unless it has
 /// one, the backtracer's say.
 ///
 /// A stack overflow — a view that contains itself, a function that recurses
 /// without end — faults because there is no stack left, so a handler on the
 /// same stack cannot start and the kernel kills the process where it is,
-/// with the terminal still in raw mode on the alternate screen. The stack is
-/// the thread's own (POSIX `sigaltstack`), so it is set on the main thread,
-/// where bodies, layout and drawing run; it is never freed, since a crash
-/// can come at any time.
-private func installAlternateSignalStack() {
+/// with the terminal still in raw mode on the alternate screen.
+///
+/// The stack is the thread's own (POSIX `sigaltstack`), and the thread that
+/// runs bodies, layout and drawing is not always the one that started the
+/// app: on Linux `dispatch_main` leaves the main queue to the pool's
+/// threads, so the main actor moves at its first suspension. The frame loop
+/// therefore asks on every pass; a thread that has its stack costs a lookup.
+func giveThreadAlternateSignalStack() {
+    guard pthread_getspecific(alternateSignalStackKey) == nil else { return }
     var current = stack_t()
     guard sigaltstack(nil, &current) == 0, current.ss_flags & Int32(SS_DISABLE) != 0,
           let memory = malloc(alternateSignalStackSize) else { return }
     var alternate = stack_t()
     alternate.ss_sp = memory
     alternate.ss_size = alternateSignalStackSize
-    if sigaltstack(&alternate, nil) != 0 { free(memory) }
+    guard sigaltstack(&alternate, nil) == 0 else { return free(memory) }
+    pthread_setspecific(alternateSignalStackKey, memory)
 }
 
 // MARK: - Terminal Size
@@ -950,7 +970,7 @@ public enum Terminal {
             _ = sigaction(signum, nil, previousFatalActions + index)
             installSignalDisposition(signum, _terminalFatalSignalHandler, extraFlags: Int32(SA_ONSTACK))
         }
-        installAlternateSignalStack()
+        giveThreadAlternateSignalStack()
         if firstInstall { atexit(_terminalAtExitHandler) }
     }
 
