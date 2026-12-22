@@ -108,7 +108,7 @@ python3 tools/scripts/storybook_smoke.py   # behavioural suite vs every example 
                                            # cases run side by side, half the cores; --jobs N
 python3 tools/scripts/integration_suite.py # every test_* script, in turn
 python3 tools/scripts/tool_tests.py        # tests of the checks and the harness verdict
-python3 tools/scripts/check_api_compat.py  # public API vs the last release (own .build-api/)
+python3 tools/scripts/check_api_compat.py  # public API vs the major and the last release (own .build-api/)
 python3 tools/scripts/check_doc_pages.py   # every published doc page says something (.build-docs/)
 python3 tools/scripts/check_tutorial_steps.py  # every tutorial step builds, warning-free, and does
                                                # what its captions say (.build-tutorial/)
@@ -178,7 +178,8 @@ literal in `Sources/TerminalUI` is a shape `GlyphGeometry` draws in a recording'
 pictures, or listed in `tools/font-glyphs.txt` with why a font may draw it),
 and after the release build `check_api_compat.py`: Swift's
 API digester against the release `tools/api-breakage-allowlist.txt` names as
-its baseline, failing on any break the list does not accept with why, and on
+its baseline, and against the last release's tag, which sees what came after the
+baseline, failing on any break the list does not accept with why, and on
 any listed break that no longer occurs. After a major release is tagged, the
 baseline becomes the new tag and the list empties. Then `check_doc_pages.py`
 builds the documentation as `docs.yml` publishes it and fails on any public

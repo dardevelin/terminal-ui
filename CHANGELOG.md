@@ -146,6 +146,9 @@ All notable changes to TerminalUI are documented here. Format based on
 - **A `Spinner` or `MorseTicker` counting below zero, and a `BrailleCanvas`
   curve of no steps, no longer crash,** and text with CRLF line endings
   measures as wide as its widest line rather than all of them together.
+- **`swtui set` refuses a value the setting cannot take,** such as
+  `frame_limit abc`, which it wrote and the app then read as the default.
+  `trace.frame_limit 0` removes the limit, as `frame_limit 0` does.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

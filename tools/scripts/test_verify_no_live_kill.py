@@ -158,8 +158,8 @@ CASES = [
 def main() -> int:
     swtui = build_dir_path() / "swtui"
     if not swtui.exists():
-        print(f"[SKIP] {swtui} not found — run `swift build` first")
-        return 0
+        print(f"[FAIL] {swtui} not found — run `swift build` first")
+        return 1
 
     return run_cases(CASES)
 

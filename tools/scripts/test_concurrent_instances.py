@@ -294,8 +294,8 @@ CASES = [
 
 def main() -> int:
     if not SWTUI_BIN.exists():
-        print(f"[SKIP] {SWTUI_BIN} not found — run `swift build` first")
-        return 0
+        print(f"[FAIL] {SWTUI_BIN} not found — run `swift build` first")
+        return 1
 
     return run_cases(CASES)
 

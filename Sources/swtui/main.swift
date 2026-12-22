@@ -221,30 +221,25 @@ func setCommand(args: [String]) {
         "use_tmp": ("output", "use_tmp"),
     ]
 
-    if let (section, tomlKey) = mapping[key] {
-        // Special case: frame_limit = 0 means remove the limit
-        if key == "frame_limit" && value == "0" {
-            changingConfig { try DiagPaths.removeConfigValue(section: section, key: tomlKey) }
-            ink("frame_limit removed (unlimited)", .success)
-            return
-        }
-        changingConfig { try DiagPaths.setConfigValue(section: section, key: tomlKey, value: value) }
-        ink(key.muted + " = " + value.styled(.named(.cyan)))
-    } else {
-        // Try section.key format: "trace.frame_limit"
-        let parts = key.split(separator: ".", maxSplits: 1)
-        if parts.count == 2 {
-            changingConfig {
-                try DiagPaths.setConfigValue(section: String(parts[0]), key: String(parts[1]), value: value)
-            }
-            ink("[\(parts[0])] ".primary + String(parts[1]).muted + " = " + value.styled(.named(.cyan)))
-        } else {
-            log.error("Unknown key: \(key)")
-            ink("Known keys: " + "frame_limit, use_tmp".muted)
-            ink("Or use section.key format: " + "trace.enabled, socket.enabled, etc.".muted)
-            exit(1)
-        }
+    // A key by its short name, or as section.key: "trace.frame_limit".
+    let parts = key.split(separator: ".", maxSplits: 1).map(String.init)
+    guard let (section, tomlKey) = mapping[key] ?? (parts.count == 2 ? (parts[0], parts[1]) : nil) else {
+        log.error("Unknown key: \(key)")
+        ink("Known keys: " + "frame_limit, use_tmp".muted)
+        ink("Or use section.key format: " + "trace.enabled, socket.enabled, etc.".muted)
+        exit(1)
     }
+    if let expected = DiagConfig.expectation(ofValue: value, section: section, key: tomlKey) {
+        log.error("[\(section)] \(tomlKey) takes \(expected), not \(value)")
+        exit(1)
+    }
+    if (section, tomlKey) == ("trace", "frame_limit"), Int(value) == 0 {
+        changingConfig { try DiagPaths.removeConfigValue(section: section, key: tomlKey) }
+        ink("frame_limit removed (unlimited)", .success)
+        return
+    }
+    changingConfig { try DiagPaths.setConfigValue(section: section, key: tomlKey, value: value) }
+    ink("[\(section)] ".primary + tomlKey.muted + " = " + value.styled(.named(.cyan)))
 }
 
 func bindCommand(args: [String]) {

@@ -79,26 +79,26 @@ def the_list_names_its_baseline() -> None:
 def a_list_without_a_baseline_is_reported() -> None:
     accepted = checker.read_allowlist(f"TerminalUI: {REMOVED}\n")
     assert accepted.baseline is None
-    [finding] = checker.findings(DIGESTER, accepted, OFFERED)
+    [finding] = checker.findings([checker.Comparison("v1.0.0", DIGESTER, OFFERED)], accepted)
     assert "baseline" in finding, finding
 
 
 def accepted_breaks_pass() -> None:
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    assert checker.findings(DIGESTER, accepted, OFFERED) == []
+    assert checker.findings([checker.Comparison("v1.0.0", DIGESTER, OFFERED)], accepted) == []
 
 
 def an_unaccepted_break_is_reported() -> None:
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}")
-    [finding] = checker.findings(DIGESTER, accepted, OFFERED)
+    [finding] = checker.findings([checker.Comparison("v1.0.0", DIGESTER, OFFERED)], accepted)
     assert finding.startswith(f"unaccepted: TerminalUI: {REMOVED}"), finding
 
 
 def an_accepted_break_that_is_gone_is_reported() -> None:
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    finding = checker.findings(CLEAN, accepted, OFFERED - {"TerminalUIIO"})[0]
+    finding = checker.findings([checker.Comparison("v1.0.0", CLEAN, OFFERED - {"TerminalUIIO"})], accepted)[0]
     assert finding.startswith("gone: TerminalUI:"), finding
-    assert len(checker.findings(CLEAN, accepted, OFFERED - {"TerminalUIIO"})) == 2
+    assert len(checker.findings([checker.Comparison("v1.0.0", CLEAN, OFFERED - {"TerminalUIIO"})], accepted)) == 2
 
 
 def hiding_a_page_from_the_docs_breaks_nothing() -> None:
@@ -107,12 +107,12 @@ def hiding_a_page_from_the_docs_breaks_nothing() -> None:
         f"  💔 {REMOVED}\n",
         f"  💔 {REMOVED}\n  💔 API breakage: var Button.body is now with @_documentation\n")
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    assert checker.findings(hidden, accepted, OFFERED) == []
+    assert checker.findings([checker.Comparison("v1.0.0", hidden, OFFERED)], accepted) == []
 
 
 def a_run_that_compared_nothing_is_reported() -> None:
     failed = "error: the baseline failed to build\n"
-    [finding] = checker.findings(failed, allowlist(), OFFERED)
+    [finding] = checker.findings([checker.Comparison("v1.0.0", failed, OFFERED)], allowlist())
     assert finding.startswith("the digester compared nothing"), finding
 
 
@@ -122,7 +122,7 @@ def a_module_the_digester_failed_on_is_reported() -> None:
     failed = ("error: failed to read API digester output for TerminalUIIO\n"
               + DIGESTER.replace("No breaking changes detected in TerminalUIIO\n", ""))
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    [finding] = checker.findings(failed, accepted, OFFERED)
+    [finding] = checker.findings([checker.Comparison("v1.0.0", failed, OFFERED)], accepted)
     assert finding.startswith("not compared: TerminalUIIO"), finding
     assert "failed to read API digester output for TerminalUIIO" in finding, finding
 
@@ -131,14 +131,38 @@ def a_module_that_was_skipped_was_not_compared() -> None:
     # The default build system prints both lines for one module.
     skipped = DIGESTER + "\nSkipping TerminalUIIO because it does not exist in the baseline\n"
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    [finding] = checker.findings(skipped, accepted, OFFERED)
+    [finding] = checker.findings([checker.Comparison("v1.0.0", skipped, OFFERED)], accepted)
     assert finding.startswith("not compared: TerminalUIIO"), finding
 
 
 def a_module_new_since_the_baseline_need_not_be_compared() -> None:
     skipped = DIGESTER + "\nSkipping TerminalUI3D because it does not exist in the baseline\n"
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    assert checker.findings(skipped, accepted, OFFERED) == []
+    assert checker.findings([checker.Comparison("v1.0.0", skipped, OFFERED)], accepted) == []
+
+
+def a_module_newer_than_the_major_release_is_held_to_the_last_one() -> None:
+    # TerminalUI3D came after the major release, so only the comparison with
+    # the last release sees it.
+    major = CLEAN + "\nSkipping TerminalUI3D because it does not exist in the baseline\n"
+    removed = "API breakage: struct Mesh has been removed"
+    latest = CLEAN + f"\n1 breaking change detected in TerminalUI3D:\n  💔 {removed}\n"
+    comparisons = [checker.Comparison("v1.0.0", major, OFFERED - {"TerminalUIIO"}),
+                   checker.Comparison("v1.4.0", latest, OFFERED - {"TerminalUIIO"} | {"TerminalUI3D"})]
+    [finding] = checker.findings(comparisons, allowlist())
+    assert finding.startswith(f"unaccepted: TerminalUI3D: {removed}"), finding
+    assert checker.findings(comparisons, allowlist(f"TerminalUI3D: {removed}")) == []
+
+
+def an_accepted_break_need_occur_against_one_release_only() -> None:
+    # One accepted releases ago is no difference from the last.
+    comparisons = [checker.Comparison("v1.0.0", DIGESTER, OFFERED), checker.Comparison("v1.4.0", CLEAN, set())]
+    assert checker.findings(comparisons, allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")) == []
+
+
+def the_last_release_is_the_newest_version() -> None:
+    assert checker.newest_release(["v2.9.0", "v2.14.0", "v2.10.1", "nightly", "v3.0.0-beta1"]) == "v2.14.0"
+    assert checker.newest_release(["nightly"]) is None
 
 
 def a_manifest_offers_its_library_products_modules() -> None:
@@ -162,6 +186,10 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("a module the digester failed on is reported", a_module_the_digester_failed_on_is_reported),
     ("a module that was skipped was not compared", a_module_that_was_skipped_was_not_compared),
     ("a module new since the baseline need not be compared", a_module_new_since_the_baseline_need_not_be_compared),
+    ("a module newer than the major release is held to the last one",
+     a_module_newer_than_the_major_release_is_held_to_the_last_one),
+    ("an accepted break need occur against one release only", an_accepted_break_need_occur_against_one_release_only),
+    ("the last release is the newest version", the_last_release_is_the_newest_version),
     ("a manifest offers its library products' modules", a_manifest_offers_its_library_products_modules),
 ]
 

@@ -10,7 +10,8 @@ that failed still printed success:
 1. The key asked for changes, and every other byte stays.
 2. What cannot be done — a file that cannot be written, or is not UTF-8, or
    a line that cannot be read — fails, saying why, and leaves the file.
-3. With no file, one is made from the defaults, the key set in it.
+3. A value the setting cannot take is refused.
+4. With no file, one is made from the defaults, the key set in it.
 
 Run::
 
@@ -142,6 +143,24 @@ def a_file_it_cannot_read_is_left_alone() -> None:
     assert "line 2" in message, message
 
 
+def a_value_the_setting_cannot_take_is_refused() -> None:
+    # The app reads such a value as the default, and says nothing.
+    for args, expected in [
+        (["set", "frame_limit", "abc"], "whole number"),
+        (["set", "trace.frame_limit", "-5"], "whole number"),
+        (["set", "use_tmp", "maybe"], "true or false"),
+        (["set", "socket.enabled", "yes"], "true or false"),
+        (["set", "keybindings.toggle_inspector", "ctrl+nothing"], "key"),
+    ]:
+        message = refused(project_with(SETTINGS), *args)
+        assert expected in message, (args, message)
+
+
+def a_limit_of_none_is_removed_however_it_is_named() -> None:
+    changed = changes(SETTINGS, "set", "trace.frame_limit", "0")
+    assert changed == SETTINGS.replace(b"frame_limit = 100\n", b""), changed.decode()
+
+
 def a_linked_file_is_changed_where_it_is() -> None:
     project = project_with(b"")
     real = project / "dotfiles.toml"
@@ -167,6 +186,8 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("with no file, one is made from the defaults", with_no_file_one_is_made_from_the_defaults),
     ("a write that fails is reported", a_write_that_fails_is_reported),
     ("a file it cannot read is left alone", a_file_it_cannot_read_is_left_alone),
+    ("a value the setting cannot take is refused", a_value_the_setting_cannot_take_is_refused),
+    ("a limit of none is removed, however it is named", a_limit_of_none_is_removed_however_it_is_named),
     ("a linked file is changed where it is", a_linked_file_is_changed_where_it_is),
     ("help names every format record renders", help_names_every_format_record_renders),
 ]
