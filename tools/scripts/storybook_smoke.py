@@ -1505,7 +1505,8 @@ def storybook_scene_pages_draw_and_turn(app: Client) -> None:
 def storybook_scene_switches_shading_style(app: Client) -> None:
     """`s` steps the torus through the shading styles, and each draws with
     its own glyphs: the image's half blocks, its dots, half blocks alone,
-    dithered braille, and a fill under ramp characters."""
+    dithered braille, a fill under ramp characters, and ASCII characters
+    alone."""
     app.goto_page(SCENE_PAGES[0])
     app.send_key("tab")
     assert_true("style ‹image›" in app.preview_text(), f"the page opens on another style:\n{app.preview_text()}")
@@ -1531,6 +1532,15 @@ def storybook_scene_switches_shading_style(app: Client) -> None:
     text = "\n".join(scene_rows(app))
     assert_true("style ‹hybrid›" in app.preview_text() and any(character in text for character in "+*#=:"),
                 f"the hybrid style drew no ramp characters:\n{text}")
+
+    for _ in range(3):
+        app.send_key("s")
+    # Below the line that names the keys, whose arrows are not ASCII.
+    text = "\n".join(scene_rows(app)[1:])
+    assert_true("style ‹ascii›" in app.preview_text(), "s did not step to the ASCII characters")
+    drawn = {character for character in text if not character.isspace()}
+    assert_true(text.isascii() and len(drawn) > 15,
+                f"the torus is drawn in {len(drawn)} characters, not ones shaped like it:\n{text}")
 
 
 def storybook_scene_uses_the_terminals_octants(app: Client) -> None:

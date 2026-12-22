@@ -28,12 +28,31 @@ private func plate(tone: Double, theme: any Theme) -> Scene3D {
 @MainActor
 struct InkTests {
 
-    @Test func aRampsStatedInkIsTheBundledFonts() throws {
+    @Test func theStatedInkIsTheBundledFonts() throws {
         let characters = (0x20...0x7E).map { Character(Unicode.Scalar($0)!) }
-        for (character, drawn) in zip(characters, try BundledInk.shares(of: characters)) {
+        for (character, drawn) in zip(characters, try BundledInk.parts(of: characters)) {
             let stated = try #require(CharacterInk.share(of: character))
-            #expect(abs(stated - drawn) < 0.002, "\(character) \(stated), drawn \(drawn)")
+            let whole = drawn.reduce(0, +) / Float(drawn.count)
+            #expect(abs(stated - whole) < 0.002, "\(character) \(stated), drawn \(whole)")
+            // Its own ink finds it: every part is stated as it is drawn.
+            var ink = SIMD8<Float>.zero
+            for part in drawn.indices { ink[part] = drawn[part] }
+            #expect(CharacterInk.nearest(to: ink).character == character)
         }
+    }
+
+    @Test func aShapeFindsTheCharacterDrawnLikeIt() {
+        let ink: Float = 0.3
+        func nearest(_ parts: Set<Int>) -> Character {
+            var wanted = SIMD8<Float>.zero
+            for part in parts { wanted[part] = ink }
+            return CharacterInk.nearest(to: wanted).character
+        }
+        #expect(nearest([]) == " ")
+        #expect(["_", ",", "."].contains(nearest([6, 7])), "along the bottom: \(nearest([6, 7]))")
+        #expect(["\"", "'", "^", "`"].contains(nearest([0, 1])), "along the top: \(nearest([0, 1]))")
+        #expect(["/", "J", "j"].contains(nearest([1, 3, 4, 6])), "rising: \(nearest([1, 3, 4, 6]))")
+        #expect(["\\", "L", "\u{5C}"].contains(nearest([0, 2, 5, 7])), "falling: \(nearest([0, 2, 5, 7]))")
     }
 
     @Test(arguments: [CharacterRamp.standard, .detailed, .blocks])
@@ -90,6 +109,16 @@ struct InkTests {
         }
     }
 
+    /// Whatever character a cell's light picks, its colour makes up the
+    /// rest, up to the brightest a colour can be.
+    @Test func asciiShadesEvenlyFromDarkToLit() {
+        let fullest = Double(CharacterInk.fullest)
+        for tone in Self.tones {
+            let share = exposure(.ascii, tone: tone, theme: dark) { Double(CharacterInk.share(of: $0) ?? 0) }
+            #expect(abs(share / fullest - 1) < 0.12, "tone \(tone): \(share) of the light, not \(fullest)")
+        }
+    }
+
     @Test func ditheredDotsShadeEvenlyFromDarkToLit() {
         // Over a light ground a saturated ink cannot always be dark enough
         // without changing hue, and keeps its hue.
@@ -104,7 +133,7 @@ struct InkTests {
         }
     }
 
-    @Test(arguments: [ShadingStyle.characterRamp(), .braille()])
+    @Test(arguments: [ShadingStyle.characterRamp(), .ascii, .braille()])
     func inkKeepsTheSurfacesHueOnALightGround(shading: ShadingStyle) throws {
         func hue(_ colour: Color?) throws -> Double {
             let rgb = try #require(colour?.nominalRGB)

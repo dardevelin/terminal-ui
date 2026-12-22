@@ -59,7 +59,7 @@ final class ShadePalette {
         let resolvedGround = background?.nominalRGB.map { Color.oklab(red: $0.red, green: $0.green, blue: $0.blue) }
         ground = resolvedGround.map { ($0.lightness, $0.greenRed, $0.blueYellow) }
         groundLight = background?.nominalRGB.map {
-            Light(packed: UInt32($0.red) << 16 | UInt32($0.green) << 8 | UInt32($0.blue))
+            LinearLight.light(red: $0.red, green: $0.green, blue: $0.blue)
         } ?? .zero
         groundLightness = resolvedGround.map { Float($0.lightness) } ?? Self.assumedGroundLightness
         var stops: [(Double, Double, Double)] = material.colours.compactMap { colour in
@@ -114,7 +114,7 @@ final class ShadePalette {
     /// none where it is the darker.
     @inline(__always)
     func difference(at index: Int) -> Light {
-        Light(packed: packedColour(at: index)) - groundLight
+        LinearLight.light(packed: packedColour(at: index)) - groundLight
     }
 
     /// How much of the ink it could have the colour is drawn with, 0 to 1.
@@ -161,10 +161,10 @@ final class ShadePalette {
         // The surface unlit and fully lit, in the same place along its
         // gradient and as deep in the fog; each stands for itself.
         let unlit = index - toneStep, lit = unlit + Self.fullToneStep
-        let light = Light(packed: packed[index])
+        let light = LinearLight.light(packed: packed[index])
         shares[index] = InkShade.share(of: light,
-                                       lit: toneStep >= Self.fullToneStep ? light : Light(packed: packedColour(at: lit)),
-                                       unlit: toneStep == 0 ? light : Light(packed: packedColour(at: unlit)),
+                                       lit: toneStep >= Self.fullToneStep ? light : LinearLight.light(packed: packedColour(at: lit)),
+                                       unlit: toneStep == 0 ? light : LinearLight.light(packed: packedColour(at: unlit)),
                                        ground: groundLight)
     }
 

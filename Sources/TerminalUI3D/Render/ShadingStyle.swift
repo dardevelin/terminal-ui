@@ -84,6 +84,9 @@ public struct CharacterRamp: Sendable, Equatable {
 ///   share of the surface's own light the cell has, in the colour that
 ///   makes that much ink add up to the shade — the classic spinning donut,
 ///   legible in any colour depth.
+/// - ``ascii``: a character per cell from all of printable ASCII, the one
+///   whose ink lies most as the cell's light does, so edges and slopes are
+///   drawn in characters that follow them; coloured as a ramp's are.
 /// - ``halfBlock``: two true-colour pixels per cell, each the average of
 ///   its four samples' colours in linear light, the part the shape leaves
 ///   bare mixed toward the background — anti-aliased wherever the
@@ -130,6 +133,7 @@ public struct ShadingStyle: Sendable, Equatable {
     enum Kind: Sendable, Equatable {
         case image(ImageFill)
         case characterRamp(CharacterRamp)
+        case ascii
         case halfBlock
         case braille(BrailleFill)
         case hybrid(CharacterRamp)
@@ -149,6 +153,10 @@ public struct ShadingStyle: Sendable, Equatable {
     public static func characterRamp(_ ramp: CharacterRamp = .standard) -> ShadingStyle {
         ShadingStyle(kind: .characterRamp(ramp))
     }
+
+    /// The ASCII character per cell whose ink is most like the cell's light,
+    /// in how much there is of it and where.
+    public static let ascii = ShadingStyle(kind: .ascii, drawsOutlines: false)
 
     /// Two shaded true-colour pixels per cell.
     public static let halfBlock = ShadingStyle(kind: .halfBlock, drawsOutlines: false)

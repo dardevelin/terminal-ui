@@ -94,7 +94,7 @@ func measure(_ shading: ShadingStyle, mosaic: BlockMosaic, scene: (Int) -> Scene
 let styles: [(name: String, style: ShadingStyle, mosaic: BlockMosaic)] = [
     ("image", .image(), .halves), ("sextants", .image(), .sextants), ("octants", .image(), .octants),
     ("image dots", .image(.dots), .halves), ("half-block", .halfBlock, .halves), ("braille", .braille(), .halves),
-    ("hybrid", .hybrid(), .halves), ("ramp", .characterRamp(), .halves),
+    ("hybrid", .hybrid(), .halves), ("ramp", .characterRamp(), .halves), ("ascii", .ascii, .halves),
 ]
 print("\(columns) × \(rows) cells, \(frameCount) frames each; a 60 fps frame has \(String(format: "%.1f", 1000 / framesPerSecond)) ms")
 print("torus + Text3D: \(torus.triangles.count + wordmark.mesh.triangles.count) triangles; "

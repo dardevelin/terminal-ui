@@ -110,6 +110,8 @@ package final class SceneRenderer {
             resolveImage(fill, columns: columns, rows: rows, into: context)
         case .characterRamp(let ramp):
             resolveRamp(ramp, columns: columns, rows: rows, outlines: shading.drawsOutlines, into: context)
+        case .ascii:
+            resolveASCII(columns: columns, rows: rows, outlines: shading.drawsOutlines, into: context)
         case .halfBlock:
             resolveHalfBlocks(columns: columns, rows: rows, into: context)
         case .braille(let fill):
@@ -516,6 +518,47 @@ package final class SceneRenderer {
         return CanvasCell(step.character,
                           foreground: InkShade.ink(difference: palette.difference(at: index) * coverage,
                                                    coverage: step.ink / ramp.fullestInk, ground: palette.groundLight))
+    }
+
+    /// Each cell in the character whose ink lies as its samples' shares do,
+    /// in the colour that makes up the rest.
+    private func resolveASCII(columns: Int, rows: Int, outlines: Bool, into context: GraphicsContext) {
+        let width = rasterizer.width
+        let materials = rasterizer.material.pointer
+        let tonePointer = tone.pointer, fogPointer = fog.pointer, tintPointer = rasterizer.tint.pointer
+        context.drawCells(columns: columns, rows: rows) { column, row in
+            let firstRow = row * Grid.rowsPerCell, firstColumn = column * Grid.columnsPerCell
+            if outlines {
+                let summary = summarise(column: firstColumn, row: firstRow,
+                                        columns: Grid.columnsPerCell, rows: Grid.rowsPerCell)
+                if summary.edgeCount >= Self.edgeSamplesPerCell {
+                    return rampCell(summary, ramp: .standard, outlines: true)
+                }
+            }
+            var ink = SIMD8<Float>.zero
+            var difference = Light.zero
+            var groundLight = Light.zero
+            var covered = 0
+            for sample in 0..<CellSamples.count {
+                let index = (firstRow + sample / CellSamples.columns) * width
+                    + firstColumn + sample % CellSamples.columns
+                let material = materials[index]
+                guard material != SceneRasterizer.uncovered else { continue }
+                let palette = palettes[Int(material)]
+                let shade = palette.index(tone: tonePointer[index], tint: tintPointer[index], fog: fogPointer[index])
+                ink[sample] = palette.inkShare(at: shade)
+                difference += palette.difference(at: shade)
+                groundLight = palette.groundLight
+                covered += 1
+            }
+            guard covered > 0 else { return nil }
+            let glyph = CharacterInk.nearest(to: ink * CharacterInk.fullest)
+            guard glyph.share > 0 else { return nil }
+            return CanvasCell(glyph.character,
+                              foreground: InkShade.ink(difference: difference / Float(CellSamples.count),
+                                                       coverage: glyph.share / CharacterInk.fullest,
+                                                       ground: groundLight))
+        }
     }
 
     /// The share of a full cell's ink below which a cell the shape only

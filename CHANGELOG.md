@@ -19,8 +19,12 @@ All notable changes to TerminalUI are documented here. Format based on
   `TERMINALUI_BLOCKS=octants`, `sextants` or `halves` overrides it, and
   `.environment(\.blockMosaic, …)` sets it for a subtree. `MosaicRenderer`
   draws an image in the blocks it is given.
+- **`ShadingStyle.ascii`** draws a 3D scene in the ASCII characters shaped
+  most like it: each cell's is the one whose ink lies as the cell's light
+  does, in how much there is and where, so an edge is drawn along itself.
 - **`ASCIIRenderer`** draws an image in characters alone, with no colour, over
-  a dark or a light ground. Every `ImageRenderingPipeline` holds one, so under
+  a dark or a light ground, each character chosen by its shape as
+  `ShadingStyle.ascii` chooses it. Every `ImageRenderingPipeline` holds one, so under
   `NO_COLOR` an image is a picture rather than the text `[image]`;
   `ImageRenderingPipeline()` alone now draws half blocks and characters.
 

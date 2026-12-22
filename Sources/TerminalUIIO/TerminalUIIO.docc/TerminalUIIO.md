@@ -8,8 +8,9 @@ TerminalUIIO is opt-in, so an app without pictures never builds image code.
 An image is an ``ImageBuffer`` of straight RGBA; a renderer such as
 ``HalfBlockRenderer`` draws one into a `CellBuffer`, two pixels to a cell,
 ``MosaicRenderer`` in finer blocks where the terminal has them, or
-``ASCIIRenderer`` in characters alone. An ``ImageRenderingPipeline`` picks by
-what the terminal can show:
+``ASCIIRenderer`` in characters alone, each the one shaped most like its part
+of the picture. An ``ImageRenderingPipeline`` picks by what the terminal can
+show:
 
 ```swift
 ImageRenderingPipeline().render(image, in: rect, into: &buffer)
