@@ -86,6 +86,11 @@ U+25CE ◎ font Geometric Shapes, which the bundled JetBrains Mono has: arrival.
 U+0085 - font Not drawn: TextInput takes it as a line break, which a single-line field refuses.
 U+2028 - font Not drawn: TextInput takes it as a line break, which a single-line field refuses.
 U+2029 - font Not drawn: TextInput takes it as a line break, which a single-line field refuses.
+U+00A0 - font Not drawn: LineBreaking compares text with the no-break spaces, which hold the words beside them together.
+U+00AD - font Not drawn: LineBreaking finds the soft hyphen, which TextRows leaves out or draws as a hyphen-minus.
+U+2007 - font Not drawn: a no-break space LineBreaking compares text with.
+U+202F - font Not drawn: a no-break space LineBreaking compares text with.
+U+25CC ◌ font Not drawn: LineBreaking compares text with the dotted circle, which UAX #14 (LB28a) names.
 U+FE0F ️ font Not drawn alone: UnicodeWidth matches the emoji presentation selector to give the emoji before it two columns; it has no glyph of its own.
 
 # Input decoding: Option's characters on a Mac keyboard, matched, never drawn.
