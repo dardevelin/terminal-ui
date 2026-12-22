@@ -79,11 +79,12 @@ Every style starts from the same samples, lit in Oklab from the materials'
 colours, so a shadow keeps its hue and darkens as an eye sees it darken.
 What differs is how a cell's eight samples are drawn:
 
-- term ``ShadingStyle/image(_:)``: The default. Each half cell is the mean
-  of its four samples, averaged in linear light, and a shape's edge is
-  blended toward the background. Over a terminal's own background, which
-  no program can know, an edge cell keeps its shape in braille dots
-  instead. `.image(.dots)` draws dots throughout.
+- term ``ShadingStyle/image(_:)``: The default. Each cell is the block
+  character and two colours nearest its samples, averaged in linear light,
+  in the finest blocks the terminal is known to draw: octants, sextants or
+  half blocks. Over a terminal's own background, which no program can know,
+  an edge cell keeps its shape in one colour, in braille dots where the
+  blocks cannot show it. `.image(.dots)` draws dots throughout.
 - term ``ShadingStyle/halfBlock``: Two true-colour pixels a cell, the
   image without its dotted edges.
 - term ``ShadingStyle/braille(_:)``: Eight dots a cell: dithered by
@@ -101,6 +102,15 @@ default; the image styles leave form to the light.
 
 ```swift
 SceneView(scene, shading: .characterRamp(.detailed).outlines(false))
+```
+
+The blocks come from the environment's `blockMosaic`. A terminal that hides
+what it can draw, as tmux does, gets half blocks; if yours draws finer,
+set `TERMINALUI_BLOCKS=octants` (or `sextants`) where the app runs, or
+choose for one view:
+
+```swift
+SceneView(scene).environment(\.blockMosaic, .octants)
 ```
 
 Give the scene a ``Scene3D/background`` to paint behind it; edges and

@@ -110,6 +110,7 @@ enum ProcessEnding: Equatable {
 final class EventQueue: Sendable {
     private struct Contents {
         var events: [TerminalEvent] = []
+        var terminalVersion: String?
         #if DEBUG
         var terminalInput = TerminalInputTaken()
         #endif
@@ -156,6 +157,20 @@ final class EventQueue: Sendable {
         #endif
     }
 
+    /// Hands over what the terminal says it is, no event of the app's.
+    func pushTerminalVersion(_ version: String, bytesConsumed: Int) {
+        contents.withLock { $0.terminalVersion = version }
+        pushTerminalInput(nil, bytesConsumed: bytesConsumed)
+        wake.wake()
+    }
+
+    func takeTerminalVersion() -> String? {
+        contents.withLock { contents in
+            defer { contents.terminalVersion = nil }
+            return contents.terminalVersion
+        }
+    }
+
     func drain() -> [TerminalEvent] {
         contents.withLock { contents in
             let events = contents.events
@@ -165,7 +180,7 @@ final class EventQueue: Sendable {
     }
 
     var hasEvents: Bool {
-        contents.withLock { !$0.events.isEmpty }
+        contents.withLock { !$0.events.isEmpty || $0.terminalVersion != nil }
     }
 
     #if DEBUG
@@ -304,6 +319,8 @@ public final class TerminalRuntime<RootView: TerminalView> {
     /// move would. Left alone, a row scrolled away stayed hovered — and its
     /// `.onHover` entered — until the pointer next moved.
     private var hoverIsStale = false
+    /// When the terminal was asked its version, until it answers.
+    private var versionQuery: ContinuousClock.Instant?
     /// Counts presses into double and triple clicks.
     private var clickCounter = ClickCounter()
     private var captureCurrentFrame: Bool = false
@@ -513,6 +530,10 @@ public final class TerminalRuntime<RootView: TerminalView> {
         Terminal.enterAlternateScreen()
         Terminal.enableMouseTracking()
         Terminal.enableBracketedPaste()
+        if Runtime.capabilities.asksTerminalVersion {
+            Terminal.writeRaw(Terminal.versionQuery)
+            versionQuery = .now
+        }
 
         // Install signal handlers + atexit hook so terminal
         // escape state never leaks to the parent on SIGINT/SIGTERM/
@@ -590,6 +611,10 @@ public final class TerminalRuntime<RootView: TerminalView> {
             Terminal.disableBracketedPaste()
             Terminal.restoreWindowBackground()
             Terminal.exitAlternateScreen()
+            // An app that quits at once can leave before the answer comes,
+            // which would then be typed at the shell. Leaving raw mode
+            // discards what has arrived by then.
+            if let versionQuery { Terminal.awaitVersionReply(askedAt: versionQuery) }
             Terminal.disableRawMode()
             #if DEBUG
             if let problem = recordingProblem ?? frameRecorder.failure.map(String.init(describing:)) {
@@ -648,15 +673,21 @@ public final class TerminalRuntime<RootView: TerminalView> {
         // (see `blockWakingSignals`).
         let signalMask = Terminal.runsUnderThreadSanitizer ? Terminal.blockWakingSignals() : nil
         defer { signalMask.map(Terminal.restoreSignalMask) }
+        let asksVersion = versionQuery != nil
         let inputThread = BlockingThread(name: "TerminalUI input") {
             Terminal.unblockWakingSignals()
             // One source for the life of the task, reading in chunks: bytes a
             // read took past the event it was for are the next event's.
-            var source = StdinByteSource(input: STDIN_FILENO, buffered: true, wakes: wakePipes.wakes)
+            var source = StdinByteSource(input: STDIN_FILENO, buffered: true, wakes: wakePipes.wakes,
+                                         awaitsVersionReply: asksVersion)
             while true {
                 let activity: InputActivity = source.hasBufferedInput ? .input : source.waitForActivity()
                 switch activity {
                 case .input:
+                    if let version = source.takeVersionReply() {
+                        queue.pushTerminalVersion(version, bytesConsumed: source.bytesConsumed)
+                        continue
+                    }
                     let event = InputParser.readEvent(from: &source)
                     // A hang-up or a wake to stop part-way through a sequence
                     // ends it early, and the parser makes a key of what it
@@ -712,6 +743,13 @@ public final class TerminalRuntime<RootView: TerminalView> {
             // lands in this frame's event batch rather than the next frame.
             remoteControl?.pump()
             #endif
+            if let version = eventQueue.takeTerminalVersion() {
+                versionQuery = nil
+                let before = Runtime.capabilities.blockMosaic
+                Runtime.capabilities.take(terminalVersion: version)
+                // The environment's blocks: whatever reads them runs again.
+                if Runtime.capabilities.blockMosaic != before { needsRender = true }
+            }
             let events = eventQueue.drain()
             var pendingPointer: PendingPointer?
             for event in events {
@@ -1125,6 +1163,7 @@ public final class TerminalRuntime<RootView: TerminalView> {
     private func withFrameEnvironment(_ body: () -> Void) {
         var env = GraphContext.currentEnvironment ?? EnvironmentValues()
         env.terminalSize = size
+        env.blockMosaic = Runtime.capabilities.blockMosaic
         env.bell = bellAction
         env.killBuffer = killBuffer
         env.cursorFlash = cursorFlash

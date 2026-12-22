@@ -13,8 +13,9 @@ import Observation
 //   5. Default → .halfBlock (assume 24-bit color).
 //
 // Option-as-Meta detection is a separate probe — see `classifyOptionAsMeta`.
-// An active escape-query phase, which could narrow some of these answers, is
-// not implemented: nothing currently sends a capability query at startup.
+// One question is put to the terminal itself: its version (XTVERSION), as an
+// app starts, where the environment leaves in doubt which block characters it
+// draws. See `BlockSupport`.
 
 /// Graphics-protocol capability of the current terminal.
 /// Ordered roughly by fidelity: kitty has the highest, asciiArt
@@ -99,6 +100,19 @@ public final class TerminalCapabilities: @unchecked Sendable {
     /// Whether Option-modified keys reach the framework as `.alt` events.
     public private(set) var optionAsMetaConfigured: OptionAsMetaState
 
+    /// The finest block characters this terminal is known to draw itself.
+    /// Where the environment does not name the terminal's version, the
+    /// runtime asks the terminal, and this can become finer once it answers.
+    /// Unknown terminals, and tmux and screen, which hide the terminal
+    /// behind them, get ``BlockMosaic/halves``. The environment variable
+    /// `TERMINALUI_BLOCKS`, set to `halves`, `sextants` or `octants`,
+    /// overrides it.
+    public private(set) var blockMosaic: BlockMosaic
+
+    /// Whether the environment leaves in doubt which blocks the terminal
+    /// draws, and its own word for its version might settle it.
+    private(set) var asksTerminalVersion: Bool
+
     /// Whether this platform is one where Option can be composed into a
     /// character instead of sent as a Meta prefix. True on macOS; elsewhere
     /// Alt is an ESC prefix by default and there is no setting to get wrong.
@@ -117,17 +131,32 @@ public final class TerminalCapabilities: @unchecked Sendable {
         )
         self.graphics = result.graphics
         self.optionAsMetaConfigured = result.optionAsMeta
+        self.blockMosaic = result.blocks.mosaic
+        self.asksTerminalVersion = result.blocks.isInDoubt
         self.detectionLog = result.log
     }
 
     private init(
         graphics: GraphicsProtocol,
         optionAsMeta: OptionAsMetaState,
+        blocks: BlockSupport.Finding,
         log: [DetectionStep]
     ) {
         self.graphics = graphics
         self.optionAsMetaConfigured = optionAsMeta
+        self.blockMosaic = blocks.mosaic
+        self.asksTerminalVersion = blocks.isInDoubt
         self.detectionLog = log
+    }
+
+    /// Takes what the terminal calls itself, `kitty(0.40.0)`, and with it
+    /// the blocks that version draws, where it is one that is known.
+    func take(terminalVersion version: String) {
+        asksTerminalVersion = false
+        let mosaic = BlockSupport.finest(terminalVersion: version)
+        let result = mosaic.map { "\(version) → \($0.rawValue)" } ?? "\(version) → not known"
+        detectionLog.append(DetectionStep(probe: "blocks/XTVERSION", result: result))
+        if let mosaic, mosaic != blockMosaic { blockMosaic = mosaic }
     }
 
     /// Classify a given environment dictionary. Public so tests
@@ -146,6 +175,7 @@ public final class TerminalCapabilities: @unchecked Sendable {
         return TerminalCapabilities(
             graphics: result.graphics,
             optionAsMeta: result.optionAsMeta,
+            blocks: result.blocks,
             log: result.log
         )
     }
@@ -153,7 +183,8 @@ public final class TerminalCapabilities: @unchecked Sendable {
     private static func classify(
         environment env: [String: String],
         optionMetaIsAmbiguous: Bool
-    ) -> (graphics: GraphicsProtocol, optionAsMeta: OptionAsMetaState, log: [DetectionStep]) {
+    ) -> (graphics: GraphicsProtocol, optionAsMeta: OptionAsMetaState, blocks: BlockSupport.Finding,
+          log: [DetectionStep]) {
         // Option-meta probes run first and seed the log. Graphics
         // classification below returns early from four separate branches, so
         // anything appended after it is dropped for whichever terminals take
@@ -162,8 +193,10 @@ public final class TerminalCapabilities: @unchecked Sendable {
             environment: env, optionMetaIsAmbiguous: optionMetaIsAmbiguous
         )
         var log = optionMeta.log
+        let blocks = BlockSupport.detect(environment: env)
+        log.append(blocks.step)
         let graphics = classifyGraphics(environment: env, log: &log)
-        return (graphics, optionMeta.state, log)
+        return (graphics, optionMeta.state, blocks, log)
     }
 
     /// Decide whether Option arrives as a Meta prefix.

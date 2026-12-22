@@ -29,7 +29,7 @@ package final class SceneRenderer {
     private let colours = SampleBuffer<UInt32>(0)
     /// The ground in linear light, when it is a colour: what a cell's bare
     /// part is mixed toward.
-    private var groundLinear: (red: Float, green: Float, blue: Float)?
+    private var groundLinear: SIMD3<Float>?
 
     private var palettes: [ShadePalette] = []
     private var paletteMaterials: [Material] = []
@@ -67,7 +67,7 @@ package final class SceneRenderer {
         let ground = scene.background ?? theme.background
         preparePalettes(for: scene, ground: ground, fallback: theme.accent)
         groundLinear = ground.nominalRGB.map {
-            (LinearLight.fromByte[Int($0.red)], LinearLight.fromByte[Int($0.green)], LinearLight.fromByte[Int($0.blue)])
+            LinearLight.light(red: $0.red, green: $0.green, blue: $0.blue)
         }
 
         let camera = framing.camera(for: scene, columns: columns, rows: rows)
@@ -592,91 +592,65 @@ package final class SceneRenderer {
         }
     }
 
-    /// Linear-light sums of some samples' colours.
+    /// The linear light of some samples added up.
     struct LightSum {
-        var red: Float = 0
-        var green: Float = 0
-        var blue: Float = 0
+        var light = SIMD3<Float>.zero
         var count = 0
 
         @inline(__always)
-        mutating func merge(_ other: LightSum) {
-            red += other.red
-            green += other.green
-            blue += other.blue
-            count += other.count
-        }
-
-        @inline(__always)
-        mutating func add(_ packed: UInt32) {
-            red += LinearLight.fromByte[Int(packed >> 16 & 0xFF)]
-            green += LinearLight.fromByte[Int(packed >> 8 & 0xFF)]
-            blue += LinearLight.fromByte[Int(packed & 0xFF)]
+        mutating func add(_ sample: SIMD3<Float>) {
+            light += sample
             count += 1
         }
 
         /// The mean colour, with `bare` more shares of `ground` mixed in.
-        func colour(bare: Int = 0, ground: (red: Float, green: Float, blue: Float)? = nil) -> Color {
-            var red = self.red, green = self.green, blue = self.blue, shares = count
+        func colour(bare: Int = 0, ground: SIMD3<Float>? = nil) -> Color {
+            var light = light
+            var shares = count
             if bare > 0, let ground {
-                red += ground.red * Float(bare)
-                green += ground.green * Float(bare)
-                blue += ground.blue * Float(bare)
+                light += ground * Float(bare)
                 shares += bare
             }
-            let scale = 1 / Float(max(1, shares))
-            return .rgb(LinearLight.byte(red * scale), LinearLight.byte(green * scale), LinearLight.byte(blue * scale))
+            return LinearLight.colour(light / Float(max(1, shares)))
         }
     }
-
-    /// The upper half block, whose foreground is a cell's top half and
-    /// background its bottom (U+2580).
-    static let upperHalf: Character = "\u{2580}"
 
     private func resolveImage(_ fill: ShadingStyle.ImageFill, columns: Int, rows: Int,
                               into context: GraphicsContext) {
         let width = rasterizer.width
-        let materials = rasterizer.material.pointer, samples = colours.pointer
+        let materials = rasterizer.material.pointer, colours = colours.pointer
         let uncovered = SceneRasterizer.uncovered
         let ground = groundLinear
+        let mosaic = context.environment.blockMosaic
+        // Dots are what halves leave to a shape over an unknown ground.
+        let outline = fill == .dots ? .halves : mosaic
         context.drawCells(columns: columns, rows: rows) { column, row in
-            var upper = LightSum(), lower = LightSum()
-            var pattern: UInt32 = 0
+            var samples = CellSamples()
+            var sum = LightSum()
+            var covered = 0
             let firstRow = row * Grid.rowsPerCell, firstColumn = column * Grid.columnsPerCell
-            for dotRow in 0..<Grid.rowsPerCell {
-                for dotColumn in 0..<Grid.columnsPerCell {
-                    let index = (firstRow + dotRow) * width + firstColumn + dotColumn
-                    guard materials[index] != uncovered else { continue }
-                    pattern |= Self.brailleBits[dotRow * Grid.columnsPerCell + dotColumn]
-                    if dotRow < Grid.rowsPerHalf {
-                        upper.add(samples[index])
-                    } else {
-                        lower.add(samples[index])
-                    }
+            for sample in 0..<CellSamples.count {
+                let index = (firstRow + sample / CellSamples.columns) * width
+                    + firstColumn + sample % CellSamples.columns
+                guard materials[index] != uncovered else {
+                    if let ground { samples[sample] = ground }
+                    continue
                 }
+                covered |= 1 << sample
+                samples[sample] = LinearLight.light(packed: colours[index])
+                sum.add(samples[sample])
             }
-            let covered = upper.count + lower.count
-            guard covered > 0 else { return nil }
+            guard covered != 0 else { return nil }
             // A cell the shape covers whole, or any cell over a ground the
-            // renderer can mix toward, is two pixels, each its samples'
-            // mean with the bare part the ground's. A cell at the edge over
-            // a ground it cannot know keeps the edge's shape in dots.
-            guard fill == .solid, covered == Grid.samplesPerCell || ground != nil else {
-                var all = upper
-                all.merge(lower)
-                return Self.brailleCell(pattern, all.colour())
+            // renderer can mix toward, is drawn in two colours, the bare
+            // part the ground's. A cell at the edge over a ground it cannot
+            // know keeps the edge's shape, in the shape's mean colour.
+            guard fill == .solid, sum.count == Grid.samplesPerCell || ground != nil else {
+                return CanvasCell(outline.silhouette(covering: covered), foreground: sum.colour())
             }
-            let top = upper.colour(bare: Grid.samplesPerHalf - upper.count, ground: ground)
-            let bottom = lower.colour(bare: Grid.samplesPerHalf - lower.count, ground: ground)
-            return top == bottom ? CanvasCell(" ", background: top)
-                                 : CanvasCell(Self.upperHalf, foreground: top, background: bottom)
+            let cell = mosaic.fit(samples)
+            return CanvasCell(cell.character, foreground: cell.foreground, background: cell.background)
         }
-    }
-
-    @inline(__always)
-    private static func brailleCell(_ pattern: UInt32, _ colour: Color) -> CanvasCell? {
-        guard let scalar = Unicode.Scalar(brailleBase + pattern) else { return nil }
-        return CanvasCell(Character(scalar), foreground: colour)
     }
 
     private func resolveHalfBlocks(columns: Int, rows: Int, into context: GraphicsContext) {
@@ -690,7 +664,7 @@ package final class SceneRenderer {
             for sampleRow in 0..<Grid.rowsPerHalf {
                 for sampleColumn in 0..<Grid.columnsPerCell {
                     let index = (firstRow + sampleRow) * width + firstColumn + sampleColumn
-                    if materials[index] != uncovered { sum.add(samples[index]) }
+                    if materials[index] != uncovered { sum.add(LinearLight.light(packed: samples[index])) }
                 }
             }
             guard sum.count > 0 else { return nil }
@@ -852,37 +826,4 @@ package final class SceneRenderer {
         }
         return false
     }
-}
-
-/// The sRGB transfer function (IEC 61966-2-1) as tables: averaging colours
-/// is adding light, which only linear values do correctly — the mean of an
-/// sRGB black and white is a grey that looks too dark.
-enum LinearLight {
-    /// Each sRGB byte's linear value, 0 to 1.
-    static let fromByte: [Float] = (0...Int(UInt8.max)).map { byte in
-        let encoded = Float(byte) / Float(UInt8.max)
-        return encoded <= decodeThreshold ? encoded / linearSlope
-                                          : pow((encoded + offset) / scale, exponent)
-    }
-
-    /// Linear values to sRGB bytes, in this many even steps.
-    static let encodeSteps = 4096
-    static let toByte: [UInt8] = (0...encodeSteps).map { step in
-        let linear = Float(step) / Float(encodeSteps)
-        let encoded = linear <= encodeThreshold ? linear * linearSlope
-                                                : scale * pow(linear, 1 / exponent) - offset
-        return UInt8(max(0, min(Float(UInt8.max), (encoded * Float(UInt8.max)).rounded())))
-    }
-
-    @inline(__always)
-    static func byte(_ linear: Float) -> UInt8 {
-        toByte[Int((min(1, max(0, linear)) * Float(encodeSteps)).rounded())]
-    }
-
-    static let decodeThreshold: Float = 0.04045
-    static let encodeThreshold: Float = 0.0031308
-    static let linearSlope: Float = 12.92
-    static let offset: Float = 0.055
-    static let scale: Float = 1.055
-    static let exponent: Float = 2.4
 }

@@ -132,15 +132,21 @@ def an_error_in_the_with_still_stops_and_is_not_hidden() -> None:
 
 def an_app_being_recorded_is_told_its_terminal() -> None:
     host = {"PATH": "/usr/bin", "TERM": "xterm-ghostty", "COLORTERM": "no", "TERM_PROGRAM": "ghostty",
-            "GHOSTTY_RESOURCES_DIR": "/x", "TERMINALUI_BUILD_DIR": ".build-automation/debug"}
+            "GHOSTTY_RESOURCES_DIR": "/x", "TERMINALUI_BUILD_DIR": ".build-automation/debug",
+            "TERMINALUI_BLOCKS": "octants"}
     recorded = app_environment(host, {"XDG_CONFIG_HOME": "/c"}, inherit_terminal=False)
     assert recorded == {"PATH": "/usr/bin", "TERM": "xterm-256color", "COLORTERM": "truecolor",
-                        "TERMINALUI_BUILD_DIR": ".build-automation/debug", "XDG_CONFIG_HOME": "/c"}, recorded
+                        "TERMINALUI_BLOCKS": "halves", "TERMINALUI_BUILD_DIR": ".build-automation/debug", "XDG_CONFIG_HOME": "/c"}, recorded
 
 
 def otherwise_it_inherits_the_terminal_and_the_case_has_the_last_word() -> None:
     host = {"TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty"}
-    assert app_environment(host, None, inherit_terminal=True) == host
+    # But for the blocks pictures are drawn in, which a case would otherwise
+    # see change with the terminal the suite is run from.
+    assert app_environment(host, None, inherit_terminal=True) == {**host, "TERMINALUI_BLOCKS": "halves"}
+    assert app_environment({**host, "TERMINALUI_BLOCKS": "octants"}, None, inherit_terminal=True) \
+        == {**host, "TERMINALUI_BLOCKS": "halves"}
+    assert app_environment(host, {"TERMINALUI_BLOCKS": ""}, inherit_terminal=True)["TERMINALUI_BLOCKS"] == ""
     assert app_environment(host, {"TERM": "dumb"}, inherit_terminal=False)["TERM"] == "dumb"
 
 

@@ -33,13 +33,14 @@ from .client import Client, RecordingInfo, RemoteError
 HOST_TERMINAL_VARIABLES = {
     "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "TERMINFO",
     "LC_TERMINAL", "LC_TERMINAL_VERSION", "VTE_VERSION", "WT_SESSION", "WT_PROFILE_ID",
-    "TMUX", "TMUX_PANE", "STY", "COLORFGBG",
+    "TMUX", "TMUX_PANE", "STY", "COLORFGBG", "TERMINALUI_BLOCKS",
 }
 HOST_TERMINAL_PREFIXES = ("ITERM_", "KITTY_", "WEZTERM_", "GHOSTTY_", "ALACRITTY_", "KONSOLE_")
 
 # The terminal a recorded app is told it runs in: an xterm that draws 24-bit
-# colour, which is what the pictures are rendered as.
-RECORDING_TERMINAL = {"TERM": "xterm-256color", "COLORTERM": "truecolor"}
+# colour, which is what the pictures are rendered as, and pictures in half
+# blocks, as every terminal does. Said outright, so the app does not ask.
+RECORDING_TERMINAL = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERMINALUI_BLOCKS": "halves"}
 
 MILLISECONDS_PER_SECOND = 1000
 

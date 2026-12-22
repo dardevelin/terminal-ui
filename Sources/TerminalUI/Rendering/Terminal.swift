@@ -573,6 +573,25 @@ public enum Terminal {
     /// rendered as an asciicast.
     package static let alternateScreenEntry: StaticString = "\u{1B}[?1049h\u{1B}[?25l"
 
+    /// XTVERSION, `CSI > 0 q` (xterm ctlseqs): asks the terminal its name
+    /// and version. One that does not know it passes over it.
+    static let versionQuery: StaticString = "\u{1B}[>0q"
+
+    /// How long after it was asked a terminal's answer may still be on its
+    /// way: longer than a round trip to a far server.
+    private static let versionReplyGrace = Duration.milliseconds(300)
+
+    /// Waits for the answer to a query sent at `askedAt`, no longer than one
+    /// may take, and reads what arrives.
+    static func awaitVersionReply(askedAt: ContinuousClock.Instant) {
+        var source = StdinByteSource(input: STDIN_FILENO, buffered: true, awaitsVersionReply: true)
+        while ContinuousClock.now - askedAt < versionReplyGrace {
+            if source.takeVersionReply() != nil { return }
+            while source.hasBufferedInput { _ = source.readByte() }
+            if source.cutShort { return }
+        }
+    }
+
     /// Leave the alternate screen, restoring the user's shell content
     /// and cursor. Also force-disables mouse tracking both before and
     /// after the switch — Apple Terminal keeps per-screen mouse state,

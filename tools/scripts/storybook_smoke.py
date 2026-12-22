@@ -1449,6 +1449,15 @@ SCENE_PAGES = ("SceneView: torus", "Text3D", "Height field")
 # keys that work them.
 SCENE_HEADER_ROWS = 2
 BRAILLE_BLOCK = range(0x2800, 0x2900)
+OCTANTS = range(0x1CD00, 0x1CDE6)
+SEXTANTS = range(0x1FB00, 0x1FB3C)
+# A terminal that draws octants, as it names itself; the harness's own
+# choice of half blocks and any multiplexer's are cleared.
+OCTANT_TERMINAL = (("TERM_PROGRAM", "ghostty"), ("TERM_PROGRAM_VERSION", "1.2.0"), ("TERM", "xterm-ghostty"),
+                   ("TMUX", ""), ("TERMINALUI_BLOCKS", ""))
+# One that names itself but not its version, and answers when asked.
+# VTE_VERSION is no matter: kitty's own TERM goes before it.
+ASKED_TERMINAL = (("TERM", "xterm-kitty"), ("TMUX", ""), ("TERMINALUI_BLOCKS", ""))
 
 
 def scene_rows(app: Client) -> list[str]:
@@ -1522,6 +1531,31 @@ def storybook_scene_switches_shading_style(app: Client) -> None:
     text = "\n".join(scene_rows(app))
     assert_true("style ‹hybrid›" in app.preview_text() and any(character in text for character in "+*#=:"),
                 f"the hybrid style drew no ramp characters:\n{text}")
+
+
+def storybook_scene_uses_the_terminals_octants(app: Client) -> None:
+    """In a terminal known to draw octants, a scene's image is drawn in
+    them, from the terminal's own variables."""
+    app.goto_page(SCENE_PAGES[0])
+    text = "\n".join(scene_rows(app))
+    octants = sum(1 for character in text if ord(character) in OCTANTS)
+    assert_true(octants > 40, f"Ghostty's scene has {octants} octants:\n{text}")
+
+
+def storybook_scene_takes_the_terminals_word(app: Client) -> None:
+    """kitty names no version in its variables, so the app asks: a scene is
+    in sextants until the terminal answers, then in what that version draws,
+    a paused one too, and no byte of the answer is taken for a key."""
+    def blocks(within: range) -> int:
+        return sum(1 for row in scene_rows(app) for character in row if ord(character) in within)
+    app.goto_page(SCENE_PAGES[0])
+    app.send_key("tab")
+    app.send_key(" ")
+    assert_true(blocks(SEXTANTS) > 40 and blocks(OCTANTS) == 0, "a kitty yet to answer is drawn in sextants")
+    before = app.preview_text().splitlines()[:SCENE_HEADER_ROWS]
+    app.write_raw(b"\x1bP>|kitty(0.40.0)\x1b\\")
+    assert_true(blocks(OCTANTS) > 40, "kitty 0.40's scene is not in octants:\n" + "\n".join(scene_rows(app)))
+    assert_true(app.preview_text().splitlines()[:SCENE_HEADER_ROWS] == before, "the answer was taken for keys")
 
 
 def storybook_scene_pause_holds_the_frame(app: Client) -> None:
@@ -4392,6 +4426,10 @@ CASES: list[SmokeCase] = [
               storybook_timeline_spinner_turns_while_shown),
     SmokeCase("storybook.scene_pages_draw_and_turn", "Storybook", storybook_scene_pages_draw_and_turn),
     SmokeCase("storybook.scene_switches_shading_style", "Storybook", storybook_scene_switches_shading_style),
+    SmokeCase("storybook.scene_uses_the_terminals_octants", "Storybook",
+              storybook_scene_uses_the_terminals_octants, env=OCTANT_TERMINAL),
+    SmokeCase("storybook.scene_takes_the_terminals_word", "Storybook", storybook_scene_takes_the_terminals_word,
+              env=ASKED_TERMINAL),
     SmokeCase("storybook.scene_pause_holds_the_frame", "Storybook", storybook_scene_pause_holds_the_frame),
     *(SmokeCase(f"showcase.{chapter}_plays_on_its_own", "Showcase", showcase_chapter_plays_on_its_own(caption),
                 env=(("TERMINALUI_SHOWCASE", chapter),))
