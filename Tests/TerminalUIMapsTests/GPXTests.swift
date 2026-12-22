@@ -28,6 +28,27 @@ struct XMLTests {
         #expect(throws: XMLReadError.self) { try XMLReader.parse(text) }
     }
 
+    private static func nested(_ depth: Int) -> String {
+        String(repeating: "<a>", count: depth) + String(repeating: "</a>", count: depth)
+    }
+
+    /// Reading, comparing and freeing a tree all go down it, and a pool
+    /// thread's stack is 512 KB.
+    @Test func elementsNestedTooDeepAreRefused() throws {
+        #expect(throws: XMLReadError.self) { try XMLReader.parse(String(repeating: "<a>", count: 100_000)) }
+        #expect(throws: XMLReadError.self) { try XMLReader.parse(Self.nested(100_000)) }
+        #expect(throws: XMLReadError.self) { try GPXDocument(xml: "<gpx>\(Self.nested(100_000))</gpx>") }
+        #expect(throws: XMLReadError.self) { try XMLReader.parse(Self.nested(XMLReader.maximumDepth + 1)) }
+    }
+
+    @Test func elementsNestedToTheLimitAreRead() throws {
+        let root = try XMLReader.parse(Self.nested(XMLReader.maximumDepth))
+        #expect(root == (try XMLReader.parse(Self.nested(XMLReader.maximumDepth))))
+        // Depth is what is open, not how many there are.
+        let wide = try XMLReader.parse("<a>" + String(repeating: "<b><c/></b>", count: 1_000) + "</a>")
+        #expect(wide.children.count == 1_000)
+    }
+
     @Test func theWriterEscapesWhatWouldEndItsText() throws {
         var writer = XMLWriter()
         writer.start("root", [("note", "a \"b\" & <c>")])

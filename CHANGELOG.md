@@ -22,6 +22,10 @@ All notable changes to TerminalUI are documented here. Format based on
   `inf` speed, was read as given, and saving a track of it as GPX trapped;
   the first is now no time, the second no speed, and GPX leaves out a time
   outside the years four digits write.
+- **A GPX file of deeply nested elements is refused, not a crash.** Reading
+  one recursed an element at a time and ran off the end of the stack.
+  `GPXDocument` now throws past 256 elements inside one another; GPX goes six
+  deep.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
