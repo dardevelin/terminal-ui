@@ -8,6 +8,14 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Fixed
 
+- **`swtui ctl` and `swtui record` refuse a target they cannot read.**
+  `swtui ctl quit --pid 12x`, or `--pid` with nothing after it, dropped the
+  flag and quit the one app running. A `--pid`, `--socket` or `--dir` without
+  a usable value is now a usage error that exits 2 and reaches no app, and so
+  is a stray argument to a command that takes none. `--pid=N` is read too.
+- **`swtui ctl` exits 1 when the app refuses a command or hangs up without a
+  reply,** as its documentation said; it exited 0. The reply is still printed
+  as it came.
 - **`swtui enable`, `disable`, `set` and `bind` change one key of
   `.terminalui/terminalui.toml` and leave every other byte as it was.** They
   read what they understood of the file and wrote that back, so comments,

@@ -98,7 +98,7 @@ private let controlVerbs: Set<String> = ["start", "mark", "stop", "status"]
 /// so that one with spaces stays whole; exits 1 with the app's reason when
 /// it refuses.
 private func recordControlCommand(verb: String, args: [String]) {
-    let (target, rest) = AppTarget.peel(from: args)
+    let (target, rest) = AppTarget.peel(from: args, command: "swtui record")
     var operands = rest
     let label = takeOption("--label", from: &operands)
     let hold = takeOption("--hold", from: &operands)
@@ -134,11 +134,7 @@ private func recordControlCommand(verb: String, args: [String]) {
         payload["hold_ms"] = milliseconds
     }
 
-    let reply = ctlSend(socketPath: target.socketPath(command: "swtui record"), payload: payload)
-    guard let response = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any] else {
-        log.error("the app's reply is not JSON: \(reply)")
-        exit(1)
-    }
+    let (_, response) = ctlSend(socketPath: target.socketPath(command: "swtui record"), payload: payload)
     guard response["ok"] as? Bool == true else {
         log.error("record \(verb): \(response["error"] as? String ?? "the app refused")")
         exit(1)
