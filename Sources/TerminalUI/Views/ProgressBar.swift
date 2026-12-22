@@ -86,8 +86,7 @@ public struct Spinner: TerminalView {
 
     /// The glyph for the current frame.
     public var text: String {
-        let frames = style.frames
-        return frames[frame % frames.count]
+        style.glyph(at: frame)
     }
 
     @_documentation(visibility: internal)
@@ -105,6 +104,13 @@ public enum SpinnerStyle: Sendable {
     /// A single dot orbiting the cell: `⠁⠂⠄⡀⢀⠠⠐⠈`.
     case bounce
 
+    /// The glyph `frame` shows, counting round in either direction: the
+    /// counter is the app's, and may go below zero.
+    func glyph(at frame: Int) -> String {
+        let frames = frames
+        return frames[frame.wrapped(to: frames.count)]
+    }
+
     var frames: [String] {
         switch self {
         case .dots: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -112,5 +118,14 @@ public enum SpinnerStyle: Sendable {
         case .braille: ["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"]
         case .bounce: ["⠁", "⠂", "⠄", "⡀", "⢀", "⠠", "⠐", "⠈"]
         }
+    }
+}
+
+extension Int {
+    /// This number's place in a cycle of `count`: `%` gives a negative one
+    /// for a number below zero, which indexes nothing.
+    func wrapped(to count: Int) -> Int {
+        let remainder = self % count
+        return remainder < 0 ? remainder + count : remainder
     }
 }

@@ -262,7 +262,7 @@ public enum InputParser {
         // never reaches here. See AppleOptionDecode.swift for the
         // compose-map source and rationale.
         if let chord = AppleOptionDecode.decode(char) {
-            return .key(KeyEvent(key: chord.key, modifiers: chord.modifiers))
+            return .key(KeyEvent(key: chord.key, modifiers: chord.modifiers, sentCharacter: char))
         }
         return .key(KeyEvent(key: .character(char)))
     }

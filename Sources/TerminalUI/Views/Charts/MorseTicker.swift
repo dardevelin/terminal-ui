@@ -142,7 +142,7 @@ public struct MorseTicker: TerminalView {
 
                 for (dy, dx, bit) in brailleMasks {
                     let r = rowBlock + dy
-                    let c = (offset + dotCol + dx) % max(stripWidth, 1)
+                    let c = (offset + dotCol + dx).wrapped(to: max(stripWidth, 1))
                     if r < strip.count && c < strip[r].count {
                         let dt = strip[r][c]
                         if dt != .off {

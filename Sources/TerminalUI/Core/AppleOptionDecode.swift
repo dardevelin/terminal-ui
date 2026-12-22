@@ -29,10 +29,10 @@
 //   - iTerm2 with Esc+ on sends `ESC r` (no UTF-8 compose char), so
 //     the decoder never fires for those bytes — the UTF-8 path isn't
 //     even reached.
-//   - The only false-positive is a user typing `®` literally via a
-//     non-default keyboard layout. They can override via the env
-//     value `appleOptionDecode = .never` once that env value lands
-//     (separate slice).
+//   - A keyboard layout with a key for the character — ß, å, ø, ç, £,
+//     § — sends the same bytes, and nothing tells the two apart. So the
+//     event keeps the character (`KeyEvent.sentCharacter`), and a chord
+//     nothing takes is delivered again as it (`FocusEngine.deliver`).
 //
 // Reference: Apple Terminal.app's "Use Option as Meta key" preference
 // behaviour. Map sourced from System Settings > Keyboard > Input

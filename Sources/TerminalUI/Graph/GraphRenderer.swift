@@ -269,8 +269,7 @@ public enum GraphRenderer {
             buffer.write(barText, x: context.rect.x, y: context.rect.y, style: context.style)
 
         case .spinner(let frame, let style):
-            let frames = style.frames
-            let text = frames[frame % frames.count]
+            let text = style.glyph(at: frame)
             buffer.write(text, x: context.rect.x, y: context.rect.y, style: context.style)
 
         case .empty:

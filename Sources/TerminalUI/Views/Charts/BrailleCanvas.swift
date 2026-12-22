@@ -121,7 +121,7 @@ public struct BrailleCanvas {
         x1: Double, y1: Double,
         steps: Int = 50
     ) {
-        guard [x0, y0, cx, cy, x1, y1].allSatisfy(\.isFinite) else { return }
+        guard [x0, y0, cx, cy, x1, y1].allSatisfy(\.isFinite), steps > 0 else { return }
         var prevX = Self.dot(x0.rounded(.towardZero)), prevY = Self.dot(y0.rounded(.towardZero))
         for i in 1...steps {
             let t = Double(i) / Double(steps)
@@ -144,7 +144,7 @@ public struct BrailleCanvas {
         x1: Double, y1: Double,
         steps: Int = 80
     ) {
-        guard [x0, y0, cx0, cy0, cx1, cy1, x1, y1].allSatisfy(\.isFinite) else { return }
+        guard [x0, y0, cx0, cy0, cx1, cy1, x1, y1].allSatisfy(\.isFinite), steps > 0 else { return }
         var prevX = Self.dot(x0.rounded(.towardZero)), prevY = Self.dot(y0.rounded(.towardZero))
         for i in 1...steps {
             let t = Double(i) / Double(steps)

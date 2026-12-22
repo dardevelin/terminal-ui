@@ -84,13 +84,22 @@ public struct KeyEvent: Sendable {
     /// Where the event came from — real stdin or the debug remote-control
     /// socket. Observability only; app logic shouldn't branch on it.
     public let source: KeyEventSource
+    /// The letter the terminal sent, when the event is the Option chord that
+    /// also sends it; see `AppleOptionDecode`. A chord nothing takes is
+    /// delivered again as this letter, typed.
+    let sentCharacter: Character?
 
     /// Creates a key event. `modifiers` defaults to none and `source` to
     /// `.stdin` — tests and synthetic dispatch usually pass just the key.
     public init(key: Key, modifiers: KeyModifiers = [], source: KeyEventSource = .stdin) {
+        self.init(key: key, modifiers: modifiers, source: source, sentCharacter: nil)
+    }
+
+    init(key: Key, modifiers: KeyModifiers, source: KeyEventSource = .stdin, sentCharacter: Character?) {
         self.key = key
         self.modifiers = modifiers
         self.source = source
+        self.sentCharacter = sentCharacter
     }
 }
 
