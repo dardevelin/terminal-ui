@@ -136,12 +136,12 @@ struct TasksApp: TerminalAppProtocol {
             case .up: store.moveSelection(-1)
             case .down: store.moveSelection(1)
             // Enter submits a non-empty draft; with nothing typed it is
-            // free to mean "toggle" — the same state gate as q.
+            // free to mean "toggle".
             case .enter where store.draft.isEmpty: store.toggleSelected()
             // Destructive, so it only asks. Backspace rather than a letter:
             // handled keys still reach the focused prompt, so a letter
-            // chord would also type itself into the draft — the same
-            // reasoning that gated q. With an empty draft Backspace has
+            // chord would also type itself into the draft — the
+            // same reason no letter quits. With an empty draft Backspace has
             // nothing to erase, leaving it free to mean "delete task".
             case .backspace where store.draft.isEmpty:
                 store.requestDelete()

@@ -28,8 +28,9 @@ the Command key itself to an app.
 A key binds an ordered list of commands, and the focused input performs the
 first that means something to it, as a key goes up Cocoa's responder chain.
 Enter is `[.submit, .insertNewline]`: a prompt sends, an editor starts a new
-line, and a single-line field, which performs neither, leaves Enter to the
-app. Up is `[.moveUp, .previousHistory]`: a prompt moves up a row while there
+line, and a single-line field, which performs neither, runs the
+``TerminalView/onSubmit(of:_:)`` actions around it, and with none leaves
+Enter to the app. Up is `[.moveUp, .previousHistory]`: a prompt moves up a row while there
 is one, then into its history. A key whose commands have nothing to do — Ctrl+D
 on an empty line — passes on to the app.
 
@@ -39,7 +40,7 @@ An app changes keys for a subtree with ``TerminalView/textKeymap(_:)``,
 building on the standard keymap:
 
 ```swift
-PromptInput(text: $draft)
+PromptInput(text: $draft, state: $promptState)
     .textKeymap(.standard.merging([
         .keyboard(.enter, []): [.insertNewline],   // Enter: a new line
         .keyboard(.enter, .shift): [.submit],      // Shift+Enter: send

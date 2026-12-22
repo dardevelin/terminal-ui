@@ -39,8 +39,8 @@ input, resize handling, and frame-capped rendering.
   <img src="assets/demo.gif" alt="A walk through the Storybook example app"/>
 </p>
 
-<p align="center"><sub>The <code>Storybook</code> example app — one page per public
-API. Recorded by the framework itself, from the frames the app drew; the
+<p align="center"><sub>The <code>Storybook</code> example app — a page for each
+component. Recorded by the framework itself, from the frames the app drew; the
 walk is <code>README_WALK</code> in <code>tools/terminalui/scenes.py</code>.</sub></p>
 
 ## Showcase
@@ -115,8 +115,8 @@ It is the wrong fit when:
 ## What's included
 
 40 views and 7 chart components. Every name below links to its documentation,
-and every one has a live page in the Storybook — `swift run Storybook` is the
-animated version of this table.
+and all but the maps have a live page in the Storybook — `swift run Storybook`
+is the animated version of this table, and `swift run Maps` shows the maps.
 
 | | Components |
 |---|---|
@@ -169,7 +169,7 @@ The example apps run straight from a clone, with no project of your own:
 ```bash
 git clone https://github.com/dardevelin/terminal-ui
 cd terminal-ui
-swift run Storybook        # every public API, one page each
+swift run Storybook        # every component, one page each
 swift run Maps             # the maps app, on a fictional town: no network
 ```
 
@@ -273,7 +273,7 @@ Swift installed.
 git clone https://github.com/dardevelin/terminal-ui
 cd terminal-ui
 swift test                 # the full suite
-swift run Storybook        # every public API, one page each
+swift run Storybook        # every component, one page each
 ```
 
 Point an app at your clone with `.package(path: "../terminal-ui")` and edits
@@ -334,7 +334,7 @@ app costs: `swift run -c release Showcase` plays the 3D at full speed.
 
 | Command | What it shows |
 |---|---|
-| `swift run Storybook` | Every public API, one page each — the reference tour |
+| `swift run Storybook` | Every TerminalUI and TerminalUI3D component, one page each — the reference tour |
 | `swift run Demo` | 12-tab showcase: charts, diff, tree, modals, focus scopes |
 | `swift run ComponentsDemo` | Component gallery with realistic data |
 | `swift run GitClient` | A small git client: staging list, hunk diff, commit prompt |
@@ -388,9 +388,9 @@ shaded and its roads following them, drawn in light and shade by
 and `MapCamera.coordinate(atCell:in:layers:)` gives the ground a tap lands
 on. In the example, `3` is the 3D view, browsing or navigating.
 
-A few more single-purpose targets live in `Examples/` (`AsyncState`,
-`Navigation`, `Settings`, `DotMatrixDemo`); they double as fixtures for the
-behavioural test harness.
+A few more single-purpose targets live in `Examples/`: `AsyncState`,
+`Navigation` and `Settings`, which double as fixtures for the behavioural test
+harness; `DotMatrixDemo`; and `SceneBenchmark`, which times a 3D frame.
 
 ## Debug tools and agent-driven development
 
@@ -476,8 +476,10 @@ A recording keeps only the rows each frame changed, and a mark is answered
 once every key sent before it has been drawn, so a scripted recording comes
 out the same every time, and the same on macOS and Linux. The recorder is
 compiled out of release builds. `swtui record render` turns a recording
-into an asciicast, an SVG, a PNG or a GIF, the same bytes on macOS and
-Linux.
+into an asciicast, an SVG, a PNG or a GIF. An asciicast or an SVG is the
+same bytes on macOS and Linux; a PNG's or a GIF's text is drawn in the
+system's monospaced font, unless `--font bundled` asks for the one that is
+the same everywhere.
 
 ## How rendering works
 
@@ -534,7 +536,7 @@ graph TD
     CLI["a plain CLI that wants<br/>styled output or logging"] --> Log
     Dev["you, or an agent,<br/>driving a debug build"] --> SW
 
-    IO["TerminalUIIO<br/><i>PNG and JPEG decoding, half-block rendering</i>"] --> TUI
+    IO["TerminalUIIO<br/><i>PNG and JPEG decoding, half-block and character rendering</i>"] --> TUI
     Scene3D["TerminalUI3D<br/><i>meshes, scenes, a text rasterizer</i>"] --> TUI
     Maps["TerminalUIMaps<br/><i>maps, search, routes, navigation</i>"] --> TUI
     Maps --> IO
@@ -553,17 +555,18 @@ graph TD
 | `TerminalUI` | Ink, Log | The full TUI runtime described above |
 | `TerminalInk` | — | Styled output alone: color model, terminal capability detection, ANSI SGR. For CLIs that want styled stdout/stderr without a render runtime |
 | `TerminalLog` | TerminalInk | Structured logging with leveled colored prefixes; strips ANSI when output is not a TTY |
-| `TerminalUIIO` | TerminalUI | Opt-in images: `ImageBuffer`, pure-Swift PNG and JPEG decoders behind a decoder protocol you can conform your own to, a half-block renderer, and a pure-Swift inflate |
+| `TerminalUIIO` | TerminalUI | Opt-in images: `ImageBuffer`, pure-Swift PNG and JPEG decoders behind a decoder protocol you can conform your own to, renderers in half blocks and, where there is no colour, in characters, and a pure-Swift inflate |
 | `TerminalUI3D` | TerminalUI | Opt-in 3D: meshes and their primitives, height fields and lettering; a scene of models, materials, lights, a camera, labels and fog; and `SceneView`, which rasterizes it at braille resolution and draws it as an image, half blocks, braille, characters from a ramp, or a fill under them |
 | `TerminalUIMaps` | TerminalUI, TerminalUIIO, TerminalUI3D | Opt-in maps: `MapView` on vector and picture tiles, seen straight down or at an angle with its buildings standing, the camera and its content, search, place details, routes, live location and turn-by-turn navigation, street view and offline regions, behind protocols an app fills with the backends it chooses — a fictional sample town needs no network or key, and every open service it can use requires the app to name itself |
 | `swtui` | TerminalUI | The [debug tools](#debug-tools-and-agent-driven-development)' command line: `swift run swtui ctl …` from your own package drives the debug build you are running |
 
 `TerminalUIConfig` (the TOML parser, the one spelling of a key combination,
 the diagnostics configuration) is a target the others build on, not a
-product: nothing outside the package imports it. So are `TerminalUIRecording`
-and `TerminalUIRaster`: `swtui` renders recordings with them, and
-`TerminalUIMaps` takes its gzip's CRC-32 from `TerminalUIRaster`. An app that
-depends on `TerminalUI` alone never builds either.
+product: nothing outside the package imports it. So are `TerminalUIRecording`,
+`TerminalUIRaster` and `TerminalUISystemFonts`: `swtui` renders recordings
+with them, and `TerminalUIMaps` takes its gzip's CRC-32 from
+`TerminalUIRaster`. An app that depends on `TerminalUI` alone never builds any
+of them.
 
 `import TerminalInk` in a script-sized CLI costs you the color layer and
 nothing else; `TerminalUIIO` exists so apps without image needs never carry
@@ -572,7 +575,7 @@ image code, `TerminalUI3D` so apps without 3D never carry a rasterizer, and
 
 ## Requirements & compatibility
 
-- **Swift 6.2+** with `.swiftLanguageMode(.v6)` and `StrictConcurrency`
+- **Swift 6.2+**, built in Swift 6 language mode with `StrictConcurrency`
 - **macOS 15+** or **Linux** (verified against the Docker `swift:6.2` image)
 - Any VT100/ANSI terminal — exercised on iTerm2, Terminal.app, Alacritty,
   kitty, wezterm, tmux, and over ssh

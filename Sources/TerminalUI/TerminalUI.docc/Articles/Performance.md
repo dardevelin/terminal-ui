@@ -1,7 +1,10 @@
 
 # Profiling Progression
 
-Three iterations measured via `sample` tool, 3 seconds at 1000Hz, release builds.
+How the frame got cheaper, version by version, and what it does today. v1 to
+v3 were measured with the `sample` tool, 3 seconds at 1000 Hz, in release
+builds; later sections state their own conditions. Each section describes its
+own time: <doc:Performance#What-a-frame-does-today> is how it works now.
 
 ## Summary
 
@@ -41,7 +44,7 @@ Three iterations measured via `sample` tool, 3 seconds at 1000Hz, release builds
 ## Next Optimization Targets
 
 1. **Eliminate `[Any]` from `graphChildren()`** — use parameter packs to iterate tuple elements with concrete types. Removes boxing, ARC, and most remaining casts.
-2. **Skip `buildView()` when state unchanged** — with Observation integration, only rebuild view bodies that depend on changed state.
+2. **Skip `buildView()` when state unchanged** — done, in v7 below: only the bodies that read what changed run again.
 3. **Dirty-region rendering** — only walk and render the graph subtree that changed, skip unchanged nodes entirely.
 
 ## v4: Optimized Diff Output
@@ -49,7 +52,7 @@ Three iterations measured via `sample` tool, 3 seconds at 1000Hz, release builds
 | Change | Detail |
 |---|---|
 | Coalesced adjacent changes | One cursor position + N characters instead of N positions + N characters |
-| Bridge small gaps | Overwrite 2-3 unchanged cells rather than emit new cursor position |
+| Bridge small gaps | Overwrite up to 3 unchanged cells rather than emit new cursor position |
 | Track cursor position | Skip cursor move when already at correct position |
 
 **Result: 537fps → 730fps (+36%)**
@@ -88,7 +91,7 @@ The terminal emulator was the bottleneck — sending fewer bytes means it has le
 
 ## v6: Skip Render on Unchanged Frames
 
-`graph.update()` now returns whether any primitive values actually changed. When nothing changed, the runtime skips buffer rebuild, GraphRenderer, diff, and flush entirely.
+`graph.update()` returned whether any primitive value had changed. When none had, the runtime skipped buffer rebuild, GraphRenderer, diff, and flush entirely. Since 2.13 it draws after every update, because a changed colour, padding or environment value alters a frame without altering any node's value, and the diff finds what differs.
 
 **Result: idle frames at 17,900fps (0.05ms), active frames at ~700fps (1.4ms)**
 
@@ -110,7 +113,7 @@ The debug overlay now shows `active/total` FPS split (e.g. `21/17927fps`) and di
 
 ## v7: Observation-Driven Frame Skip
 
-Runtime checks `graph.hasDirtyNodes` (set by Observation onChange callbacks) before calling `buildView()`. When no `@Observable` state has changed, zero work is done.
+The runtime checks `graph.hasDirtyNodes` (set by Observation onChange callbacks) before doing anything. When no `@Observable` state has changed and no event has arrived, it does no work.
 
 Demo uses `@Observable AppState` instead of global vars. The Observation framework tracks property access during body evaluation and fires callbacks on mutation.
 
@@ -127,3 +130,18 @@ Demo uses `@Observable AppState` instead of global vars. The Observation framewo
 | v4: Optimized diff | ~730 | ~730 | coalesced writes |
 | v6: Skip unchanged | ~17,900 | ~700 | graph dirty tracking |
 | v7: Observation skip | **~82,000** | ~21 | skip buildView() entirely |
+
+## What a frame does today
+
+An app draws when input, a resize or a timer asks for a frame, or when
+observed state has changed. With neither it sleeps.
+
+- After an event, `buildView()` runs and the graph is updated from the root.
+  When only state changed, just the bodies that read it run again, without
+  `buildView()`.
+- The tree is then laid out and rendered from the root into a buffer, and the
+  difference from the last frame is written to the terminal in one call.
+- **A text is read once.** A ``Text`` keeps its characters, their widths and
+  where its lines may break until its content changes, and its rows at the
+  last few widths it was laid out at. A frame that did not change it draws
+  those rows again, and a resize only adds up widths.

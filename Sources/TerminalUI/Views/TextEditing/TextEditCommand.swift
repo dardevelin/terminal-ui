@@ -131,13 +131,14 @@ public struct TextEditCommand: RawRepresentable, Hashable, Sendable, Expressible
 /// A key binds an ordered list of commands, and the focused input performs
 /// the first that means something to it — as a key goes up Cocoa's responder
 /// chain. Enter is `[.submit, .insertNewline]`: a prompt sends, an editor
-/// starts a line, and a single-line field, performing neither, leaves the
-/// key to the app.
+/// starts a line, and a single-line field, performing neither, runs the
+/// ``TerminalView/onSubmit(of:_:)`` actions around it, and with none leaves
+/// the key to the app.
 ///
 /// Inputs read it from the environment, so a subtree can bind differently —
 /// here, a prompt that takes Enter as a new line and sends on Shift+Enter:
 ///
-///     PromptInput(text: $draft)
+///     PromptInput(text: $draft, state: $promptState)
 ///         .textKeymap(.standard.merging([
 ///             .keyboard(.enter, []): [.insertNewline],
 ///             .keyboard(.enter, .shift): [.submit],

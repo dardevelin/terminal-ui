@@ -75,7 +75,8 @@ View Structs → Attribute Graph → Surgical Invalidation → Render
 Strength: surgical precision, zero wasted work, type-safe.
 Weakness: attribute graph is complex to build.
 
-See <doc:UnderstandingTheAttributeGraph> for the details of how TerminalUI implements this.
+See <doc:UnderstandingTheAttributeGraph> for how SwiftUI's graph works, and
+where TerminalUI's differs.
 
 ## TerminalUI's approach
 
@@ -84,5 +85,7 @@ framework maintains a persistent attribute graph, and state mutations through
 `@Observable` propagate via graph edges — only the affected subtree
 re-evaluates. Idle frames skip the whole pipeline (no state change → no work).
 
-This gives TerminalUI ~82,000 fps idle and ~700 fps active in release builds,
-with ~69–111 bytes emitted per frame over SSH thanks to delta compositing.
+An idle app sleeps and draws nothing. Drawing without a limit, a pass with
+nothing to do took about 0.01 ms and an active frame about 1.4 ms in a debug
+build (<doc:Performance>), and a frame sent some 69–111 bytes, only what
+changed.
