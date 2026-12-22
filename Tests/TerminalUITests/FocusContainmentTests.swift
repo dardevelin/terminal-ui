@@ -59,6 +59,7 @@ struct FocusContainmentStampingTests {
             })
 
         let engine = FocusEngine()
+        engine.rebuildIndex(root: graph.root!)
         let scoped = focusables(engine, graph.root!).filter { $0.scopeID == "row" }
         #expect(scoped.count == 2)
         #expect(scoped.allSatisfy { $0.containmentDepth > 0 })

@@ -274,7 +274,7 @@ public final class FocusEngine: @unchecked Sendable {
         // reach: a presented screen made only of Text still owns Escape.
         topmostPresentation = Presentations(in: root).topmost
         lastIndexedRoot = root
-        buildIndexRecursive(root)
+        buildIndexRecursive(root, in: Surroundings())
         traversableList = topmostPresentation.map { content in
             focusableList.filter { $0.isWithin(content) }
         } ?? focusableList
@@ -353,12 +353,26 @@ public final class FocusEngine: @unchecked Sendable {
         }
     }
 
-    private func buildIndexRecursive(_ node: AttributeNode, prefersDefaultFocus: Bool = false) {
+    /// What the nodes above decide for the nodes below, gathered as the
+    /// index walk goes down. The walk takes in the whole tree on every
+    /// rebuild; the bodies between may not have run, and the frame may not
+    /// have been drawn, so neither can be asked instead.
+    private struct Surroundings {
+        var environment = EnvironmentValues()
+        var scopeID: String?
+        var prefersDefaultFocus = false
+    }
+
+    private func buildIndexRecursive(_ node: AttributeNode, in surroundings: Surroundings) {
         // A row its list keeps past the window is not on screen, so nothing
         // in it is a Tab stop or takes a key — as if it had not been built.
         // Nor is anything in a hidden view.
         guard !node.isHeldOutOfWindow, !node.isHidden else { return }
         nodeIndex[node.id] = node
+        node.isDisabled = !surroundings.environment.isEnabled
+        node.holdsDisabledFocus = node.isDisabled && node.id == keyboardFocusID
+        node.isReadOnly = surroundings.environment.focusIsReadOnly
+        node.scopeID = node.isFocusable ? surroundings.scopeID : nil
         // Re-register handlers a cached update did not touch. The live loop
         // clears the handler tables each frame and relies on the graph update
         // to refill them, but a cached composite subtree is skipped by
@@ -367,55 +381,58 @@ public final class FocusEngine: @unchecked Sendable {
         // cached update, and this walk runs unconditionally, so restoring it
         // here makes registration a function of tree shape rather than of body
         // evaluation. A live update that DID re-fire the modifier has already
-        // set the same handler; assigning it again is idempotent.
-        restoreStampedHandlers(of: node)
+        // set the same handler; assigning it again is idempotent. A disabled
+        // view takes nothing, so there is no "may this fire?" on dispatch.
+        if node.isDisabled {
+            removeHandlers(of: node)
+        } else {
+            registerHandlers(of: node)
+        }
         if let binding = node._focusStateBinding {
             focusStateBindings.append((node, binding))
         }
-        var prefersDefaultFocus = prefersDefaultFocus
-        if case .modifier(.prefersDefaultFocus(true)) = node.kind {
-            prefersDefaultFocus = true
+        var below = surroundings
+        switch node.kind {
+        case .modifier(.prefersDefaultFocus(true)): below.prefersDefaultFocus = true
+        case .modifier(.focusScope(let id)): below.scopeID = id
+        case .modifier(.environment(let apply)): apply(&below.environment)
+        default: break
         }
-        // `.disabled()` writes `EnvironmentValues.isEnabled = false` into
-        // the persisted env on every node in the subtree (set during
-        // graph construction by the env-modifier traversal). A disabled
-        // node drops out of the Tab order entirely — SwiftUI parity.
         if node.participatesInFocus {
             focusableList.append(node)
             // The first focusable under the preference takes it; the
             // focusables inside it are its own, not further candidates.
-            if prefersDefaultFocus {
+            if below.prefersDefaultFocus {
                 defaultFocusIDs.insert(node.id)
-                prefersDefaultFocus = false
+                below.prefersDefaultFocus = false
             }
         }
         for child in node.children {
-            buildIndexRecursive(child, prefersDefaultFocus: prefersDefaultFocus)
+            buildIndexRecursive(child, in: below)
         }
     }
 
-    private func restoreStampedHandlers(of node: AttributeNode) {
-        if let keyHandler = node._keyHandler, keyHandlers[node.id] == nil {
-            keyHandlers[node.id] = keyHandler
-        }
-        if let clickHandler = node._clickHandler, clickHandlers[node.id] == nil {
-            clickHandlers[node.id] = clickHandler
-        }
-        if let tap = node._tapHandler, tapHandlers[node.id] == nil {
-            tapHandlers[node.id] = tap
-        }
-        if let drag = node._dragHandler, dragHandlers[node.id] == nil {
-            dragHandlers[node.id] = drag
-        }
-        if let wheelHandler = node._wheelHandler, wheelHandlers[node.id] == nil {
-            wheelHandlers[node.id] = wheelHandler
-        }
-        if let pasteHandler = node._pasteHandler, pasteHandlers[node.id] == nil {
-            pasteHandlers[node.id] = pasteHandler
-        }
-        if let hoverHandler = node._hoverHandler, hoverHandlers[node.id] == nil {
-            hoverHandlers[node.id] = hoverHandler
-        }
+    /// Puts the handlers stamped on `node` in the tables dispatch reads.
+    func registerHandlers(of node: AttributeNode) {
+        if let handler = node._keyHandler { keyHandlers[node.id] = handler }
+        if let handler = node._clickHandler { clickHandlers[node.id] = handler }
+        if let handler = node._tapHandler { tapHandlers[node.id] = handler }
+        if let handler = node._dragHandler { dragHandlers[node.id] = handler }
+        if let handler = node._wheelHandler { wheelHandlers[node.id] = handler }
+        if let handler = node._pasteHandler { pasteHandlers[node.id] = handler }
+        if let handler = node._hoverHandler { hoverHandlers[node.id] = handler }
+    }
+
+    /// Takes `node`'s handlers out of the tables, keeping the stamps: the
+    /// body that made them may not run again before the view is enabled.
+    private func removeHandlers(of node: AttributeNode) {
+        if node._keyHandler != nil { keyHandlers[node.id] = nil }
+        if node._clickHandler != nil { clickHandlers[node.id] = nil }
+        if node._tapHandler != nil { tapHandlers[node.id] = nil }
+        if node._dragHandler != nil { dragHandlers[node.id] = nil }
+        if node._wheelHandler != nil { wheelHandlers[node.id] = nil }
+        if node._pasteHandler != nil { pasteHandlers[node.id] = nil }
+        if node._hoverHandler != nil { hoverHandlers[node.id] = nil }
     }
 
     // MARK: - Keyboard Focus Traversal
@@ -641,7 +658,7 @@ public final class FocusEngine: @unchecked Sendable {
     /// back to focusing the container itself (i3 "container without
     /// leaf widget" pattern).
     private func leafFocusID(in node: AttributeNode) -> NodeID? {
-        if node.isFocusable { return node.id }
+        if node.acceptsFocus { return node.id }
         for child in node.children {
             if let id = leafFocusID(in: child) { return id }
         }
@@ -692,10 +709,10 @@ public final class FocusEngine: @unchecked Sendable {
         case .clickToLock, .clickOnly:
             mouseHoverID = findFocusableAt(x: x, y: y, in: scope)?.id
         case .hoverFollows:
-            let hover = findFocusableAt(x: x, y: y, in: scope)?.id
-            mouseHoverID = hover
-            if let hover {
-                keyboardFocusID = hover
+            let hovered = findFocusableAt(x: x, y: y, in: scope)
+            mouseHoverID = hovered?.id
+            if let hover = hovered?.enabledFocusable(within: scope) {
+                keyboardFocusID = hover.id
             }
         }
     }
@@ -991,7 +1008,11 @@ public final class FocusEngine: @unchecked Sendable {
             // row's onClick wins over its parent VStack's.
             return pressActionAt(press, in: scope).map { $0.act() } != nil
         }
-        keyboardFocusID = target.id
+        // A disabled control takes the press from what it is drawn over, and
+        // no focus: that goes to the focusable it is in, if any.
+        if let focusable = target.enabledFocusable(within: scope) {
+            keyboardFocusID = focusable.id
+        }
         // A row inside a focusable pane keeps its own click handler.
         // Deepest wins is the rule the non-focusable path already follows,
         // and making a whole area focusable — which is how an app gives
@@ -1296,25 +1317,9 @@ public final class FocusEngine: @unchecked Sendable {
         keyHandlers[nodeID] = handler
     }
 
-    /// Register a wheel handler for a node. Called during graph construction
-    /// by the framework's self-scrolling views.
-    func registerWheelHandler(for nodeID: NodeID, handler: @escaping (ScrollWheelEvent) -> Bool) {
-        wheelHandlers[nodeID] = handler
-    }
-
     /// Register a click handler for a node. Called during graph construction.
     public func registerClickHandler(for nodeID: NodeID, handler: @escaping (_ relativeX: Int, _ relativeY: Int) -> Void) {
         clickHandlers[nodeID] = handler
-    }
-
-    /// Register a tap gesture for a node. Called during graph construction.
-    func registerTapHandler(for nodeID: NodeID, gesture: TapGesture) {
-        tapHandlers[nodeID] = gesture
-    }
-
-    /// Register a drag gesture for a node. Called during graph construction.
-    func registerDragHandler(for nodeID: NodeID, gesture: DragGesture) {
-        dragHandlers[nodeID] = gesture
     }
 
     /// Register a hover handler for a node. Called during graph
@@ -1343,13 +1348,13 @@ public final class FocusEngine: @unchecked Sendable {
             handler(payload)
             return true
         }
-        var ancestor = startNode.parent
+        var ancestor = startNode.parentWithinPresentation
         while let node = ancestor {
             if let handler = pasteHandlers[node.id] {
                 handler(payload)
                 return true
             }
-            ancestor = node.parent
+            ancestor = node.parentWithinPresentation
         }
         return false
     }

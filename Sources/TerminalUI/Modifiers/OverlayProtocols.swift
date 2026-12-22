@@ -1,58 +1,46 @@
-/// Protocols for overlay/background/modal modifiers to expose their content
-/// to the graph without type erasure.
+/// A modifier with content of its own beside the view it modifies: the
+/// graph keeps it as the modifier node's second child.
+protocol _ExtraContentModifier {
+    associatedtype Extra: TerminalView
+    var extraContent: Extra { get }
+    /// Whether the content is there now; a modal's is while it is presented.
+    var hasExtraContent: Bool { get }
+}
 
-protocol _OverlayModifierProtocol {
-    func constructOverlayNode(id: NodeID, graph: AttributeGraph) -> AttributeNode
-    func updateOverlayNode(_ node: AttributeNode, graph: AttributeGraph)
+extension _ExtraContentModifier {
+    var hasExtraContent: Bool { true }
+}
+
+protocol _OverlayModifierProtocol: _ExtraContentModifier {
     var overlayAlignment: Alignment { get }
 }
 
-protocol _BackgroundViewModifierProtocol {
-    func constructBackgroundNode(id: NodeID, graph: AttributeGraph) -> AttributeNode
-    func updateBackgroundNode(_ node: AttributeNode, graph: AttributeGraph)
+protocol _BackgroundViewModifierProtocol: _ExtraContentModifier {
     var backgroundAlignment: Alignment { get }
 }
 
-protocol _ModalModifierProtocol {
+protocol _ModalModifierProtocol: _ExtraContentModifier {
     var modalIsPresented: Bool { get }
     var modalPlacement: PresentationPlacement { get }
     var modalDismissal: (() -> Void)? { get }
-    func constructModalNode(id: NodeID, graph: AttributeGraph) -> AttributeNode
-    func updateModalNode(_ node: AttributeNode, graph: AttributeGraph)
 }
 
 // MARK: - Conformances
 
 extension OverlayModifier: _OverlayModifierProtocol {
     var overlayAlignment: Alignment { alignment }
-
-    func constructOverlayNode(id: NodeID, graph: AttributeGraph) -> AttributeNode {
-        graph.constructNode(for: overlay, id: id)
-    }
-    func updateOverlayNode(_ node: AttributeNode, graph: AttributeGraph) {
-        graph.updateNode(node, from: overlay)
-    }
+    var extraContent: Overlay { overlay }
 }
 
 extension BackgroundViewModifier: _BackgroundViewModifierProtocol {
     var backgroundAlignment: Alignment { alignment }
-
-    func constructBackgroundNode(id: NodeID, graph: AttributeGraph) -> AttributeNode {
-        graph.constructNode(for: background, id: id)
-    }
-    func updateBackgroundNode(_ node: AttributeNode, graph: AttributeGraph) {
-        graph.updateNode(node, from: background)
-    }
+    var extraContent: Background { background }
 }
 
 extension ModalModifier: _ModalModifierProtocol {
     var modalIsPresented: Bool { isPresented }
     var modalPlacement: PresentationPlacement { placement }
     var modalDismissal: (() -> Void)? { dismissal }
-    func constructModalNode(id: NodeID, graph: AttributeGraph) -> AttributeNode {
-        graph.constructNode(for: content, id: id)
-    }
-    func updateModalNode(_ node: AttributeNode, graph: AttributeGraph) {
-        graph.updateNode(node, from: content)
-    }
+    var extraContent: ModalContent { content }
+    var hasExtraContent: Bool { isPresented }
 }

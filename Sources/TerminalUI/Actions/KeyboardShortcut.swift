@@ -75,7 +75,7 @@ extension AttributeNode {
     /// a disabled control has no key handler and takes no focus.
     var shortcutScope: ActionScope? {
         guard let stamp = keyboardShortcut else { return nil }
-        let target = shortcutTarget.flatMap { $0.participatesInFocus && $0._keyHandler != nil ? $0 : nil }
+        let target = shortcutTarget.flatMap { $0.participatesInFocus && !$0.isDisabled && $0._keyHandler != nil ? $0 : nil }
         let chord = KeyChord(stamp.shortcut.key.key, stamp.shortcut.modifiers)
         let action = Action(
             id: ActionID("shortcut.\(chord.formatted(.named))"),

@@ -228,10 +228,11 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
         return node
     }
 
-    func updateChild(_ child: AttributeNode, graph: AttributeGraph) {
-        graph.updateNode(child, from: content)
+    func updateChild(_ child: AttributeNode, graph: AttributeGraph) -> Bool {
+        guard graph.updateNode(child, from: content) else { return false }
         // Re-register on every update since handlers are cleared each frame
         FocusGraphIntegration.registerIfNeeded(modifier: modifier, node: child)
+        return true
     }
 
     func fireLifecycle(on node: AttributeNode) {
@@ -242,27 +243,23 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
         FocusGraphIntegration.fireLifecycleIfNeeded(modifier: modifier, node: node)
     }
 
-    func constructExtraChild(id: NodeID, graph: AttributeGraph) -> AttributeNode? {
-        if let ovl = modifier as? any _OverlayModifierProtocol {
-            return ovl.constructOverlayNode(id: id, graph: graph)
-        }
-        if let bg = modifier as? any _BackgroundViewModifierProtocol {
-            return bg.constructBackgroundNode(id: id, graph: graph)
-        }
-        if let modal = modifier as? any _ModalModifierProtocol, modal.modalIsPresented {
-            return modal.constructModalNode(id: id, graph: graph)
-        }
-        return nil
+    private var extraContent: (any _ExtraContentModifier)? {
+        guard let extra = modifier as? any _ExtraContentModifier, extra.hasExtraContent else { return nil }
+        return extra
     }
 
-    func updateExtraChild(_ child: AttributeNode, graph: AttributeGraph) {
-        if let ovl = modifier as? any _OverlayModifierProtocol {
-            ovl.updateOverlayNode(child, graph: graph)
-        } else if let bg = modifier as? any _BackgroundViewModifierProtocol {
-            bg.updateBackgroundNode(child, graph: graph)
-        } else if let modal = modifier as? any _ModalModifierProtocol {
-            modal.updateModalNode(child, graph: graph)
+    var hasExtraChild: Bool { extraContent != nil }
+
+    func constructExtraChild(id: NodeID, graph: AttributeGraph) -> AttributeNode {
+        guard let extraContent else {
+            preconditionFailure("\(type(of: modifier)) has no content of its own to build")
         }
+        return graph.constructAnyTerminalView(extraContent.extraContent, id: id)
+    }
+
+    func updateExtraChild(_ child: AttributeNode, graph: AttributeGraph) -> Bool {
+        guard let extraContent else { return true }
+        return graph.updateAnyView(child, from: extraContent.extraContent)
     }
 }
 
@@ -281,6 +278,17 @@ extension _ViewModifier_Content: _GraphVStack {
 
     func graphChildren() -> [Any] { [content] }
 }
+
+// MARK: - Leaves
+
+extension Text: _GraphLeaf {}
+extension Spacer: _GraphLeaf {}
+extension Divider: _GraphLeaf {}
+extension ProgressBar: _GraphLeaf {}
+extension Spinner: _GraphLeaf {}
+extension EmptyView: _GraphLeaf {}
+extension BufferView: _GraphLeaf {}
+extension Canvas: _GraphLeaf {}
 
 // MARK: - ConditionalView
 
@@ -323,14 +331,8 @@ extension ConditionalView: _GraphConditional {
         if currentBranch == existingBranch {
             // Same branch — update child in place
             switch self {
-            case .first(let view):
-                if let child = node.children.first {
-                    graph.updateNode(child, from: view)
-                }
-            case .second(let view):
-                if let child = node.children.first {
-                    graph.updateNode(child, from: view)
-                }
+            case .first(let view): graph.updateChild(at: 0, of: node, from: view)
+            case .second(let view): graph.updateChild(at: 0, of: node, from: view)
             }
         } else {
             // Branch flipped — rebuild child and invalidate ancestor
@@ -385,7 +387,7 @@ extension AnyView: _GraphConditional {
     func updateConditionalNode(_ node: AttributeNode, graph: AttributeGraph) {
         let component = childComponent
         if let child = node.children.first, child.id.path.last == component {
-            graph.updateNode(child, from: view)
+            graph.updateChild(at: 0, of: node, from: view)
         } else if node.children.isEmpty {
             let childNode = graph.constructNode(for: view, id: node.id.appending(component))
             childNode.parent = node

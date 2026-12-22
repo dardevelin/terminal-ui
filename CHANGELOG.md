@@ -6,6 +6,39 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A view that changes is drawn as it now is.** An update kept part of the
+  old view, and nothing said so. A stack kept its first `spacing` and
+  `alignment`, and a scroll view under a body or a modifier its first axes. A
+  changed `.padding`, `.frame`, `.border(edges:)` or `.fixedSize`, and an
+  environment value text is laid out by (`.lineLimit`, `.wrap`), kept the
+  size measured before, so a row that grew was cut off. A `BufferView` never
+  showed another buffer, and a `SplitView` collapsed to one pane went on
+  drawing both. A node that cannot become what the new view says is now built
+  again, wherever it sits.
+- **Content over or behind a view is built once.** Every update built an
+  `.overlay`, `.backgroundView` or presented `.modal` a second time and threw
+  the copy away, so its `onAppear` ran again and its `.task` started again,
+  with nothing to cancel it.
+- **`.disabled()` reaches every control, and focus stays off disabled ones.**
+  A custom control whose own inputs had not changed kept taking keys and
+  clicks after it was disabled, and stayed dead after it was enabled again.
+  The first focus, a click and the arrows could land on a disabled control;
+  they now pass it, as Tab does. A control disabled while it holds focus
+  keeps its place, and takes no keys, until the user moves on.
+- **A focusable that appears later is in the `.focusScope` around it.** It
+  belonged to none, so arrows could not reach it from inside the scope.
+- **A paste stays in the dialog that has the keyboard**, as keys do, instead
+  of reaching an `.onPaste` in the view behind it.
+- **One view value in two places has state of its own in each**, as in
+  SwiftUI. `let row = Row()` put twice in a stack kept one location for its
+  `@TerminalState`, `@TerminalFocusState` and `@TerminalEnvironment`, so
+  pressing the first changed the second.
+- **State read in a `GeometryReader` or `WidthReader` closure is watched**,
+  and so is a `SplitState`'s `root` wherever the `SplitView` is. A change to
+  either drew nothing until something else did.
+
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
 A minor release over 2.13.0, and a release of the project's own tooling:

@@ -111,10 +111,14 @@ public struct TerminalFocusState<Value: Hashable> {
 extension TerminalFocusState: Sendable where Value: Sendable {}
 extension TerminalFocusState.Binding: Sendable where Value: Sendable {}
 
-extension TerminalFocusState: GraphBoundProperty {
-    static func bind(_ location: FocusStateLocation<Value>, to node: AttributeNode, in graph: AttributeGraph) {
-        location.bind(to: node, inbox: graph.invalidationInbox)
+extension TerminalFocusState: GraphBoundProperty {}
+
+extension FocusStateLocation: GraphBoundLocation {
+    func bind(to node: AttributeNode, in graph: AttributeGraph) {
+        bind(to: node, inbox: graph.invalidationInbox)
     }
+
+    func unbound() -> FocusStateLocation { FocusStateLocation(key: key, unfocused: unfocused) }
 }
 
 /// Where one `@TerminalFocusState` wrapper reads and writes: the slot on its
@@ -127,9 +131,12 @@ final class FocusStateLocation<Value: Hashable>: @unchecked Sendable {
     let key: String
     /// The value while focus is in none of the wrapper's views.
     let unfocused: Value
-    /// Guards `storage`, and every read and write through it.
+    /// Guards `storage` and `boundNode`, and every read and write through it.
     private let lock = Mutex(())
     private var storage: FocusStateSlot<Value>?
+    private weak var boundNode: AttributeNode?
+
+    var node: AttributeNode? { lock.withLock { _ in boundNode } }
 
     init(key: String, unfocused: Value) {
         self.key = key
@@ -188,7 +195,10 @@ final class FocusStateLocation<Value: Hashable>: @unchecked Sendable {
             slot = FocusStateSlot(key: key, unfocused: unfocused, owner: node, inbox: inbox)
             node.stateSlots[key] = slot
         }
-        lock.withLock { _ in storage = slot }
+        lock.withLock { _ in
+            storage = slot
+            boundNode = node
+        }
     }
 }
 
@@ -288,14 +298,11 @@ public struct FocusedModifier: ViewModifier {
 }
 
 extension FocusedModifier: _FocusGraphModifier {
-    func registerWithFocusEngine(node: AttributeNode) {
+    /// A disabled view reports to its focus state too, and a write to it
+    /// moves nothing: the engine finds no focusable it can reach.
+    func stampHandler(on node: AttributeNode) {
         node._focusStateBinding = binding
     }
-
-    /// A disabled view still reports to its focus state: it is never
-    /// focused, so the state reads `false`, and a write to it moves nothing
-    /// — the engine finds no focusable it can reach.
-    var registersWhileDisabled: Bool { true }
 }
 
 extension TerminalView {

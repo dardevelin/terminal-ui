@@ -16,6 +16,7 @@ struct FocusScopeConstructionTests {
             Text("b").focusable()
         }.focusScope("row"))
 
+        FocusEngine().rebuildIndex(root: graph.root!)
         let focusables = collectFocusables(graph.root!)
         #expect(focusables.count == 2)
         #expect(focusables.allSatisfy { $0.scopeID == "row" })
@@ -28,6 +29,7 @@ struct FocusScopeConstructionTests {
             Text("a").focusable()
             Text("b").focusable()
         })
+        FocusEngine().rebuildIndex(root: graph.root!)
         let focusables = collectFocusables(graph.root!)
         #expect(focusables.allSatisfy { $0.scopeID == nil })
     }
@@ -45,6 +47,7 @@ struct FocusScopeConstructionTests {
                 Text("d").focusable()
             }.focusScope("row2")
         })
+        FocusEngine().rebuildIndex(root: graph.root!)
         let focusables = collectFocusables(graph.root!)
         #expect(focusables.count == 4)
         #expect(focusables.filter { $0.scopeID == "row1" }.count == 2)

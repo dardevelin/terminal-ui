@@ -166,7 +166,7 @@ struct BuiltInDragTests {
                 let graph = AttributeGraph()
                 graph.update(from: SplitView(state: state))
                 Layout.measureAndPlace(graph: graph.root!, in: Rect(x: 0, y: 0, width: available + 1, height: 1))
-                #expect(graph.root!.children.map(\.rect.width) == sizes, "\(sizes) in \(available + 1)")
+                #expect(graph.root!.children[0].children.map(\.rect.width) == sizes, "\(sizes) in \(available + 1)")
             }
         }
     }

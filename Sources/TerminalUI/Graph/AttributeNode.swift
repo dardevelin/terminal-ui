@@ -68,10 +68,18 @@ public class AttributeNode: @unchecked Sendable {
         layoutEffect = modifier.layoutEffect
     }
 
-    /// Identifier of the nearest enclosing focus scope, or nil if not in one.
-    /// Set during reconciliation by .focusScope(id) — the modifier propagates its id
-    /// to every focusable descendant. FocusEngine uses it to clamp directional
-    /// navigation: arrows stay within a scope, Tab still crosses scopes.
+    /// Whether a `.disabled()` above switches this node off. Read from the
+    /// tree by `FocusEngine.rebuildIndex`, as the three below are.
+    var isDisabled = false
+    /// Whether focus was on this node when it was disabled. It stays there
+    /// until the user moves it: a button that disables itself while it works
+    /// would otherwise send the next Enter to whatever comes after it.
+    var holdsDisabledFocus = false
+    /// Whether focus here is a reading position; see `isReadOnlyFocus`.
+    var isReadOnly = false
+    /// Identifier of the nearest `.focusScope(id)` around this focusable, or
+    /// nil outside one. FocusEngine clamps directional navigation to it:
+    /// arrows stay within a scope, Tab still crosses scopes.
     public var scopeID: String?
 
     /// How many presented modals enclose this node: 0 outside any modal,
@@ -316,17 +324,6 @@ public class AttributeNode: @unchecked Sendable {
     /// `.focused`.
     var _focusStateBinding: (any FocusStateBinding)?
 
-    /// Drops every handler stamped on the node, for a view disabled since
-    /// they were.
-    func forgetHandlers() {
-        _keyHandler = nil
-        _clickHandler = nil
-        _tapHandler = nil
-        _dragHandler = nil
-        _wheelHandler = nil
-        _pasteHandler = nil
-        _hoverHandler = nil
-    }
     /// The drag gesture this view follows.
     var _dragHandler: DragGesture?
     /// Rewrites the ratios of the SplitView split this node lays out, in the
@@ -416,6 +413,8 @@ public class AttributeNode: @unchecked Sendable {
     /// the memo `WidthReader` rebuilds consult. Cleared when the node is
     /// handed a new closure, which may build other content.
     var _readerBuild: (width: Int, generation: Int)?
+    /// What watches the state a reader's closure reads; nil on any other node.
+    var readerWatch: ReaderWatch?
 
     /// A list given a `visibleCount`: rebuilds its rows for the width a pass
     /// lays it out or measures it at. Apart from ``geometryRebuilder`` so the
@@ -864,6 +863,26 @@ public enum ModifierEffect {
     case environment((inout EnvironmentValues) -> Void)
 }
 extension ModifierEffect {
+    /// Whether a view under this effect may measure another size than under
+    /// `other`. Environment effects are closures, compared by what they set
+    /// (`AttributeGraph.applyChange`).
+    func sizesDifferently(from other: ModifierEffect) -> Bool {
+        switch (self, other) {
+        case (.padding(let insets), .padding(let others)): insets != others
+        case (.border(_, _, let edges), .border(_, _, let others)): edges != others
+        case (.frame(let width, let height, let minWidth, let maxWidth, let minHeight, let maxHeight, _),
+              .frame(let otherWidth, let otherHeight, let otherMinWidth, let otherMaxWidth,
+                     let otherMinHeight, let otherMaxHeight, _)):
+            width != otherWidth || height != otherHeight || minWidth != otherMinWidth
+                || maxWidth != otherMaxWidth || minHeight != otherMinHeight || maxHeight != otherMaxHeight
+        case (.flexible(let axes, let grow), .flexible(let otherAxes, let otherGrow)):
+            axes != otherAxes || grow != otherGrow
+        case (.padding, _), (.border, _), (.frame, _), (.flexible, _), (.environment, _),
+             (_, .padding), (_, .border), (_, .frame), (_, .flexible), (_, .environment): true
+        default: false
+        }
+    }
+
     /// How a detached layer merges with the content it covers.
     ///
     /// Stated once, next to the effect it belongs to, so the renderer reads
@@ -936,4 +955,25 @@ public final class ViewBodyInfo {
     public init(viewTypeName: String) {
         self.viewTypeName = viewTypeName
     }
+}
+
+/// The watches set on what a reader's closure read.
+///
+/// The closure runs on every pass, and a watch lasts until what it watches
+/// changes: one set each time would pile up, a frame at a time, on state
+/// that held still. So a size is watched once, until the closure is another
+/// one or a watch fires.
+struct ReaderWatch {
+    private(set) var sizes: [Size] = []
+    /// The size the closure was last run for, which a drain runs it for again.
+    var lastSize: Size
+
+    /// Whether `size` still needs a watch, noting that it now has one.
+    mutating func begin(_ size: Size) -> Bool {
+        guard !sizes.contains(size) else { return false }
+        sizes.append(size)
+        return true
+    }
+
+    mutating func reset() { sizes.removeAll() }
 }
