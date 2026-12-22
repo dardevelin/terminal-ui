@@ -112,7 +112,6 @@ longer asks a delegate of the session it is given.
 - **The terminal is restored once.** The exit hook left the alternate screen
   again after `willTerminate` had printed, which moves a terminal's cursor
   back over the text.
-||||||| 981d65e
 - **`swtui ctl` and `swtui record` refuse a target they cannot read.**
   `swtui ctl quit --pid 12x`, or `--pid` with nothing after it, dropped the
   flag and quit the one app running. A `--pid`, `--socket` or `--dir` without
@@ -145,7 +144,6 @@ longer asks a delegate of the session it is given.
   with a name no step has, or a script with no cases, reported 0/0 and
   success. CI's workflows now state that their token only reads, and in the
   documentation workflow only the deploying job may write.
-||||||| 981d65e
 - **A `TextArea` whose text the app replaced no longer crashes on its old
   selection.** A selection over several rows, kept in the state while the
   app cleared the text or loaded a shorter file, made the next key or paste
@@ -212,7 +210,6 @@ longer asks a delegate of the session it is given.
 - **`swtui set` refuses a value the setting cannot take,** such as
   `frame_limit abc`, which it wrote and the app then read as the default.
   `trace.frame_limit 0` removes the limit, as `frame_limit 0` does.
-||||||| 981d65e
 - **A map's opening hours survive any span, and a clock change.**
   `OpeningHours("26:00-01:00")`, whose end is before its start even a day
   on, ended the app; such hours are now ones it does not read. On the day a
