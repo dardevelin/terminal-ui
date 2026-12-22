@@ -118,7 +118,7 @@ public struct HitResult {
             case .focusable: values.append(("modifier", "focusable"))
             case .focusScope(let id): values.append(("modifier", "focusScope(\(id))"))
             case .prefersDefaultFocus(let prefers): values.append(("modifier", "prefersDefaultFocus(\(prefers))"))
-            case .onKeyPress: values.append(("modifier", node.layoutEffect?.summary ?? "onKeyPress"))
+            case .onKeyPress: values.append(("modifier", node.carriedEffect?.summary ?? "onKeyPress"))
             case .onAppear: values.append(("modifier", "onAppear"))
             case .onChange: values.append(("modifier", "onChange"))
             case .onDisappear: values.append(("modifier", "onDisappear"))
@@ -163,7 +163,7 @@ public struct HitResult {
                 case .focusable: return "focusable"
                 case .focusScope(let id): return "focusScope(\(id))"
                 case .prefersDefaultFocus(let prefers): return "prefersDefaultFocus(\(prefers))"
-                case .onKeyPress: return ancestor.layoutEffect?.summary ?? "onKeyPress"
+                case .onKeyPress: return ancestor.carriedEffect?.summary ?? "onKeyPress"
                 case .onAppear: return "onAppear"
                 case .onChange: return "onChange"
                 case .onDisappear: return "onDisappear"

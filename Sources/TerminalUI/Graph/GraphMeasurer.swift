@@ -341,7 +341,7 @@ public enum GraphMeasurer {
             if case .frame(_, let height, _, _, _, _, _) = effect, let height { return height }
             // Fixed across, the child is laid out at its own width, not the
             // one proposed, so that is the width its height is measured at.
-            if case .fixedSize(horizontal: true, _) = node.layoutEffect {
+            if case .fixedSize(horizontal: true, _) = node.carriedEffect {
                 return measureHeight(child, proposedWidth: max(1, measureWidth(child)))
             }
 

@@ -1490,6 +1490,33 @@ def storybook_timelineview_draws_on_its_own(app: Client) -> None:
                 f"the TimelineView preview did not move on its own:\n{first}")
 
 
+def storybook_colours_move_through_a_view(app: Client) -> None:
+    """The .colorCycle page draws again with no key pressed, its text the
+    same in every frame, so what changes is colour; held, it draws nothing."""
+    app.goto_page(".colorCycle")
+    app.send_key("tab")
+    text = app.preview_text()
+    assert_true("moving" in text and "harbour" in text, f"the .colorCycle page is empty:\n{text}")
+    first = app.frame_number()
+    assert_true(app.wait_until(lambda client: client.frame_number() >= first + 3),
+                "the colours asked for no frames")
+    with tempfile.TemporaryDirectory(prefix="terminalui-cycle-") as scratch:
+        log = os.path.join(scratch, "cycle.tuirec")
+        app.record_start(log)
+        app.wait_until(lambda client: client.record_status().frames >= 4)
+        app.record_stop()
+        with open(log, encoding="utf-8") as lines:
+            redrawn = [line for line in lines if '"rows"' in line]
+    assert_true(len(redrawn) >= 4, f"only {len(redrawn)} recorded frames changed a cell")
+    assert_true(app.preview_text() == text, "the characters moved with the colours")
+    app.send_key("space")
+    assert_true("held" in app.preview_text(), "space did not hold the colours")
+    held = app.frame_number()
+    time.sleep(0.5)
+    drawn = app.frame_number() - held
+    assert_true(drawn <= 1, f"held, the page drew {drawn} frames in half a second")
+
+
 def storybook_scene_pages_draw_and_turn(app: Client) -> None:
     """Each 3D page draws its scene, and the scene turns on its own: the
     frames differ over time with no key pressed."""
@@ -4432,6 +4459,7 @@ CASES: list[SmokeCase] = [
     SmokeCase("storybook.morseticker_renders_sos", "Storybook", storybook_morseticker_renders_sos),
     SmokeCase("storybook.morseticker_scrolls_on_its_own", "Storybook", storybook_morseticker_scrolls_on_its_own),
     SmokeCase("storybook.timelineview_draws_on_its_own", "Storybook", storybook_timelineview_draws_on_its_own),
+    SmokeCase("storybook.colours_move_through_a_view", "Storybook", storybook_colours_move_through_a_view),
     SmokeCase("storybook.timeline_spinner_turns_while_shown", "Storybook",
               storybook_timeline_spinner_turns_while_shown),
     SmokeCase("storybook.scene_pages_draw_and_turn", "Storybook", storybook_scene_pages_draw_and_turn),

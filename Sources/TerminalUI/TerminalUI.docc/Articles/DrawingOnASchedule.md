@@ -62,6 +62,28 @@ Dates are the wall clock's. A clock set back while a timeline waits — by
 hand, or a machine waking from sleep — draws it at once rather than leaving
 it waiting for the clock to catch up.
 
+### Moving colours alone
+
+Where only colours should move, `.colorCycle(through:)` needs no timeline. The
+view is drawn as it is, and the colours travel along it, each blending into
+the next and the last into the first:
+
+```swift
+Text("Thinking…")
+    .colorCycle(through: [theme.foregroundMuted, theme.foregroundMuted, theme.accent])
+
+HStack {
+    Text("●").foreground(theme.success)
+    Text("live")
+}
+.colorCycle(theme.success, through: [theme.success, theme.successSubtle], paused: !isLive)
+```
+
+Given a colour first, it changes only what is drawn in that colour. No body
+runs as the colours move, only the drawing, at most twenty times a second;
+paused, or not drawn, it asks for nothing. Pause it for people who ask for
+less motion, and do not let the movement alone say something.
+
 ## Topics
 
 ### The view
