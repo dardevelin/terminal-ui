@@ -6,6 +6,27 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Changed
+
+- **A text is read once, not every frame.** Its characters, their widths and
+  where its lines may break are kept with the view, as are its rows at the
+  widths it was last laid out at. A frame that did not change a text draws
+  it from those, where measuring and drawing each wrapped it anew, and a
+  resize only adds up widths.
+
+### Fixed
+
+- **A line breaks where a reader would break it.** `Text`, `TextArea` and
+  `PromptInput` broke only at whitespace, and cut anything longer wherever
+  the row ended. Within a word they now follow the Unicode Line Breaking
+  Algorithm (UAX #14, Unicode 17), checked against all of Unicode's own
+  test cases: after a hyphen, a dash or a path's slash, between two
+  ideographs, never before a closing mark such as `。`, and never beside a
+  no-break space or inside a number. Chinese or Japanese after a Latin word
+  fills its row instead of leaving it short. A zero-width space is a break,
+  and in `Text` a soft hyphen shows only where the row breaks at it. An
+  option's dashes stay with it (`--filter`), and a path's first slash.
+
 ## [2.15.0] — 2026-12-22 — What it is given, it survives
 
 A minor release over 2.14.0, from a review of the whole repository: some

@@ -45,3 +45,15 @@ Third-party material
   unmodified as test fixtures. They are part of no library product. The
   sample town the TerminalUIMaps library draws is fictional, made by this
   package, and none of this data.
+
+  Unicode Character Database 17.0.0
+  Copyright © 1991-2025 Unicode, Inc.
+  Licensed under the Unicode License v3
+  (see Tests/TerminalUITests/Fixtures/LICENSE-Unicode.txt or
+  https://www.unicode.org/license.txt)
+
+  TerminalUI's character width and line breaking tables
+  (Sources/TerminalUI/Rendering/UnicodeWidthTable.swift and
+  Sources/TerminalUI/Layout/LineBreakTable.swift) are generated from its
+  data files. LineBreakTest.txt, its comments left out, and a subset of
+  EastAsianWidth.txt are test fixtures.
