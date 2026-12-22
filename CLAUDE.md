@@ -54,7 +54,7 @@ swift package clean && swift build   # full clean rebuild — must be 0 err / 0 
 TUI_WARNINGS_AS_ERRORS=1 swift build
 
 # Run the example apps
-swift run Storybook          # every public API, one page each — the canonical showcase
+swift run Storybook          # every TerminalUI and TerminalUI3D component, one page each — the canonical showcase
 swift run Demo               # 12-tab showcase; F1 overlay / F2 panel / F3 inspector (debug build)
 swift run -c release Demo    # release build — debug tools gone
 swift run ComponentsDemo     # component gallery with realistic data
@@ -111,10 +111,12 @@ python3 tools/scripts/tool_tests.py        # tests of the checks and the harness
 python3 tools/scripts/check_api_compat.py  # public API vs the major and the last release (own .build-api/)
 python3 tools/scripts/check_doc_pages.py   # every published doc page says something (.build-docs/)
 python3 tools/scripts/check_tutorial_steps.py  # every tutorial step builds, warning-free, and does
-                                               # what its captions say (.build-tutorial/)
+                                               # what its captions say; every whole app the README
+                                               # or an article shows builds too (.build-tutorial/)
 
 # The whole local gate in one command: tooling tests and repository checks →
-# build (tests included, warnings as errors) → public API → test → walk →
+# build (tests included, warnings as errors) → public API → documentation
+# pages → test (on macOS again, on a one-thread pool) → walk →
 # integration scripts → smoke → tutorial steps. Skips itself when the turn touched no .swift /
 # .py file; --always runs it anyway, as a merge whose changes are all
 # committed needs. Builds into .build-automation/.
@@ -221,7 +223,7 @@ PTY it holds a crashed process open for 30s offering a debugger.
 
 ## Constraints (non-negotiable)
 
-- **Swift 6.2+**, `.swiftLanguageMode(.v6)`, `StrictConcurrency` + `ExistentialAny`.
+- **Swift 6.2+** in Swift 6 language mode (the tools version sets it), `StrictConcurrency` + `ExistentialAny`.
 - **macOS 15+ / Linux** — cross-platform, Docker-verified. Platform-specific code
   uses `#if canImport(Glibc)` / `#if canImport(Darwin)`, never runtime checks.
   Verify Linux builds via Docker, not assumptions.
@@ -248,7 +250,7 @@ This layering is the modularity strategy — not backend abstraction.
 | `TerminalLog` | TerminalInk | Structured logging: leveled colored prefixes, console + file sinks, ANSI auto-stripping for non-TTY. |
 | `TerminalUIConfig` | — | Config file formats: `TOMLParser`, `KeyCombo` (the one key spelling), and the diagnostic config (`DiagConfig`, `DiagPaths`, debug-only), with `UnixSocket`, the package-only helper the debug sockets and `swtui ctl` open them with. Used by TerminalUI and the `swtui` CLI. |
 | `TerminalUI` | Config, Ink, Log | The full TUI runtime — the main framework. |
-| `TerminalUIIO` | TerminalUI | Opt-in images: `ImageBuffer`, a decoder protocol with pure-Swift `PNGDecoder` (every colour type, Adam7, `tRNS`) and `JPEGDecoder` (baseline and extended sequential; progressive, arithmetic and CMYK refused by name), each with a `maximumPixelCount`, a half-block renderer, a pure-Swift inflate (`Inflate.decode(_:outputLimit:)` bounds what it expands to). Apps without image needs don't pay for it. |
+| `TerminalUIIO` | TerminalUI | Opt-in images: `ImageBuffer`, a decoder protocol with pure-Swift `PNGDecoder` (every colour type, Adam7, `tRNS`) and `JPEGDecoder` (baseline and extended sequential; progressive, arithmetic and CMYK refused by name), each with a `maximumPixelCount`, `HalfBlockRenderer` and `ASCIIRenderer` (characters alone, for `NO_COLOR`) behind `ImageRenderingPipeline`, a pure-Swift inflate (`Inflate.decode(_:outputLimit:)` bounds what it expands to). Apps without image needs don't pay for it. |
 | `TerminalUI3D` | TerminalUI | Opt-in 3D in text: `Vector2`, `Vector3`, `Vector4`, `Matrix4`, `Quaternion`; `Mesh` with its primitives, `heightField`, `extrusion(of:)` a `Polygon2D` with holes (ear clipping), and `Text3D` lettering from `DotFont`; `Scene3D` of `Model3D`s, `Material`s, `Light3D`s, a `Camera3D`, `Label3D`s and `Fog3D`; `SceneView` (a scene, or a closure that builds one), placed by `SceneFraming` (`.fit(padding:)` fills the view) and drawn through a `Canvas` by the `SceneRenderer` (package access: TerminalUIMaps draws its buildings with it) — a rasterizer at braille resolution (z-buffer, culling, near-plane clipping, a far plane per sample, perspective-correct attributes), lit once per sample (Blinn–Phong with Schlick's Fresnel) and shaded in Oklab from the theme — as a `ShadingStyle`: `image` (half cells averaged in linear light, edges blended toward a known ground or kept in braille dots over the terminal's own), `image(.dots)`, half-block, braille, hybrid or character ramp, with silhouette and crease outlines; `Turntable` and `CameraTour` for motion. Its DocC catalog is published beside TerminalUI's (`docs.yml`, `check_doc_pages.py`'s `TARGETS`). |
 | `TerminalUIMaps` | TerminalUI, TerminalUIIO, Raster, TerminalUI3D | Opt-in maps in text. `MapView` (SwiftUI MapKit's `Map`) draws a `MapTileStore` through a `MapCamera` (centre, zoom, bearing, pitch; regions and taps in cells; a pitched ground is a homography, `GroundProjection`, that the pointer, the tiles and the drawing share), with `MapContentBuilder` content (`Marker`, `MapPolyline`, `RouteEnds`, `TravellerMarker`) and `MapLayers` from `MapTypeModel`; the internal `MapRenderer` decodes Mapbox Vector Tiles (pure Swift, gzip through TerminalUIIO's inflate and Raster's CRC-32) and draws braille lines, filled areas, placed labels and points of interest through a `Canvas`. The seams are protocols — `MapTileSource`/`EncodedTileSource`, `PlaceSearch`, `RouteProvider`, `PlaceDetails`, `StreetImagery`, `LocationProvider`, `HTTPTransport` — with OpenFreeMap, Nominatim, Overpass, OSRM, raster XYZ (EOX 2016, USGS, AWS Terrain), Panoramax, Mapillary and MapKit (`#if canImport(MapKit)`) backends, each needing a `userAgent` and none on by default, and `SampleTown`'s offline sources. `MapLayers.elevation = .realistic` raises each tile's buildings (OpenMapTiles `render_height`) with TerminalUI3D's `Mesh.extrusion`, chunked per tile and built only where the view reaches (`BuildingScene`, `BuildingTile`), through a `Camera3D` that agrees with the ground projection; with a terrain layer too, the ground is a scene of per-tile meshes coloured by their areas (`TerrainGround`), heights from an `ElevationField` measured from the ground under the centre, and lines, names and markers are lifted onto it and hidden behind it by the scene's depth (`TerrainDrape`, `TerrainProjection`). `NavigationController`/`NavigationSession` follow a route; `NavigationCamera` follows the traveller; `RegionDownloader` and the offline sources keep regions on disk. Its DocC catalog is published beside TerminalUI's. Design and gaps: `design/maps.md`. |
 | `TerminalUIRaster` | — | Internal; not a product. swtui's renderer, and TerminalUIMaps' gzip (CRC-32, `Deflate`). `package` API, pure Swift and integer only, so a picture is the same bytes on every system: `PixelCanvas`, `BlendCanvas` (pixels kept as foreground over background at a coverage), `IndexedPaletteBuilder`, `CRC32`, `Adler32`, `Deflate` (zlib), `PNGWriter`, `LZW`, `GIFWriter`; `TrueTypeFont` (a `glyf` parser), `CoverageRasterizer` (signed-area coverage in 24.8 fixed point, no hinting) and `BuiltinGlyphSource`, which draws a cluster as `UnshapedCluster` spells it (the precomposed letter, else a base with its combining marks; FreeType shares it). The encoders and glyphs the recording renderer draws stills and animations with (`design/self-recording.md`). |
@@ -522,7 +524,8 @@ TerminalUI3D's and TerminalUIMaps' (`docs.yml`, `check_doc_pages.py`'s
 
 | Path | What it holds |
 |------|---------------|
-| `Articles/` | Architecture + history prose — `UnderstandingTheAttributeGraph` (not `AttributeGraph`: an article named like a symbol replaces the symbol's page), `Layering`, `ArchitecturalModels`, `Performance`, `GettingStarted`, `KnownIssues`; `ComingFromSwiftUI`, every deliberate difference from SwiftUI — a change that closes or opens one updates it |
+| `Articles/` | Architecture + history prose — `UnderstandingTheAttributeGraph` (not `AttributeGraph`: an article named like a symbol replaces the symbol's page), `Layering`, `ArchitecturalModels`, `Performance`, `GettingStarted`, `DrawingOnACanvas`, `DrawingOnASchedule`, `EditingKeys`, `KnownIssues`; `ComingFromSwiftUI`, every deliberate difference from SwiftUI — a change that closes or opens one updates it |
+| `Extensions/` | `Swift.md`, the page for what TerminalUI adds to `Int` and `Double` |
 | `Tutorials/` | The guided course: `TerminalUITutorials` (the table of contents) plus per-chapter `.tutorial` files — BuildATaskList, GiveItStructure, AddInputAndTheMouse, NavigateToDetail, ShowTheNumbers, ArchitectForGrowth, MakeItProduction |
 | `Resources/` | Tutorial code steps (`tasks-SS-NN.swift` for chapter 1, `tasks<chapter>-SS-NN.swift` after), chapter cards, and demo GIFs |
 
@@ -538,7 +541,7 @@ leaves `docc` squatting the port. The script probes upward for a free port and
 translates INT/TERM/HUP into the SIGINT that actually takes the tree down.
 
 `.github/workflows/docs.yml` deploys to Pages on every push to `main`. It does
-four things beyond `generate-documentation`, all of which break silently if a
+three things beyond `generate-documentation`, all of which break silently if a
 path moves: swaps DocC's 404ing root for `.github/pages/index.html`, injects
 `reference-pane.{js,css}` + `docc-fixes.css` into every SPA bootstrap copy (so
 reference links inside tutorials open in a slide-over instead of navigating
@@ -573,7 +576,8 @@ through its drives. No picture needs vhs, ffmpeg or ImageMagick. The
 **The tutorial code steps are real, compiled-by-the-reader code.** Changing a
 public API means updating the affected `Resources/tasks-*.swift` steps and the
 `.tutorial` files that narrate them, or the course teaches an API that no longer
-exists. `check_tutorial_steps.py` (CI, verify.py) builds every step with
+exists. `check_tutorial_steps.py` (CI, verify.py) builds every step, and every
+whole app the README and the articles show, with
 warnings as errors and drives each through what its captions claim — the
 stages `tools/terminalui/tutorial.py` lists, through its `run_step`, which
 also records the previews: a preview is taken only after its stage's checks
@@ -649,8 +653,8 @@ pass. A caption that promises new behaviour gets a stage there.
 
 `[Any]` boxing in the graph protocol chain remains the largest active-frame cost:
 `graphChildren() -> [Any]` on the stack/ForEach conformances
-(`Graph/GraphConformances.swift`, `Views/TabView.swift`) and
-`updateLayoutChildren(from:)` in `Graph/AttributeGraph.swift`. A prior
+(`Graph/GraphConformances.swift`, `Views/TabView.swift`, `Views/Form.swift`,
+`Views/ListRows.swift`) and `updateLayoutChildren(_:from:)` in `Graph/AttributeGraph.swift`. A prior
 visitor-pattern attempt was reverted; the intended fix is parameter packs to
 iterate tuple elements with concrete types, removing boxing, ARC, and most
 remaining casts. See `Sources/TerminalUI/TerminalUI.docc/Articles/Performance.md`.
