@@ -15,6 +15,15 @@ All notable changes to TerminalUI are documented here. Format based on
   are now both brought into the text wherever they are read against it:
   drawing, keys, paste, undo and redo. What is left of a selection is still
   selected, and a position below the last line is the end of the text.
+- **A `PromptInput` draws a paste marker only over the paste it stands
+  for.** An app that cleared or shortened the text while the prompt's state
+  held a marker crashed the next frame, and one that put other text there
+  had it hidden behind the old marker. A marker whose paste the text no
+  longer holds is not drawn, and the next key or paste drops it from the
+  state. History keeps the submitted text trimmed, as before, and now moves
+  its markers with it: recalling a prompt that began with spaces drew the
+  marker over the wrong characters, and one whose paste ended in a newline
+  could crash. A paste trimmed away whole leaves no marker.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

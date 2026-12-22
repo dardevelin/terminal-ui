@@ -375,16 +375,75 @@ public struct PasteReference: Identifiable, Equatable, Sendable {
     }
 }
 
+extension PasteReference {
+    /// Those of `references` whose paste `text` still holds where they say,
+    /// in the order given. The text is the app's to set and the references
+    /// stay behind in the state, so whatever reads one against the other
+    /// takes them from here: a marker over text that is gone would index
+    /// past the end, and one over text put in its place would hide it.
+    ///
+    /// Of two that overlap, the one that starts first is kept.
+    static func fitting(_ references: [PasteReference], in text: String,
+                        buffers: [PasteBuffer]) -> [PasteReference] {
+        guard !references.isEmpty else { return [] }
+        var kept: Set<Int> = []
+        var offset = 0
+        var index = text.startIndex
+        for position in references.indices.sorted(by: { precedes(references[$0], references[$1]) }) {
+            let reference = references[position]
+            guard reference.start >= offset, reference.length >= 0,
+                  let start = text.index(index, offsetBy: reference.start - offset, limitedBy: text.endIndex),
+                  let end = text.index(start, offsetBy: reference.length, limitedBy: text.endIndex),
+                  reference.stands(for: text[start..<end], buffers: buffers) else { continue }
+            kept.insert(position)
+            offset = reference.start + reference.length
+            index = end
+        }
+        return references.indices.filter(kept.contains).map { references[$0] }
+    }
+
+    /// Text order: an image, which has no length, comes before the paste
+    /// that starts where it stands.
+    static func precedes(_ first: PasteReference, _ second: PasteReference) -> Bool {
+        (first.start, first.length) < (second.start, second.length)
+    }
+
+    /// `references` into the characters `range` of the text they are over,
+    /// counted from its start: what a submitted prompt's trimmed text keeps
+    /// of them. A paste that reached into what was trimmed is shortened, and
+    /// one trimmed away whole is dropped.
+    static func clipped(_ references: [PasteReference], to range: Range<Int>) -> [PasteReference] {
+        references.compactMap { reference in
+            let clipped = (reference.start..<(reference.start + reference.length)).clamped(to: range)
+            guard !clipped.isEmpty || reference.length == 0 else { return nil }
+            var reference = reference
+            reference.start = clipped.lowerBound - range.lowerBound
+            reference.length = clipped.count
+            return reference
+        }
+    }
+
+    /// Whether `slice` is this reference's paste. Whitespace at its ends may
+    /// be missing: submitting trims it from the text (see ``clipped(_:to:)``).
+    /// An image, or a paste whose buffer is gone, has no text to compare.
+    private func stands(for slice: Substring, buffers: [PasteBuffer]) -> Bool {
+        guard case .text(let body)? = buffers.first(where: { $0.id == bufferID })?.content else { return true }
+        return slice == body || slice.trimmingCharacters(in: .whitespacesAndNewlines)
+            == body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 /// Snapshot of state suitable for storing in `history` so ↑-recall
 /// restores both the text and the reference set with original IDs.
 public struct PromptInputHistoryEntry: Equatable, Sendable {
-    /// The submitted text, exactly as it read at submit time (references
-    /// still collapsed to their markers).
+    /// The submitted text, trimmed as `onSubmit` received it, its pastes
+    /// in full.
     public let text: String
     /// The paste buffers referenced by this entry, preserved with their
     /// original IDs so recall re-links markers to content.
     public let buffers: [PasteBuffer]
-    /// The reference set live at submit time. Empty for plain-text entries.
+    /// The reference set live at submit time, its offsets into ``text``.
+    /// Empty for plain-text entries.
     public let references: [PasteReference]
 
     /// Creates a history entry. Buffer and reference sets default to empty
@@ -433,7 +492,9 @@ public struct PromptInputState: Equatable, Sendable {
     /// so it can be re-inserted. Indexed by `id`.
     public var buffers: [PasteBuffer] = []
     /// Live references in the current text. Empty when no paste has
-    /// happened yet (or all references were deleted).
+    /// happened yet (or all references were deleted). When the app sets the
+    /// text, one whose paste is no longer where it was is not drawn, and the
+    /// next key or paste drops it.
     public var references: [PasteReference] = []
     /// Monotonic counter for next-allocated buffer ID. Never rewound,
     /// even when buffers logically disappear from the active set.
@@ -723,12 +784,13 @@ public struct PromptInput: TerminalView {
     /// matches it against `ref.start + ref.length` for any
     /// non-expanded reference.
     static func isCursorAtCollapsedRightEdge(state: PromptInputState, expandedText: String) -> Bool {
-        guard !state.references.isEmpty else { return false }
+        let references = PasteReference.fitting(state.references, in: expandedText, buffers: state.buffers)
+        guard !references.isEmpty else { return false }
         let lines = TextLines.split(expandedText)
         let row = min(state.cursorRow, max(0, lines.count - 1))
         let col = min(state.cursorCol, lines[row].count)
         let offset = TextLines.offset(row: row, col: col, in: lines)
-        return state.references.contains { ref in
+        return references.contains { ref in
             !ref.isExpanded && (ref.start + ref.length) == offset
         }
     }
@@ -804,7 +866,8 @@ public struct PromptInput: TerminalView {
 
     /// Build a collapsed display projection from the expanded binding
     /// text and the live reference set. Each `isExpanded == false`
-    /// reference's range is replaced with a marker label.
+    /// reference's range is replaced with a marker label. A reference the
+    /// text no longer holds is left out (``PasteReference/fitting(_:in:buffers:)``).
     static func projectCollapsedDisplay(
         expandedText: String,
         references: [PasteReference],
@@ -812,9 +875,9 @@ public struct PromptInput: TerminalView {
         localizer: any PromptInputLocalizer = DefaultPromptInputLocalizer()
     ) -> CollapsedProjection {
         // Sort references by start so we can walk left-to-right and
-        // accumulate deltas. The "cursor snaps to edge" rule means
-        // references never overlap; sort is stable in that case.
-        let sortedRefs = references.sorted { $0.start < $1.start }
+        // accumulate deltas. Those that fit the text never overlap.
+        let sortedRefs = PasteReference.fitting(references, in: expandedText, buffers: buffers)
+            .sorted(by: PasteReference.precedes)
         guard !sortedRefs.isEmpty else {
             return CollapsedProjection(
                 displayText: expandedText,
@@ -1166,6 +1229,7 @@ public struct PromptInput: TerminalView {
         var st = state.get()
         var lines = TextLines.split(text.get())
         st.desiredColumn = nil
+        st.references = PasteReference.fitting(st.references, in: text.get(), buffers: st.buffers)
 
         st.cursorRow = min(st.cursorRow, lines.count - 1)
         st.cursorCol = min(st.cursorCol, lines[st.cursorRow].count)
@@ -1285,6 +1349,7 @@ public struct PromptInput: TerminalView {
         // Only a vertical move keeps the column it aimed for, for the next.
         let desiredColumn = st.desiredColumn
         st.desiredColumn = nil
+        st.references = PasteReference.fitting(st.references, in: content, buffers: st.buffers)
 
         // Clamp cursor
         st.cursorRow = min(st.cursorRow, lines.count - 1)
@@ -1294,7 +1359,7 @@ public struct PromptInput: TerminalView {
         /// cursor at its end.
         func recall(_ recalled: String, references: [PasteReference]) {
             text.set(recalled)
-            st.references = references
+            st.references = PasteReference.fitting(references, in: recalled, buffers: st.buffers)
             lines = TextLines.split(recalled)
             (st.cursorRow, st.cursorCol) = TextLines.position(of: recalled.count, in: lines)
         }
@@ -1343,8 +1408,13 @@ public struct PromptInput: TerminalView {
                 // brings the markers back with the text.
                 let submitted = content.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !submitted.isEmpty {
+                    let range = content.firstRange(of: submitted).map {
+                        let start = content.distance(from: content.startIndex, to: $0.lowerBound)
+                        return start..<(start + submitted.count)
+                    }
+                    let references = range.map { PasteReference.clipped(st.references, to: $0) } ?? []
                     st.history.insert(PromptInputHistoryEntry(text: submitted, buffers: st.buffers,
-                                                              references: st.references), at: 0)
+                                                              references: references), at: 0)
                     st.historyIndex = -1
                     st.savedInput = ""
                     st.savedReferences = []
