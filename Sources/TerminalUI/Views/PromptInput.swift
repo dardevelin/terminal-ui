@@ -181,7 +181,7 @@ public enum PasteMode: Equatable, Sendable {
             // `lines >= threshold` matches the design's "≥1 newline →
             // collapse" rule when default threshold = 2 (since a single
             // newline produces 2 lines).
-            let lineCount = payload.split(separator: "\n", omittingEmptySubsequences: false).count
+            let lineCount = TextLines.split(payload).count
             if lineCount >= lineThreshold { return true }
             if payload.count > charThreshold { return true }
             return false
@@ -375,16 +375,91 @@ public struct PasteReference: Identifiable, Equatable, Sendable {
     }
 }
 
+extension PasteReference {
+    /// Those of `references` whose paste `text` still holds where they say,
+    /// in the order given. The text is the app's to set and the references
+    /// stay behind in the state, so whatever reads one against the other
+    /// takes them from here: a marker over text that is gone would index
+    /// past the end, and one over text put in its place would hide it.
+    ///
+    /// Of two that overlap, the one that starts first is kept.
+    static func fitting(_ references: [PasteReference], in text: String,
+                        buffers: [PasteBuffer]) -> [PasteReference] {
+        guard !references.isEmpty else { return [] }
+        var kept: Set<Int> = []
+        var offset = 0
+        var index = text.startIndex
+        for position in references.indices.sorted(by: { precedes(references[$0], references[$1]) }) {
+            let reference = references[position]
+            guard reference.start >= offset, reference.length >= 0,
+                  let start = text.index(index, offsetBy: reference.start - offset, limitedBy: text.endIndex),
+                  let end = text.index(start, offsetBy: reference.length, limitedBy: text.endIndex),
+                  reference.stands(for: text[start..<end], buffers: buffers) else { continue }
+            kept.insert(position)
+            offset = reference.start + reference.length
+            index = end
+        }
+        return references.indices.filter(kept.contains).map { references[$0] }
+    }
+
+    /// Text order: an image, which has no length, comes before the paste
+    /// that starts where it stands.
+    static func precedes(_ first: PasteReference, _ second: PasteReference) -> Bool {
+        (first.start, first.length) < (second.start, second.length)
+    }
+
+    /// `references` into the characters `range` of the text they are over,
+    /// counted from its start: what a submitted prompt's trimmed text keeps
+    /// of them. A paste that reached into what was trimmed is shortened, and
+    /// one trimmed away whole is dropped.
+    static func clipped(_ references: [PasteReference], to range: Range<Int>) -> [PasteReference] {
+        references.compactMap { reference in
+            let clipped = (reference.start..<(reference.start + reference.length)).clamped(to: range)
+            guard !clipped.isEmpty || reference.length == 0 else { return nil }
+            var reference = reference
+            reference.start = clipped.lowerBound - range.lowerBound
+            reference.length = clipped.count
+            return reference
+        }
+    }
+
+    /// `references` where an edit that put `insertedCount` characters in
+    /// place of `replaced` leaves them, less those it took.
+    static func moved(_ references: [PasteReference], after replaced: Range<Int>,
+                      insertedCount: Int) -> [PasteReference] {
+        references.compactMap { reference in
+            TextEditingBuffer.range(reference.start..<(reference.start + reference.length),
+                                    after: replaced, insertedCount: insertedCount)
+                .map { moved in
+                    var reference = reference
+                    reference.start = moved.lowerBound
+                    return reference
+                }
+        }
+    }
+
+    /// Whether `slice` is this reference's paste. Whitespace at its ends may
+    /// be missing: submitting trims it from the text (see ``clipped(_:to:)``).
+    /// Its lines may end as the text's do, which is how a paste is put in.
+    /// An image, or a paste whose buffer is gone, has no text to compare.
+    private func stands(for slice: Substring, buffers: [PasteBuffer]) -> Bool {
+        guard case .text(let body)? = buffers.first(where: { $0.id == bufferID })?.content else { return true }
+        return slice == body || TextLines.split(slice.trimmingCharacters(in: .whitespacesAndNewlines))
+            == TextLines.split(body.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
 /// Snapshot of state suitable for storing in `history` so ↑-recall
 /// restores both the text and the reference set with original IDs.
 public struct PromptInputHistoryEntry: Equatable, Sendable {
-    /// The submitted text, exactly as it read at submit time (references
-    /// still collapsed to their markers).
+    /// The submitted text, trimmed as `onSubmit` received it, its pastes
+    /// in full.
     public let text: String
     /// The paste buffers referenced by this entry, preserved with their
     /// original IDs so recall re-links markers to content.
     public let buffers: [PasteBuffer]
-    /// The reference set live at submit time. Empty for plain-text entries.
+    /// The reference set live at submit time, its offsets into ``text``.
+    /// Empty for plain-text entries.
     public let references: [PasteReference]
 
     /// Creates a history entry. Buffer and reference sets default to empty
@@ -433,7 +508,9 @@ public struct PromptInputState: Equatable, Sendable {
     /// so it can be re-inserted. Indexed by `id`.
     public var buffers: [PasteBuffer] = []
     /// Live references in the current text. Empty when no paste has
-    /// happened yet (or all references were deleted).
+    /// happened yet (or all references were deleted). When the app sets the
+    /// text, one whose paste is no longer where it was is not drawn, and the
+    /// next key or paste drops it.
     public var references: [PasteReference] = []
     /// Monotonic counter for next-allocated buffer ID. Never rewound,
     /// even when buffers logically disappear from the active set.
@@ -499,7 +576,8 @@ public struct PromptInputState: Equatable, Sendable {
 public struct PromptInput: TerminalView {
     /// The buffer, always in *expanded* form — collapsed paste markers are
     /// purely a display concern, so `onSubmit`, history, and any other
-    /// reader of this binding see the full pasted text.
+    /// reader of this binding see the full pasted text. Its lines may end in
+    /// LF or CRLF; a line break typed or pasted takes the ending of the first.
     public let text: Binding<String>
     /// Cursor, scroll, history, and paste buffers — see ``PromptInputState``.
     public let state: Binding<PromptInputState>
@@ -723,12 +801,13 @@ public struct PromptInput: TerminalView {
     /// matches it against `ref.start + ref.length` for any
     /// non-expanded reference.
     static func isCursorAtCollapsedRightEdge(state: PromptInputState, expandedText: String) -> Bool {
-        guard !state.references.isEmpty else { return false }
+        let references = PasteReference.fitting(state.references, in: expandedText, buffers: state.buffers)
+        guard !references.isEmpty else { return false }
         let lines = TextLines.split(expandedText)
         let row = min(state.cursorRow, max(0, lines.count - 1))
         let col = min(state.cursorCol, lines[row].count)
         let offset = TextLines.offset(row: row, col: col, in: lines)
-        return state.references.contains { ref in
+        return references.contains { ref in
             !ref.isExpanded && (ref.start + ref.length) == offset
         }
     }
@@ -804,7 +883,8 @@ public struct PromptInput: TerminalView {
 
     /// Build a collapsed display projection from the expanded binding
     /// text and the live reference set. Each `isExpanded == false`
-    /// reference's range is replaced with a marker label.
+    /// reference's range is replaced with a marker label. A reference the
+    /// text no longer holds is left out (``PasteReference/fitting(_:in:buffers:)``).
     static func projectCollapsedDisplay(
         expandedText: String,
         references: [PasteReference],
@@ -812,9 +892,9 @@ public struct PromptInput: TerminalView {
         localizer: any PromptInputLocalizer = DefaultPromptInputLocalizer()
     ) -> CollapsedProjection {
         // Sort references by start so we can walk left-to-right and
-        // accumulate deltas. The "cursor snaps to edge" rule means
-        // references never overlap; sort is stable in that case.
-        let sortedRefs = references.sorted { $0.start < $1.start }
+        // accumulate deltas. Those that fit the text never overlap.
+        let sortedRefs = PasteReference.fitting(references, in: expandedText, buffers: buffers)
+            .sorted(by: PasteReference.precedes)
         guard !sortedRefs.isEmpty else {
             return CollapsedProjection(
                 displayText: expandedText,
@@ -885,7 +965,7 @@ public struct PromptInput: TerminalView {
         }
         switch buffer.content {
         case .text(let body):
-            let lineCount = body.split(separator: "\n", omittingEmptySubsequences: false).count
+            let lineCount = TextLines.split(body).count
             if lineCount > 1 {
                 return localizer.textMarker(id: ref.id, lineCount: lineCount)
             }
@@ -1164,21 +1244,15 @@ public struct PromptInput: TerminalView {
             .replacingOccurrences(of: "\r", with: "\n")
 
         var st = state.get()
-        var lines = TextLines.split(text.get())
+        let content = text.get()
+        let lines = TextLines.split(content)
         st.desiredColumn = nil
+        st.references = PasteReference.fitting(st.references, in: content, buffers: st.buffers)
 
         st.cursorRow = min(st.cursorRow, lines.count - 1)
         st.cursorCol = min(st.cursorCol, lines[st.cursorRow].count)
 
-        // Compute the absolute character offset of the cursor in the
-        // joined text. Each row contributes `count + 1` (the `+1` is
-        // the joining `\n`); the final row contributes its `count`
-        // alone.
-        var insertOffset = 0
-        for r in 0..<st.cursorRow {
-            insertOffset += lines[r].count + 1
-        }
-        insertOffset += st.cursorCol
+        let insertOffset = TextLines.offset(row: st.cursorRow, col: st.cursorCol, in: lines)
 
         // "Paste again to expand" — cursor at the right edge of a
         // collapsed reference + same content hash → flip that
@@ -1196,45 +1270,23 @@ public struct PromptInput: TerminalView {
             let range = st.references[adjacentIdx]
             let endOffset = range.start + range.length
             (st.cursorRow, st.cursorCol) = TextLines.position(of: endOffset, in: lines)
-            adjustScroll(&st, text: TextLines.join(lines), maxVisibleLines: maxVisibleLines,
+            adjustScroll(&st, text: content, maxVisibleLines: maxVisibleLines,
                          wrapWidth: wrapWidth, localizer: localizer)
             state.set(st)
             return
         }
 
-        // Splice: insert the EXPANDED payload into the binding.
-        let segments = normalised.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let row = lines[st.cursorRow]
-        let splitAt = row.index(row.startIndex, offsetBy: st.cursorCol)
-        let before = String(row[row.startIndex..<splitAt])
-        let after = String(row[splitAt..<row.endIndex])
-
-        if segments.count == 1 {
-            lines[st.cursorRow] = before + segments[0] + after
-            st.cursorCol = before.count + segments[0].count
-        } else {
-            lines[st.cursorRow] = before + segments[0]
-            var insertAt = st.cursorRow + 1
-            for segment in segments[1..<(segments.count - 1)] {
-                lines.insert(segment, at: insertAt)
-                insertAt += 1
-            }
-            let lastSegment = segments[segments.count - 1]
-            lines.insert(lastSegment + after, at: insertAt)
-            st.cursorRow = insertAt
-            st.cursorCol = lastSegment.count
-        }
-
-        // Shift any existing reference whose range starts at or after
-        // the insertion point. References that ENCLOSE the insertion
-        // point would be split, which is unsupported: the cursor snaps
-        // to edges, so insertion inside a reference can't happen.
+        // Splice: insert the EXPANDED payload into the binding, its line
+        // breaks written as the text's own. Existing references after it
+        // move along; the cursor snaps to a collapsed one's edges, so a
+        // paste never lands inside it.
         let insertedLength = normalised.count
-        for i in 0..<st.references.count {
-            if st.references[i].start >= insertOffset {
-                st.references[i].start += insertedLength
-            }
-        }
+        var buffer = TextEditingBuffer(text: Array(content), cursor: insertOffset)
+        _ = buffer.insert(Array(normalised))
+        st.references = PasteReference.moved(st.references, after: insertOffset..<insertOffset,
+                                             insertedCount: insertedLength)
+        let edited = String(buffer.text)
+        (st.cursorRow, st.cursorCol) = TextLines.position(of: buffer.cursor, in: TextLines.split(edited))
 
         // Register a buffer + reference if the mode says collapse.
         if pasteMode.shouldCollapse(normalised) {
@@ -1259,8 +1311,8 @@ public struct PromptInput: TerminalView {
         }
 
         st.historyIndex = -1
-        text.set(TextLines.join(lines))
-        adjustScroll(&st, text: TextLines.join(lines), maxVisibleLines: maxVisibleLines,
+        text.set(edited)
+        adjustScroll(&st, text: edited, maxVisibleLines: maxVisibleLines,
                      wrapWidth: wrapWidth, localizer: localizer)
         state.set(st)
     }
@@ -1281,10 +1333,13 @@ public struct PromptInput: TerminalView {
     ) -> KeyEventResult {
         let content = text.get()
         var st = state.get()
-        var lines = TextLines.split(content)
+        let lines = TextLines.split(content)
+        // The text as this key leaves it.
+        var draft = content
         // Only a vertical move keeps the column it aimed for, for the next.
         let desiredColumn = st.desiredColumn
         st.desiredColumn = nil
+        st.references = PasteReference.fitting(st.references, in: content, buffers: st.buffers)
 
         // Clamp cursor
         st.cursorRow = min(st.cursorRow, lines.count - 1)
@@ -1294,9 +1349,9 @@ public struct PromptInput: TerminalView {
         /// cursor at its end.
         func recall(_ recalled: String, references: [PasteReference]) {
             text.set(recalled)
-            st.references = references
-            lines = TextLines.split(recalled)
-            (st.cursorRow, st.cursorCol) = TextLines.position(of: recalled.count, in: lines)
+            draft = recalled
+            st.references = PasteReference.fitting(references, in: recalled, buffers: st.buffers)
+            (st.cursorRow, st.cursorCol) = TextLines.position(of: recalled.count, in: TextLines.split(recalled))
         }
 
         /// Performs a buffer command on the prompt's text. A collapsed marker
@@ -1315,21 +1370,12 @@ public struct PromptInput: TerminalView {
                 break
             case .edited(let replaced, let insertedCount):
                 // The buffers stay in the pool; only the references go.
-                st.references = st.references.compactMap { reference in
-                    TextEditingBuffer.range(reference.start..<(reference.start + reference.length),
-                                            after: replaced, insertedCount: insertedCount)
-                        .map { moved in
-                            var reference = reference
-                            reference.start = moved.lowerBound
-                            return reference
-                        }
-                }
+                st.references = PasteReference.moved(st.references, after: replaced, insertedCount: insertedCount)
                 st.historyIndex = -1
-                let edited = String(buffer.text)
-                lines = TextLines.split(edited)
-                text.set(edited)
+                draft = String(buffer.text)
+                text.set(draft)
             }
-            (st.cursorRow, st.cursorCol) = TextLines.position(of: buffer.cursor, in: lines)
+            (st.cursorRow, st.cursorCol) = TextLines.position(of: buffer.cursor, in: TextLines.split(draft))
             return .handled
         }
 
@@ -1343,13 +1389,19 @@ public struct PromptInput: TerminalView {
                 // brings the markers back with the text.
                 let submitted = content.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !submitted.isEmpty {
+                    let range = content.firstRange(of: submitted).map {
+                        let start = content.distance(from: content.startIndex, to: $0.lowerBound)
+                        return start..<(start + submitted.count)
+                    }
+                    let references = range.map { PasteReference.clipped(st.references, to: $0) } ?? []
                     st.history.insert(PromptInputHistoryEntry(text: submitted, buffers: st.buffers,
-                                                              references: st.references), at: 0)
+                                                              references: references), at: 0)
                     st.historyIndex = -1
                     st.savedInput = ""
                     st.savedReferences = []
                     onSubmit?(submitted)
                     text.set("")
+                    draft = ""
                     st.cursorRow = 0
                     st.cursorCol = 0
                     st.scrollDisplayRow = 0
@@ -1408,7 +1460,7 @@ public struct PromptInput: TerminalView {
         }
         // Otherwise a chord no command claims, which bubbles to the parent.
         guard let result else { return .ignored }
-        adjustScroll(&st, text: TextLines.join(lines), maxVisibleLines: maxVisibleLines,
+        adjustScroll(&st, text: draft, maxVisibleLines: maxVisibleLines,
                      wrapWidth: wrapWidth, localizer: localizer)
         state.set(st)
         return result

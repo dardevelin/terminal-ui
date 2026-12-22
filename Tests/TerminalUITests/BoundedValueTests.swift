@@ -93,4 +93,11 @@ struct BoundedValueModelTests {
             #expect(!text.contains("e"), "\(value) formatted as \(text)")
         }
     }
+
+    @Test("a value past the largest integer is written, not trapped on")
+    func formatsHugeValues() {
+        #expect(BoundedValueScale.format(1e19) == "10000000000000000000")
+        #expect(BoundedValueScale.format(-1e19) == "-10000000000000000000")
+        #expect(BoundedValueScale.format(Double.infinity) == "inf")
+    }
 }

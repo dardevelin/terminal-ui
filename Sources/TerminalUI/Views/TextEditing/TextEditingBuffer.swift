@@ -7,7 +7,18 @@ struct TextEditingBuffer: Equatable {
     /// Ranges an edit takes whole or leaves alone, and the cursor never
     /// stops inside: PromptInput's collapsed paste markers, which stand for
     /// text the user never sees. Edits keep them in step with the text.
-    var atomicRanges: [Range<Int>] = []
+    var atomicRanges: [Range<Int>]
+    /// The line break put in by an edit: the first the text had, or "\n"
+    /// when it had none. Every break already there is left as it is, so an
+    /// edit to a file with CRLF endings changes only what it touches.
+    private let lineBreak: Character
+
+    init(text: [Character], cursor: Int, atomicRanges: [Range<Int>] = []) {
+        self.text = text
+        self.cursor = cursor
+        self.atomicRanges = atomicRanges
+        lineBreak = text.first(where: TextLines.isBreak) ?? "\n"
+    }
 }
 
 /// What a command did to a ``TextEditingBuffer``.
@@ -30,8 +41,6 @@ enum TextEditResult: Equatable {
 }
 
 extension TextEditingBuffer {
-    private static let lineBreak: Character = "\n"
-
     mutating func perform(_ command: TextEditCommand, killBuffer: KillBuffer) -> TextEditResult {
         switch command {
         case .moveBackward:
@@ -69,19 +78,20 @@ extension TextEditingBuffer {
         case .yank:
             return insert(killBuffer.lastKill)
         case .insertNewline:
-            return insert([Self.lineBreak])
+            return insert([lineBreak])
         default:
             return .unsupported
         }
     }
 
     /// Inserts `characters` at the cursor and moves the cursor past them —
-    /// typing, a yank, a line break: one path, so whatever an input keeps
-    /// over its text moves with it.
+    /// typing, a yank, a paste, a line break: one path, so whatever an input
+    /// keeps over its text moves with it. Line breaks among them take the
+    /// text's own ending, whatever text they were copied from.
     mutating func insert(_ characters: [Character]) -> TextEditResult {
         guard !characters.isEmpty else { return .unchanged }
         let replaced = cursor..<cursor
-        text.insert(contentsOf: characters, at: cursor)
+        text.insert(contentsOf: characters.map { TextLines.isBreak($0) ? lineBreak : $0 }, at: cursor)
         cursor += characters.count
         keepAtomicRanges(after: replaced, insertedCount: characters.count)
         return .edited(replaced: replaced, insertedCount: characters.count)
@@ -111,7 +121,8 @@ extension TextEditingBuffer {
 
     /// Removes `range`, widened to take whole any atomic range it touches,
     /// and leaves the cursor where it began. A kill keeps what it took.
-    private mutating func delete(_ range: Range<Int>, killBuffer: KillBuffer?) -> TextEditResult {
+    @discardableResult
+    mutating func delete(_ range: Range<Int>, killBuffer: KillBuffer? = nil) -> TextEditResult {
         let widened = atomicRanges.reduce(range) { range, atomic in
             atomic.overlaps(range)
                 ? min(range.lowerBound, atomic.lowerBound)..<max(range.upperBound, atomic.upperBound)
@@ -132,11 +143,11 @@ extension TextEditingBuffer {
     }
 
     private func lineStart(of offset: Int) -> Int {
-        text[..<offset].lastIndex(of: Self.lineBreak).map { $0 + 1 } ?? 0
+        text[..<offset].lastIndex(where: TextLines.isBreak).map { $0 + 1 } ?? 0
     }
 
     private func lineEnd(of offset: Int) -> Int {
-        text[offset...].firstIndex(of: Self.lineBreak) ?? text.count
+        text[offset...].firstIndex(where: TextLines.isBreak) ?? text.count
     }
 
     /// Emacs's `forward-word`: past anything that is not a word character,
@@ -171,24 +182,28 @@ extension TextEditingBuffer {
     }
 }
 
-/// Text held as lines, as TextArea and PromptInput keep it, against the one
-/// string the editing commands see: a line break is one character between
-/// two lines.
+/// Text as lines, as it is drawn and as TextArea and PromptInput place their
+/// cursors in it, against the one string the editing commands see: a line
+/// break is one character between two lines.
 enum TextLines {
+    /// Whether `character` ends a line. A CRLF is one character (UAX #29
+    /// GB3), equal to neither of its halves, so it is asked for by name, as
+    /// the renderer does; split on "\n" alone, a CRLF text was one line that
+    /// drew as several.
+    static func isBreak(_ character: Character) -> Bool {
+        character == "\n" || character == "\r\n"
+    }
+
     static func split(_ text: String) -> [String] {
-        text.isEmpty ? [""] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        text.split(omittingEmptySubsequences: false, whereSeparator: isBreak).map(String.init)
     }
 
-    static func join(_ lines: [String]) -> String {
-        lines.joined(separator: "\n")
-    }
-
-    /// The offset of `row`, `col` into the joined text.
+    /// The offset of `row`, `col` into the text.
     static func offset(row: Int, col: Int, in lines: [String]) -> Int {
         lines.prefix(row).reduce(0) { $0 + $1.count + 1 } + col
     }
 
-    /// The row and column of `offset` into the joined text; past its end,
+    /// The row and column of `offset` into the text; past its end,
     /// the end.
     static func position(of offset: Int, in lines: [String]) -> (row: Int, col: Int) {
         var remaining = offset

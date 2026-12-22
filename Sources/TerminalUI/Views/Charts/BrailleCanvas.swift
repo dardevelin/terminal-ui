@@ -12,7 +12,8 @@ import Glibc
 /// plotting resolution a text terminal offers. Primitives cover dots,
 /// Bresenham lines, quadratic/cubic beziers, circles, and filled rects,
 /// all in *dot* coordinates with origin at the top-left; out-of-bounds
-/// writes are silently clipped.
+/// writes are silently clipped, and a curve with a coordinate that is not a
+/// finite number draws nothing.
 ///
 /// `BrailleCanvas` is not a view: it renders to a multi-line `String`
 /// that you wrap in ``Text`` to place in the tree. ``Sparkline`` is this
@@ -104,6 +105,15 @@ public struct BrailleCanvas {
         }
     }
 
+    /// How far from the origin a curve is followed, in dots: far past any
+    /// terminal, and near enough that a line out to it is soon walked.
+    private static let farthestDot = 1_000_000.0
+
+    /// The dot nearest a curve's coordinate.
+    private static func dot(_ coordinate: Double) -> Int {
+        Int(max(-farthestDot, min(farthestDot, coordinate)).rounded())
+    }
+
     /// Draw a quadratic bezier curve (3 control points).
     public mutating func quadraticBezier(
         x0: Double, y0: Double,
@@ -111,14 +121,15 @@ public struct BrailleCanvas {
         x1: Double, y1: Double,
         steps: Int = 50
     ) {
-        var prevX = Int(x0), prevY = Int(y0)
+        guard [x0, y0, cx, cy, x1, y1].allSatisfy(\.isFinite) else { return }
+        var prevX = Self.dot(x0.rounded(.towardZero)), prevY = Self.dot(y0.rounded(.towardZero))
         for i in 1...steps {
             let t = Double(i) / Double(steps)
             let u = 1.0 - t
             let px = u * u * x0 + 2 * u * t * cx + t * t * x1
             let py = u * u * y0 + 2 * u * t * cy + t * t * y1
-            let ix = Int(px.rounded())
-            let iy = Int(py.rounded())
+            let ix = Self.dot(px)
+            let iy = Self.dot(py)
             line(x0: prevX, y0: prevY, x1: ix, y1: iy)
             prevX = ix
             prevY = iy
@@ -133,14 +144,15 @@ public struct BrailleCanvas {
         x1: Double, y1: Double,
         steps: Int = 80
     ) {
-        var prevX = Int(x0), prevY = Int(y0)
+        guard [x0, y0, cx0, cy0, cx1, cy1, x1, y1].allSatisfy(\.isFinite) else { return }
+        var prevX = Self.dot(x0.rounded(.towardZero)), prevY = Self.dot(y0.rounded(.towardZero))
         for i in 1...steps {
             let t = Double(i) / Double(steps)
             let u = 1.0 - t
             let px = u*u*u*x0 + 3*u*u*t*cx0 + 3*u*t*t*cx1 + t*t*t*x1
             let py = u*u*u*y0 + 3*u*u*t*cy0 + 3*u*t*t*cy1 + t*t*t*y1
-            let ix = Int(px.rounded())
-            let iy = Int(py.rounded())
+            let ix = Self.dot(px)
+            let iy = Self.dot(py)
             line(x0: prevX, y0: prevY, x1: ix, y1: iy)
             prevX = ix
             prevY = iy

@@ -10,7 +10,9 @@
 /// tick. To compare labeled categories, use ``BarChart``; for a 2D grid,
 /// ``HeatMap``. By default the value range auto-scales to the data's
 /// min/max each frame — pin `min:`/`max:` for a stable axis on live data,
-/// otherwise the chart visibly re-normalizes as samples arrive.
+/// otherwise the chart visibly re-normalizes as samples arrive. A sample
+/// past the range is drawn at its nearer edge, and NaN — a sample missing —
+/// leaves a gap in the line.
 ///
 /// ```swift
 /// // A rolling CPU gauge, as the ComponentsDemo wires it:
@@ -78,36 +80,28 @@ public struct Sparkline: TerminalView {
         let dotW = canvas.dotWidth
         let dotH = canvas.dotHeight
 
-        let lo = minValue ?? (data.min() ?? 0)
-        let hi = maxValue ?? (data.max() ?? 1)
-        let range = hi - lo > 0 ? hi - lo : 1.0
+        let scale = ChartScale(data, low: minValue, high: maxValue)
 
-        // Map data points to dot coordinates
+        // Map data points to dot coordinates, joining each to the one before
+        // it unless that one is missing.
         let pointCount = data.count
-        var points: [(Int, Int)] = []
+        var previous: (x: Int, y: Int)?
 
         for (i, value) in data.enumerated() {
+            guard let position = scale.position(of: value) else {
+                previous = nil
+                continue
+            }
             let x = pointCount > 1
                 ? Int(Double(i) / Double(pointCount - 1) * Double(dotW - 1))
                 : dotW / 2
-            let normalized = (value - lo) / range
-            let y = dotH - 1 - Int(normalized * Double(dotH - 1))
-            points.append((x, y))
-        }
-
-        // Draw lines between consecutive points
-        for i in 1..<points.count {
-            canvas.line(x0: points[i-1].0, y0: points[i-1].1,
-                        x1: points[i].0, y1: points[i].1)
-        }
-
-        // Fill below the line if requested
-        if filled {
-            for (px, py) in points {
-                for y in py..<dotH {
-                    canvas.set(x: px, y: y)
-                }
+            let y = dotH - 1 - Int(position * Double(dotH - 1))
+            let start = previous ?? (x, y)
+            canvas.line(x0: start.x, y0: start.y, x1: x, y1: y)
+            if filled {
+                canvas.fillRect(x: x, y: y, width: 1, height: dotH - y)
             }
+            previous = (x, y)
         }
 
         return canvas.render()

@@ -6,7 +6,8 @@
 /// style every cell is a full block (`█`) and only the color varies;
 /// `.shade` varies the glyph too (` ░▒▓█`), which keeps the ramp legible
 /// on monochrome terminals. Values normalize against the grid's min/max
-/// unless `min:`/`max:` pin the scale.
+/// unless `min:`/`max:` pin the scale. A value past the scale takes the
+/// ramp's nearer end, and NaN — no value — leaves its cell blank.
 ///
 /// The dense-grid chart: contribution calendars, per-hour activity
 /// matrices, correlation grids. For a single series over time, use
@@ -93,20 +94,18 @@ public struct HeatMap: TerminalView {
     /// `body`; `renderPlain()` remains for callers that want the flat text.
     func renderSpans() -> [TextSpan] {
         guard !data.isEmpty else { return [] }
-        let allValues = data.flatMap { $0 }
-        let lo = minValue ?? (allValues.min() ?? 0)
-        let hi = maxValue ?? (allValues.max() ?? 1)
-        let range = hi - lo > 0 ? hi - lo : 1.0
+        let scale = ChartScale(data.flatMap { $0 }, low: minValue, high: maxValue)
 
         var spans: [TextSpan] = []
         spans.reserveCapacity(data.reduce(0) { $0 + $1.count } + data.count)
         for (rowIndex, row) in data.enumerated() {
             if rowIndex > 0 { spans.append(TextSpan("\n")) }
             for value in row {
-                let normalized = (value - lo) / range
-                let char = shadeChar(normalized)
-                let color = colorForValue(normalized)
-                spans.append(TextSpan(String(char), foreground: color))
+                guard let position = scale.position(of: value) else {
+                    spans.append(TextSpan(" "))
+                    continue
+                }
+                spans.append(TextSpan(String(shadeChar(position)), foreground: colorForValue(position)))
             }
         }
         return spans
@@ -117,21 +116,10 @@ public struct HeatMap: TerminalView {
     func renderPlain() -> String {
         guard !data.isEmpty else { return "" }
 
-        let allValues = data.flatMap { $0 }
-        let lo = minValue ?? (allValues.min() ?? 0)
-        let hi = maxValue ?? (allValues.max() ?? 1)
-        let range = hi - lo > 0 ? hi - lo : 1.0
-
-        var lines: [String] = []
-        for row in data {
-            var line = ""
-            for value in row {
-                let normalized = (value - lo) / range
-                line.append(shadeChar(normalized))
-            }
-            lines.append(line)
-        }
-        return lines.joined(separator: "\n")
+        let scale = ChartScale(data.flatMap { $0 }, low: minValue, high: maxValue)
+        return data.map { row in
+            String(row.map { scale.position(of: $0).map(shadeChar) ?? " " })
+        }.joined(separator: "\n")
     }
 
     func shadeChar(_ normalized: Double) -> Character {

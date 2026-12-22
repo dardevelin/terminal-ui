@@ -45,7 +45,7 @@ public struct CodeView: TerminalView {
     ///     ``Theme``'s ``Theme/syntax``.
     public init(_ code: String, language: String? = nil, lineNumbers: Bool = false,
                 firstLineNumber: Int = 1, theme: SyntaxTheme? = nil) {
-        var lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var lines = TextLines.split(code)
         if lines.count > 1, lines.last == "" { lines.removeLast() }
         self.lines = lines
         self.language = language

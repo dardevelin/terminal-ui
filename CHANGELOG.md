@@ -82,6 +82,63 @@ All notable changes to TerminalUI are documented here. Format based on
   with a name no step has, or a script with no cases, reported 0/0 and
   success. CI's workflows now state that their token only reads, and in the
   documentation workflow only the deploying job may write.
+||||||| 981d65e
+- **A `TextArea` whose text the app replaced no longer crashes on its old
+  selection.** A selection over several rows, kept in the state while the
+  app cleared the text or loaded a shorter file, made the next key or paste
+  that replaced it index past the last line. The cursor and the selection
+  are now both brought into the text wherever they are read against it:
+  drawing, keys, paste, undo and redo. What is left of a selection is still
+  selected, and a position below the last line is the end of the text.
+- **A `PromptInput` draws a paste marker only over the paste it stands
+  for.** An app that cleared or shortened the text while the prompt's state
+  held a marker crashed the next frame, and one that put other text there
+  had it hidden behind the old marker. A marker whose paste the text no
+  longer holds is not drawn, and the next key or paste drops it from the
+  state. History keeps the submitted text trimmed, as before, and now moves
+  its markers with it: recalling a prompt that began with spaces drew the
+  marker over the wrong characters, and one whose paste ended in a newline
+  could crash. A paste trimmed away whole leaves no marker.
+- **A chart draws values off its scale instead of crashing on them.** A
+  negative bar in a `BarChart`, a NaN or infinite sample in a `Sparkline`
+  and a value below a `HeatMap`'s pinned minimum each stopped the app. All
+  three now keep one rule: a value past an end of the scale, infinity
+  included, is drawn at that end, and NaN is not drawn — a bar with no
+  length, a gap in the line, a blank cell. Neither NaN nor infinity
+  stretches a scale taken from the data. So a bar past `maxValue` fills its
+  column rather than running over its value, a sparkline past a pinned
+  `min:` or `max:` follows the edge rather than leaving the chart, a lone
+  sample is a dot, and a negative value past a thousand is shortened as a
+  positive one is. A `BrailleCanvas` curve with a coordinate that is not a
+  finite number draws nothing, and one that runs far off the canvas no
+  longer crashes. A `Slider`, `Stepper` or `Gauge` writes a value too large
+  for an `Int`.
+- **Markdown keeps every character of a list indented with tabs.** An
+  item's indent is counted in columns, a tab as four, and was then cut from
+  the line in characters, so `- a`, `⇥- b`, `⇥continued` lost the c of
+  "continued" and `⇥- b` alone lost its text. A source indented with tabs
+  now parses as the same one indented with four spaces each. A code fence's
+  own indent is taken from the lines it holds, as CommonMark has it.
+- **A line that starts with a very long number is text, not a crash.** An
+  ordered list marker has at most nine digits, as in CommonMark, so
+  `9223372036854775807. x` is a paragraph. `MarkdownView(blocks:)` also
+  draws a list an app starts at the last integer, or at a negative number.
+- **Text with CRLF line endings is edited, numbered and compared by the
+  lines it is drawn in.** `TextArea`, `PromptInput`, `CodeView` and
+  `DiffEngine` took a CRLF text for one long line while it drew as several,
+  so the caret moved through the wrong rows, `CodeView` numbered one line
+  and a diff marked everything changed. An edit now leaves every line
+  ending it does not touch as it is, in a file that mixes them too, and a
+  line break typed, pasted or yanked takes the ending of the text's first,
+  LF when it has none. A diff leaves the endings out: two texts that differ
+  only in them have no changed lines.
+- **`HunkDiffView` keeps its cursor in view.** Its window is counted in
+  rows and its cursor in lines, and the two were compared as they stood, so
+  the cursor went below the window by a row for each `@@` header above it.
+  A hunk's first line now brings its header with it, the diff's first
+  header included, which scrolling back up did not show. A diff that shrank
+  while scrolled shows its last lines, the cursor on the last, where it said
+  "(no hunks)".
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

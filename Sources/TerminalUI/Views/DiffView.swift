@@ -78,11 +78,11 @@ public enum DiffEngine {
         case lcs
     }
 
-    /// Compute diff lines from two multi-line strings.
+    /// Compute diff lines from two multi-line strings. A line ends at LF or
+    /// CRLF, and its ending is not part of it: two texts that differ only in
+    /// their line endings have no changed lines.
     public static func diff(original: String, modified: String, algorithm: Algorithm = .myers) -> [DiffLine] {
-        let oldLines = original.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let newLines = modified.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        return diff(oldLines: oldLines, newLines: newLines, algorithm: algorithm)
+        diff(oldLines: TextLines.split(original), newLines: TextLines.split(modified), algorithm: algorithm)
     }
 
     /// Compute diff lines from two arrays of strings.

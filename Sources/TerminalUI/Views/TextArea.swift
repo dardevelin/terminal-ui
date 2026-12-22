@@ -77,16 +77,29 @@ public struct TextAreaState: Equatable, Sendable {
         // undoStack intentionally excluded — equality compares the
         // visible editor state, not the history depth.
     }
+
+    /// This state with its cursor and selection brought into `lines`. The app
+    /// may have replaced the text since they were set, so whatever reads them
+    /// against the text reads them from here.
+    func fitted(to lines: [String]) -> TextAreaState {
+        var fitted = self
+        fitted.cursor = TextArea.clampCursor(cursor, lines: lines)
+        fitted.selection = selection.map {
+            TextAreaSelection(start: TextArea.clampCursor($0.start, lines: lines),
+                              end: TextArea.clampCursor($0.end, lines: lines))
+        }
+        return fitted
+    }
 }
 
 /// Row/column position within a TextArea document.
 ///
-/// Coordinates are *logical*: `row` indexes the `\n`-split lines and `col`
+/// Coordinates are *logical*: `row` indexes the document's lines and `col`
 /// counts characters into that line — soft-wrap display rows are a
 /// rendering concern and never appear here. `col == line.count` is the
 /// valid "after the last character" insertion point.
 public struct TextAreaCursor: Equatable, Sendable {
-    /// Index into the document's `\n`-split lines.
+    /// Index into the document's lines.
     public var row: Int
     /// Character offset within the line, `0...line.count`.
     public var col: Int
@@ -151,7 +164,7 @@ public enum TextAreaArrowMode: Sendable, Equatable {
 /// A multi-line text editor with cursor positioning, selection, scrolling,
 /// and bounded undo.
 ///
-/// Renders a viewport over a `\n`-delimited document: a block cursor while
+/// Renders a viewport over a document of LF or CRLF lines: a block cursor while
 /// the editor holds focus, the selection on a highlighted background,
 /// vim-style `~` markers past the last line, and an optional line-number
 /// gutter, all in ``Theme`` roles. Long logical lines soft-wrap at the
@@ -183,9 +196,12 @@ public enum TextAreaArrowMode: Sendable, Equatable {
 ///          lineNumbers: true, visibleHeight: 6)
 /// ```
 public struct TextArea: TerminalView {
-    /// The document, joined with `\n`. Every edit writes back through this
+    /// The document, its lines ended by LF or CRLF. An edit leaves the line
+    /// endings it does not touch as they are, and a line break typed or
+    /// pasted takes the document's first. Every edit writes back through this
     /// binding, so external mutation (load a file, apply a patch) is just a
-    /// set — the editor re-clamps its cursor to the new content.
+    /// set — the editor brings its cursor and selection back into the new
+    /// content.
     public let text: Binding<String>
     /// Cursor, scroll, selection, and undo state — see ``TextAreaState``:
     /// the binding the editor was given, or its own state when it was given
@@ -354,7 +370,10 @@ public struct TextArea: TerminalView {
         let content = text.get()
         let editorState = state.get()
         let lines = TextLines.split(content)
-        let cursor = Self.clampCursor(editorState.cursor, lines: lines)
+        // Drawn from the fitted state, which is not written back: an app that
+        // swaps documents and back finds the cursor where it was.
+        let fitted = editorState.fitted(to: lines)
+        let cursor = fitted.cursor
         let wrapWidth = effectiveWrapWidth(containerWidth: containerWidth, totalLines: lines.count)
         // when arrow mode is `.display`, scroll is
         // display-row-keyed so wrapped chunks of an earlier line
@@ -406,7 +425,7 @@ public struct TextArea: TerminalView {
         let rows = TextAreaRows(
             lines: lines,
             cursor: cursor,
-            selection: editorState.selection,
+            selection: fitted.selection,
             firstLine: first.line,
             rowsHiddenAbove: first.row,
             visibleHeight: visibleHeight,
@@ -466,10 +485,10 @@ public struct TextArea: TerminalView {
             }
     }
 
-    /// Insert a bracketed-paste payload at the cursor, splitting on
-    /// `\n` so embedded newlines become real logical-row breaks.
+    /// Insert a bracketed-paste payload at the cursor, its line breaks
+    /// written as the document's own.
     /// Selection (if any) is replaced first, matching the type-a-char
-    /// path. Cursor lands at the end of the last inserted segment.
+    /// path. Cursor lands at the end of the inserted text.
     /// Scroll is re-clamped so the new cursor row is in view.
     static func handlePaste(_ payload: String,
                             text: Binding<String>,
@@ -481,61 +500,62 @@ public struct TextArea: TerminalView {
         // sources splits on the same `\n` boundary as native input.
         let normalised = payload.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-        let segments = normalised.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 
-        var editorState = state.get()
-        var lines = TextLines.split(text.get())
-        var cursor = clampCursor(editorState.cursor, lines: lines)
+        let content = text.get()
+        let lines = TextLines.split(content)
+        var editorState = state.get().fitted(to: lines)
 
         // Snapshot pre-paste state for undo. Pastes are atomic edits —
         // a single Ctrl+Z reverts the whole inserted block.
         editorState.undoStack.push(TextAreaSnapshot(
-            text: text.get(),
+            text: content,
             cursor: editorState.cursor,
             selection: editorState.selection
         ))
 
-        if let sel = editorState.selection, !sel.isEmpty {
-            deleteSelection(lines: &lines, selection: sel, cursor: &cursor)
-            editorState.selection = nil
+        var buffer = editingBuffer(content, lines: lines, cursor: editorState.cursor)
+        if let selection = editorState.selection {
+            buffer.delete(range(of: selection, in: lines))
         }
+        _ = buffer.insert(Array(normalised))
+        commit(buffer, text: text, state: state, editorState: &editorState, visibleHeight: visibleHeight)
+    }
 
-        // Splice: first segment merges into current row at the cursor;
-        // remaining segments become new rows below. Tail of the
-        // original row latches onto the LAST inserted segment so the
-        // post-cursor content stays contiguous after paste.
-        let row = lines[cursor.row]
-        let splitAt = row.index(row.startIndex, offsetBy: min(cursor.col, row.count))
-        let before = String(row[row.startIndex..<splitAt])
-        let after = String(row[splitAt..<row.endIndex])
+    // MARK: - Editing Buffer
 
-        if segments.count == 1 {
-            lines[cursor.row] = before + segments[0] + after
-            cursor.col = before.count + segments[0].count
-        } else {
-            // Multi-segment paste: replace current row with `before +
-            // first`, then insert middle segments as standalone rows,
-            // then a final row of `last + after`.
-            lines[cursor.row] = before + segments[0]
-            var insertAt = cursor.row + 1
-            for segment in segments[1..<(segments.count - 1)] {
-                lines.insert(segment, at: insertAt)
-                insertAt += 1
-            }
-            let lastSegment = segments[segments.count - 1]
-            lines.insert(lastSegment + after, at: insertAt)
-            cursor.row = insertAt
-            cursor.col = lastSegment.count
-        }
+    /// `content`, whose lines are `lines`, as the shared editing commands
+    /// see it. Every edit is made here, on the text itself rather than on
+    /// its lines, so the line endings it does not touch are kept.
+    private static func editingBuffer(_ content: String, lines: [String],
+                                      cursor: TextAreaCursor) -> TextEditingBuffer {
+        TextEditingBuffer(text: Array(content),
+                          cursor: TextLines.offset(row: cursor.row, col: cursor.col, in: lines))
+    }
 
-        editorState.cursor = cursor
+    /// The characters `selection` covers.
+    private static func range(of selection: TextAreaSelection, in lines: [String]) -> Range<Int> {
+        let (first, last) = selection.ordered
+        return TextLines.offset(row: first.row, col: first.col, in: lines)
+            ..< TextLines.offset(row: last.row, col: last.col, in: lines)
+    }
+
+    /// Writes an edited `buffer` back: its text to the document, its cursor
+    /// to the state, the selection it replaced gone and the cursor's row in
+    /// view.
+    private static func commit(_ buffer: TextEditingBuffer, text: Binding<String>,
+                               state: Binding<TextAreaState>, editorState: inout TextAreaState,
+                               visibleHeight: Int) {
+        let edited = String(buffer.text)
+        let position = TextLines.position(of: buffer.cursor, in: TextLines.split(edited))
+        editorState.cursor = TextAreaCursor(row: position.row, col: position.col)
         editorState.desiredCol = nil
+        editorState.selection = nil
         editorState.scrollOffset = clampScroll(
-            cursor: cursor,
+            cursor: editorState.cursor,
             currentScroll: editorState.scrollOffset,
             visibleHeight: visibleHeight
         )
-        text.set(TextLines.join(lines))
+        text.set(edited)
         state.set(editorState)
     }
 
@@ -549,7 +569,7 @@ public struct TextArea: TerminalView {
     static func applyUndo(text: Binding<String>,
                           state: Binding<TextAreaState>,
                           visibleHeight: Int) {
-        var editorState = state.get()
+        var editorState = state.get().fitted(to: TextLines.split(text.get()))
         let now = TextAreaSnapshot(
             text: text.get(),
             cursor: editorState.cursor,
@@ -571,7 +591,7 @@ public struct TextArea: TerminalView {
     static func applyRedo(text: Binding<String>,
                           state: Binding<TextAreaState>,
                           visibleHeight: Int) {
-        var editorState = state.get()
+        var editorState = state.get().fitted(to: TextLines.split(text.get()))
         let now = TextAreaSnapshot(
             text: text.get(),
             cursor: editorState.cursor,
@@ -589,12 +609,16 @@ public struct TextArea: TerminalView {
         state.set(editorState)
     }
 
-    // MARK: - Line Splitting
-
     // MARK: - Cursor Clamping
 
+    /// The nearest position in `lines`. Below the last line that is the end
+    /// of the text, not the same column of the last line: a selection wholly
+    /// past the end would otherwise take characters nobody selected.
     static func clampCursor(_ cursor: TextAreaCursor, lines: [String]) -> TextAreaCursor {
-        let row = max(0, min(cursor.row, lines.count - 1))
+        guard cursor.row < lines.count else {
+            return TextAreaCursor(row: lines.count - 1, col: lines[lines.count - 1].count)
+        }
+        let row = max(0, cursor.row)
         let col = max(0, min(cursor.col, lines[row].count))
         return TextAreaCursor(row: row, col: col)
     }
@@ -941,10 +965,10 @@ public struct TextArea: TerminalView {
         wrapWidth: Int = 0,
         textEditing: TextEditingContext = EnvironmentValues().textEditing
     ) -> KeyEventResult {
-        var editorState = state.get()
         let content = text.get()
-        var lines = TextLines.split(content)
-        var cursor = clampCursor(editorState.cursor, lines: lines)
+        let lines = TextLines.split(content)
+        var editorState = state.get().fitted(to: lines)
+        var cursor = editorState.cursor
         let hasShift = event.modifiers.contains(.shift)
 
         // Capture anchor for selection before any movement
@@ -982,17 +1006,8 @@ public struct TextArea: TerminalView {
             state.set(editorState)
         }
 
-        func commitTextEdit() {
-            editorState.cursor = cursor
-            editorState.desiredCol = nil
-            editorState.selection = nil
-            editorState.scrollOffset = clampScroll(
-                cursor: cursor,
-                currentScroll: editorState.scrollOffset,
-                visibleHeight: visibleHeight
-            )
-            text.set(TextLines.join(lines))
-            state.set(editorState)
+        func commitTextEdit(_ buffer: TextEditingBuffer) {
+            commit(buffer, text: text, state: state, editorState: &editorState, visibleHeight: visibleHeight)
         }
 
         /// What the editor does with `command`, or nil to pass it over.
@@ -1034,34 +1049,25 @@ public struct TextArea: TerminalView {
             // With text selected, a deletion takes the selection, and a line
             // break or a yank replaces it.
             let selection = editorState.selection.flatMap { $0.isEmpty ? nil : $0 }
-            if let selection, command.isDeletion {
-                pushUndoSnapshot()
-                deleteSelection(lines: &lines, selection: selection, cursor: &cursor)
-                commitTextEdit()
-                return .handled
+            var buffer = editingBuffer(content, lines: lines, cursor: cursor)
+            if let selection, command.isDeletion || command == .insertNewline || command == .yank {
+                buffer.delete(range(of: selection, in: lines))
+                if command.isDeletion {
+                    pushUndoSnapshot()
+                    commitTextEdit(buffer)
+                    return .handled
+                }
             }
-            let before = (lines: lines, cursor: cursor)
-            if let selection, command == .insertNewline || command == .yank {
-                deleteSelection(lines: &lines, selection: selection, cursor: &cursor)
-            }
-            var buffer = TextEditingBuffer(text: Array(TextLines.join(lines)),
-                                           cursor: TextLines.offset(row: cursor.row, col: cursor.col, in: lines))
-            let result = textEditing.perform(command, on: &buffer)
-            switch result {
+            switch textEditing.perform(command, on: &buffer) {
             case .unsupported, .unchanged:
-                (lines, cursor) = before
                 return nil
             case .edited:
                 pushUndoSnapshot()
-                lines = TextLines.split(String(buffer.text))
+                commitTextEdit(buffer)
             case .moved, .hitWall:
                 editorState.desiredCol = nil
-            }
-            let position = TextLines.position(of: buffer.cursor, in: lines)
-            cursor = TextAreaCursor(row: position.row, col: position.col)
-            if case .edited = result {
-                commitTextEdit()
-            } else {
+                let position = TextLines.position(of: buffer.cursor, in: lines)
+                cursor = TextAreaCursor(row: position.row, col: position.col)
                 commitCursorMove()
             }
             return .handled
@@ -1083,51 +1089,14 @@ public struct TextArea: TerminalView {
         }
         // Snapshot BEFORE mutating so Ctrl+Z restores this state.
         pushUndoSnapshot()
-        if let selection = editorState.selection, !selection.isEmpty {
-            deleteSelection(lines: &lines, selection: selection, cursor: &cursor)
+        var buffer = editingBuffer(content, lines: lines, cursor: cursor)
+        if let selection = editorState.selection {
+            buffer.delete(range(of: selection, in: lines))
         }
-        insertCharacter(c, at: &cursor, in: &lines)
-        commitTextEdit()
+        _ = buffer.insert([c])
+        commitTextEdit(buffer)
         return .handled
     }
-
-    // MARK: - Text Mutation
-
-    static func insertCharacter(_ ch: Character, at cursor: inout TextAreaCursor, in lines: inout [String]) {
-        var line = lines[cursor.row]
-        let idx = line.index(line.startIndex, offsetBy: min(cursor.col, line.count))
-        line.insert(ch, at: idx)
-        lines[cursor.row] = line
-        cursor.col += 1
-    }
-
-    /// Delete a selection range. Sets cursor to the selection start.
-    static func deleteSelection(
-        lines: inout [String],
-        selection: TextAreaSelection,
-        cursor: inout TextAreaCursor
-    ) {
-        let (first, last) = selection.ordered
-
-        if first.row == last.row {
-            var line = lines[first.row]
-            let startIdx = line.index(line.startIndex, offsetBy: min(first.col, line.count))
-            let endIdx = line.index(line.startIndex, offsetBy: min(last.col, line.count))
-            line.removeSubrange(startIdx..<endIdx)
-            lines[first.row] = line
-        } else {
-            let firstLine = lines[first.row]
-            let lastLine = lines[last.row]
-            let keepBefore = String(firstLine.prefix(first.col))
-            let keepAfter = String(lastLine.dropFirst(min(last.col, lastLine.count)))
-            lines[first.row] = keepBefore + keepAfter
-            if last.row > first.row {
-                lines.removeSubrange((first.row + 1)...last.row)
-            }
-        }
-        cursor = first
-    }
-
 }
 
 /// A text area's visible rows, drawn as a view of their own under the
