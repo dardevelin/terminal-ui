@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import TerminalUI
 
@@ -200,6 +201,58 @@ import Testing
 
     @Test func aBareBracketIsNotALink() {
         #expect(MarkdownInline.parse("[unclosed") == [.text("[unclosed")])
+    }
+
+    // MARK: - Tabs
+
+    /// A tab is four columns, so a source indented with tabs parses as the
+    /// same source indented with four spaces each.
+    @Test(arguments: [
+        "\t- b",
+        "- a\n\t- b\n\tcontinued",
+        "- a\n\t- b\n\t- c\n\t\t- d",
+        "- a\n\t- b\n    - c",
+        "1. a\n\n\tsecond\n2. b",
+        "- a\n\t> quoted",
+    ])
+    func tabsIndentAsFourSpaces(source: String) {
+        #expect(Markdown.parse(source) == Markdown.parse(source.replacingOccurrences(of: "\t", with: "    ")))
+    }
+
+    @Test func tabIndentedListContentIsKeptWhole() {
+        func item(_ text: String) -> MarkdownListItem { MarkdownListItem(blocks: [.paragraph([.text(text)])]) }
+        #expect(Markdown.parse("\t- b") == [.bulletList([item("b")])])
+        #expect(Markdown.parse("- a\n\t- b\n\tcontinued") == [.bulletList([MarkdownListItem(blocks: [
+            .paragraph([.text("a")]), .bulletList([item("b")]), .paragraph([.text("continued")]),
+        ])])])
+    }
+
+    @Test func codeInATabIndentedFenceKeepsItsOwnIndent() {
+        let source = "- a\n\t```\n\tif x {\n\t\tgo()\n\t}\n\t```"
+        #expect(Markdown.parse(source) == [.bulletList([MarkdownListItem(blocks: [
+            .paragraph([.text("a")]), .codeBlock(language: nil, lines: ["if x {", "\tgo()", "}"]),
+        ])])])
+    }
+
+    // MARK: - Ordered list numbers
+
+    /// CommonMark 5.2: an ordered list marker is one to nine digits.
+    @Test func aMarkerOfMoreThanNineDigitsIsText() {
+        #expect(Markdown.parse("123456789. x")
+                == [.orderedList(start: 123_456_789, items: [MarkdownListItem(blocks: [.paragraph([.text("x")])])])])
+        for source in ["1234567890. x", "9223372036854775807. x"] {
+            #expect(Markdown.parse(source) == [.paragraph([.text(source)])])
+        }
+    }
+
+    @Test @MainActor func aListBuiltToNumberPastTheLastIntegerIsDrawn() {
+        let item = MarkdownListItem(blocks: [.paragraph([.text("x")])])
+        let rows = renderedBuffer(MarkdownView(blocks: [.orderedList(start: .max, items: [item, item])]),
+                                  width: 30, height: 2).rowTexts
+        #expect(rows == ["9223372036854775807. x", "9223372036854775807. x"])
+        let negative = renderedBuffer(MarkdownView(blocks: [.orderedList(start: -10, items: [item, item])]),
+                                      width: 30, height: 2).rowTexts
+        #expect(negative == ["-10. x", " -9. x"])
     }
 
     // MARK: - Whole documents

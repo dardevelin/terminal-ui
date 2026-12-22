@@ -166,10 +166,15 @@ enum MarkdownFlattener {
 
         case .orderedList(let start, let items):
             // Markers are padded to a common width so the text column stays
-            // aligned when a list runs from 9 to 10.
-            let widest = String(start + items.count - 1).count
-            for (offset, item) in items.enumerated() {
-                let number = String(start + offset)
+            // aligned when a list runs from 9 to 10, or up from -10. An app
+            // may build a list that counts past the last integer, which it
+            // then repeats.
+            let numbers = items.indices.map { offset in
+                let (number, overflowed) = start.addingReportingOverflow(offset)
+                return String(overflowed ? .max : number)
+            }
+            let widest = numbers.map(\.count).max() ?? 0
+            for (number, item) in zip(numbers, items) {
                 let marker = String(repeating: " ", count: widest - number.count) + number + ". "
                 emitListItem(item, marker: marker, into: &rows, indent: indent, context: context)
             }

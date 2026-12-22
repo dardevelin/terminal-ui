@@ -158,7 +158,11 @@ public enum Markdown {
         _ cursor: inout Int,
         stripping indent: Int
     ) -> MarkdownBlock {
-        let opening = strip(lines[cursor], indent).trimmed
+        let openingLine = strip(lines[cursor], indent)
+        // A fence's own indent is taken from every line it holds, as far as
+        // the line has it (CommonMark 4.5).
+        let indent = indent + indentWidth(openingLine)
+        let opening = openingLine.trimmed
         let fence = String(opening.prefix(3))
         let info = String(opening.dropFirst(3)).trimmed.lowercased()
         cursor += 1
@@ -209,8 +213,14 @@ public enum Markdown {
         return .blockQuote(parseBlocks(quoted, &innerCursor, stopAtListIndent: nil))
     }
 
-    /// The marker at the head of a list item, if the line starts one.
-    private static func listMarker(_ line: String) -> (ordered: Bool, number: Int, width: Int)? {
+    /// CommonMark 5.2: an ordered list marker is one to nine digits, as a
+    /// tenth can overflow a browser's integer. A longer number is text.
+    private static let maximumMarkerDigits = 9
+
+    /// The marker at the head of a list item, if the line starts one:
+    /// `width` is the columns it and the indent before it take, and `length`
+    /// the characters of the marker alone, the space after it included.
+    private static func listMarker(_ line: String) -> (ordered: Bool, number: Int, width: Int, length: Int)? {
         let trimmed = line.trimmed
         guard let first = trimmed.first else { return nil }
         let leading = indentWidth(line)
@@ -218,7 +228,7 @@ public enum Markdown {
         if first == "-" || first == "*" || first == "+" {
             let rest = trimmed.dropFirst()
             guard rest.first == " " else { return nil }
-            return (false, 0, leading + 2)
+            return (false, 0, leading + 2, 2)
         }
 
         var digits = ""
@@ -226,11 +236,12 @@ public enum Markdown {
             guard character.isNumber else { break }
             digits.append(character)
         }
-        guard !digits.isEmpty, let number = Int(digits) else { return nil }
+        guard digits.count <= maximumMarkerDigits, let number = Int(digits) else { return nil }
         let afterDigits = trimmed.dropFirst(digits.count)
         guard let delimiter = afterDigits.first, delimiter == "." || delimiter == ")",
               afterDigits.dropFirst().first == " " else { return nil }
-        return (true, number, leading + digits.count + 2)
+        let length = digits.count + 2
+        return (true, number, leading + length, length)
     }
 
     private static func parseList(
@@ -257,7 +268,7 @@ public enum Markdown {
             // The item's content starts after the marker; continuation lines
             // belong to it while they stay indented at least that far.
             let contentIndent = marker.width
-            var itemLines: [String] = [String(raw.dropFirst(min(contentIndent, raw.count)))]
+            var itemLines: [String] = [String(raw.drop(while: \.isWhitespace).dropFirst(marker.length))]
             cursor += 1
             while cursor < lines.count {
                 let candidate = strip(lines[cursor], baseIndent)
@@ -270,7 +281,7 @@ public enum Markdown {
                     continue
                 }
                 guard indentWidth(candidate) >= contentIndent else { break }
-                itemLines.append(String(candidate.dropFirst(contentIndent)))
+                itemLines.append(strip(candidate, contentIndent))
                 cursor += 1
             }
 
@@ -321,7 +332,9 @@ public enum Markdown {
     /// lays out text rather than CommonMark's tab stops.
     private static let tabWidth = 4
 
-    /// Drop up to `count` columns of leading whitespace.
+    /// Drop up to `count` columns of leading whitespace. A tab only partly
+    /// inside them leaves its other columns as spaces, as CommonMark 2.2
+    /// does, so what follows keeps its indent relative to its neighbours.
     private static func strip(_ line: String, _ count: Int) -> String {
         guard count > 0 else { return line }
         var remaining = count
@@ -332,7 +345,7 @@ public enum Markdown {
             else { break }
             index = line.index(after: index)
         }
-        return String(line[index...])
+        return String(repeating: " ", count: max(0, -remaining)) + line[index...]
     }
 }
 

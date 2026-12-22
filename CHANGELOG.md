@@ -38,6 +38,16 @@ All notable changes to TerminalUI are documented here. Format based on
   finite number draws nothing, and one that runs far off the canvas no
   longer crashes. A `Slider`, `Stepper` or `Gauge` writes a value too large
   for an `Int`.
+- **Markdown keeps every character of a list indented with tabs.** An
+  item's indent is counted in columns, a tab as four, and was then cut from
+  the line in characters, so `- a`, `⇥- b`, `⇥continued` lost the c of
+  "continued" and `⇥- b` alone lost its text. A source indented with tabs
+  now parses as the same one indented with four spaces each. A code fence's
+  own indent is taken from the lines it holds, as CommonMark has it.
+- **A line that starts with a very long number is text, not a crash.** An
+  ordered list marker has at most nine digits, as in CommonMark, so
+  `9223372036854775807. x` is a paragraph. `MarkdownView(blocks:)` also
+  draws a list an app starts at the last integer, or at a negative number.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
