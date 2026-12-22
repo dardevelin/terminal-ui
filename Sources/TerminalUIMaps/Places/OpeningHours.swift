@@ -134,19 +134,21 @@ public struct WeeklySchedule: Sendable, Hashable {
     }
 
     private static let minutesPerWeek = 7 * minutesPerDay
-    private static let secondsPerMinute = 60
+    private static let minutesPerHour = 60
 
     /// Whether the place is open at `date` in `timeZone`, and when that
-    /// next changes.
+    /// next changes. The spans are the clock's: on a day that has 23 or 25
+    /// hours a place still opens when the clock says so.
     public func status(at date: Date, in timeZone: TimeZone) -> OpeningStatus {
         if isAlwaysOpen { return .alwaysOpen }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let midnight = calendar.startOfDay(for: date)
-        let minute = Int(date.timeIntervalSince(midnight)) / Self.secondsPerMinute
+        let now = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let minute = (now.hour ?? 0) * Self.minutesPerHour + (now.minute ?? 0)
         let today = Weekday(calendarWeekday: calendar.component(.weekday, from: date))
         // Every span from yesterday's (which may run into today) to a week
-        // on, in minutes from today's midnight, overlapping ones joined.
+        // on, in the clock's minutes from today's midnight, overlapping
+        // ones joined.
         var timeline: [Range<Int>] = []
         var day = Weekday(rawValue: (today.rawValue + Weekday.allCases.count - 1) % Weekday.allCases.count) ?? today
         for offset in -1...Weekday.allCases.count {
@@ -157,8 +159,16 @@ public struct WeeklySchedule: Sendable, Hashable {
             day = day.next
         }
         let joined = merged(timeline)
+        /// When the clock next reads `minutes` past today's midnight.
         func instant(_ minutes: Int) -> Date {
-            calendar.date(byAdding: .minute, value: minutes, to: midnight) ?? date
+            let reading = DateComponents(year: now.year, month: now.month, day: now.day, hour: 0, minute: minutes)
+            guard let first = calendar.date(from: reading) else { return date }
+            // A clock put back reads an hour twice. In the second of them
+            // the first reading is past, and the next is as much later as
+            // the clock went back.
+            guard first <= date else { return first }
+            return first.addingTimeInterval(TimeInterval(timeZone.secondsFromGMT(for: first)
+                    - timeZone.secondsFromGMT(for: date)))
         }
         if let current = joined.first(where: { $0.contains(minute) }) {
             return .open(until: instant(current.upperBound))
@@ -330,13 +340,15 @@ private struct OpeningHoursParser {
     }
 
     /// `08:00-12:00,13:00-18:00`: the spans, an end at or before its start
-    /// running into the next day.
+    /// running into the next day; nil where it would still not be after it
+    /// (`26:00-01:00`).
     private static func times(_ word: String) -> [Range<Int>]? {
         var spans: [Range<Int>] = []
         for part in word.split(separator: Tokens.listSeparator) {
             let ends = part.split(separator: Tokens.rangeSeparator)
             guard ends.count == 2, let start = minutes(ends[0]), var end = minutes(ends[1]) else { return nil }
             if end <= start { end += WeeklySchedule.minutesPerDay }
+            guard start < end else { return nil }
             spans.append(start..<end)
         }
         return spans.isEmpty ? nil : spans

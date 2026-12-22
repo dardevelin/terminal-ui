@@ -6,6 +6,15 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A map's opening hours survive any span, and a clock change.**
+  `OpeningHours("26:00-01:00")`, whose end is before its start even a day
+  on, ended the app; such hours are now ones it does not read. On the day a
+  clock goes forward or back, `OpeningHours.status(at:in:)` was an hour off
+  after the change, taking the minutes since midnight for the clock's: a
+  shop open 09:00-18:00 read as open until 19:00. It now reads the clock.
+
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
 A minor release over 2.13.0, and a release of the project's own tooling:
