@@ -6,6 +6,36 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`ASCIIRenderer`** draws an image in characters alone, with no colour, over
+  a dark or a light ground. Every `ImageRenderingPipeline` holds one, so under
+  `NO_COLOR` an image is a picture rather than the text `[image]`;
+  `ImageRenderingPipeline()` alone now draws half blocks and characters.
+
+### Changed
+
+- **`CharacterRamp.standard` and `.detailed` are in the order of their ink**,
+  counted in JetBrains Mono: `:` was drawn as darker than `-`, and thirty-two
+  of the detailed ramp's steps went down. A cell's character is chosen by its
+  ink, not its place in the ramp, so a ramp of ASCII and block shades may be
+  given in any order.
+
+### Fixed
+
+- **Character and dithered braille shading is as bright as it can be, and
+  even.** Both darkened a cell twice, once by how much ink it had and again
+  by the ink's colour. Density now carries the shade, and the colour makes
+  that much ink add up to it. Over a dark ground a drawing gives off about
+  twice the light it did, and distant hills no longer drop out.
+- **Dithered braille shades in 65 levels, not nine.** Its pattern repeated in
+  every cell; it now runs across four.
+- **Images are averaged as light, and transparency is kept.** Shrinking an
+  image averaged sRGB's numbers, which darkens detail, and let a transparent
+  pixel's hidden colour into its neighbours'; `HalfBlockRenderer` drew
+  transparent pixels as opaque. What lies beneath a transparent part now shows
+  through it.
+
 ## [2.15.0] — 2026-12-22 — What it is given, it survives
 
 A minor release over 2.14.0, from a review of the whole repository: some

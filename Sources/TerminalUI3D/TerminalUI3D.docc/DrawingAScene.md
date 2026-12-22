@@ -86,11 +86,12 @@ What differs is how a cell's eight samples are drawn:
   instead. `.image(.dots)` draws dots throughout.
 - term ``ShadingStyle/halfBlock``: Two true-colour pixels a cell, the
   image without its dotted edges.
-- term ``ShadingStyle/braille(_:)``: Eight dots a cell in the cell's shade:
-  dithered by brightness, a plain silhouette, or the edges alone.
+- term ``ShadingStyle/braille(_:)``: Eight dots a cell: dithered by
+  brightness, a plain silhouette, or the edges alone.
 - term ``ShadingStyle/characterRamp(_:)``: A character a cell, from a
-  ``CharacterRamp``, by how far its shade stands out from the background —
-  legible at any colour depth.
+  ``CharacterRamp``: its ink is the share of the surface's own light the cell
+  has, and its colour makes that much ink add up to the shade — legible in
+  any colour depth.
 - term ``ShadingStyle/hybrid(_:)``: The shade as the cell's background with
   a ramp character over it: the most contrast a cell can carry.
 

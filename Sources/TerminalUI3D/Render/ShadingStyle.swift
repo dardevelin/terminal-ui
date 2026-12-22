@@ -1,11 +1,25 @@
 import TerminalUI
 
 /// Characters from emptiest to fullest, which a shaded cell is drawn with
-/// by how much it stands out from the background.
+/// by how much light it needs.
+///
+/// A character is chosen by how much of its cell its ink covers, counted in
+/// JetBrains Mono, not by its place in the ramp: the steps of a ramp are far
+/// from even, and `:` is fuller than `-` though it looks the slighter. So a
+/// ramp of ASCII characters and block shades (`░▒▓█`) may be given in any
+/// order. With any other character in it, whose ink is not known, a ramp is
+/// taken to fill evenly from its first character to its last.
 public struct CharacterRamp: Sendable, Equatable {
-    /// The characters, emptiest first; the first is drawn where a cell is
-    /// as dim as the background. Each takes one column.
+    /// The characters, as they were given. Each takes one column.
     public let characters: [Character]
+    /// The characters with their ink, emptiest first.
+    private let steps: [Step]
+
+    /// A character and the share of its cell its ink covers.
+    struct Step: Sendable, Equatable {
+        let character: Character
+        let ink: Float
+    }
 
     /// A ramp of `characters`, emptiest first. A character that does not
     /// take exactly one column — a wide one, a control — is left out, since
@@ -13,17 +27,41 @@ public struct CharacterRamp: Sendable, Equatable {
     /// ramp.
     public init(_ characters: String) {
         let usable = characters.filter { $0.displayWidth == 1 }
-        self.characters = usable.count >= 2 ? Array(usable) : Array(Self.standardCharacters)
+        let kept = usable.count >= 2 ? Array(usable) : Array(Self.standardCharacters)
+        self.characters = kept
+        let known = kept.compactMap { character in
+            CharacterInk.share(of: character).map { Step(character: character, ink: $0) }
+        }
+        let steps = known.count == kept.count
+            ? known.sorted { $0.ink < $1.ink }
+            : kept.enumerated().map { Step(character: $1, ink: Float($0) / Float(kept.count - 1)) }
+        // One that covers nothing draws nothing: it stands for no shade.
+        let inked = steps.filter { $0.ink > 0 }
+        self.steps = inked.isEmpty ? steps : inked
     }
 
-    private static let standardCharacters = " .:-=+*#%@"
+    /// The ink of the fullest character: what a cell fully lit is drawn with.
+    var fullestInk: Float { steps[steps.count - 1].ink }
 
-    /// ` .:-=+*#%@` — the ten steps of the classic spinning ASCII donut.
+    /// The character for a cell that needs `share` of the fullest one's ink,
+    /// 0 to 1: the emptiest with that much, which its colour can be dimmed
+    /// to match where one with less could not be brightened.
+    @inline(__always)
+    func step(forShare share: Float) -> Step {
+        let needed = share * fullestInk
+        return steps.first { $0.ink >= needed } ?? steps[steps.count - 1]
+    }
+
+    private static let standardCharacters = " .-:=+*#%@"
+
+    /// ` .-:=+*#%@` — the ten characters of the classic spinning ASCII
+    /// donut, in the order their ink fills a cell.
     public static let standard = CharacterRamp(standardCharacters)
-    /// Seventy steps (Paul Bourke, "Character representation of grey scale
-    /// images", 1997): finer shading where cells are many.
+    /// Seventy steps (the characters of Paul Bourke, "Character
+    /// representation of grey scale images", 1997, by their ink): finer
+    /// shading where cells are many.
     public static let detailed = CharacterRamp(
-        " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$")
+        " `.-',_:;~\"^!+><|r?\\/LJl*v)(cYxzu][ti{fn}1IjoZChkaXwUqdpbm#O0%8&QBM$W@")
     /// Five steps of block shading, ` ░▒▓█`.
     public static let blocks = CharacterRamp(" \u{2591}\u{2592}\u{2593}\u{2588}")
 }
@@ -41,15 +79,16 @@ public struct CharacterRamp: Sendable, Equatable {
 ///   over a terminal ground no program can know, the cell keeps the edge's
 ///   shape in braille dots, a dot for each sample covered, in their mean
 ///   colour. `.image(.dots)` draws braille dots throughout.
-/// - ``characterRamp(_:)``: a character per cell from a ramp, by how much
-///   it stands out from the background, in its shaded colour — the
-///   classic spinning donut, legible in any colour depth.
+/// - ``characterRamp(_:)``: a character per cell from a ramp, its ink the
+///   share of the surface's own light the cell has, in the colour that
+///   makes that much ink add up to the shade — the classic spinning donut,
+///   legible in any colour depth.
 /// - ``halfBlock``: two true-colour pixels per cell, each the average of
 ///   its four samples' colours in linear light, the part the shape leaves
 ///   bare mixed toward the background — anti-aliased wherever the
 ///   background is a colour the renderer knows.
-/// - ``braille(_:)``: eight dots per cell — a dithered silhouette, a plain
-///   one, or the edges only — in the cell's shaded colour.
+/// - ``braille(_:)``: eight dots per cell — dithered by brightness, the
+///   plain silhouette, or the edges only.
 /// - ``hybrid(_:)``: the shaded colour as the cell's background, with a
 ///   ramp or edge character over it in a colour pushed away from it: the
 ///   most contrast a cell can carry.
@@ -105,7 +144,7 @@ public struct ShadingStyle: Sendable, Equatable {
         ShadingStyle(kind: .image(fill), drawsOutlines: false)
     }
 
-    /// A ramp character per cell in its shaded colour.
+    /// A ramp character per cell, its ink and colour adding up to the shade.
     public static func characterRamp(_ ramp: CharacterRamp = .standard) -> ShadingStyle {
         ShadingStyle(kind: .characterRamp(ramp))
     }
