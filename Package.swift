@@ -273,6 +273,8 @@ let package = Package(
             name: "TerminalUITests",
             dependencies: ["TerminalUI", "TerminalUIConfig"],
             path: "Tests/TerminalUITests",
+            // Unicode's line-break cases, read through `#filePath`.
+            exclude: ["Fixtures"],
             swiftSettings: strictSettings
         ),
         .testTarget(

@@ -273,6 +273,14 @@ screen. The glyph goldens in `Tests/TerminalUIRasterTests/Fixtures/`
 (`glyph-*.pgm`, viewable in any image viewer) are drawn from the bundled
 JetBrains Mono, which the tests read from `tools/fonts/JetBrainsMono/`.
 
+Two tables come from the Unicode Character Database, each written by its
+script and never by hand: `UnicodeWidthTable.swift`
+(`generate_width_table.py`) and `LineBreakTable.swift`
+(`generate_line_break_table.py`), the classes `Layout/LineBreaking.swift`
+breaks lines by (UAX #14). `LineBreakingTests` holds the latter to every
+case of Unicode's LineBreakTest.txt. Both tables, that fixture and NOTICE
+name one Unicode version, and move together.
+
 The image decoders' fixtures are checked against readings that are not
 their own. `Tests/TerminalUIIOTests/Fixtures/png/` is written by
 `tools/scripts/make_png_fixtures.py`, which computes each `.rgba` from its

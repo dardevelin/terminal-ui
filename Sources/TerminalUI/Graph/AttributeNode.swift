@@ -14,7 +14,11 @@ public class AttributeNode: @unchecked Sendable {
     public let id: NodeID
     /// What this node is — primitive, layout, modifier, or composite body.
     /// The render and measure walks switch on it; nothing casts.
-    public var kind: NodeKind
+    public var kind: NodeKind {
+        didSet { keptTextLayouts = nil }
+    }
+    /// The layouts of the text this node draws, until ``kind`` is set.
+    private var keptTextLayouts: TextLayouts?
     /// Owning node; weak to break the cycle with ``children``. Nil at the root.
     public weak var parent: AttributeNode?
     /// Child nodes in declaration order.
@@ -513,6 +517,14 @@ public class AttributeNode: @unchecked Sendable {
         guard case .modifier(.modal(let isPresented)) = kind, isPresented,
               children.count > 1 else { return nil }
         return children[1]
+    }
+
+    /// How this node's text, `spans`, is laid out in rows at `width`.
+    func textRows(_ spans: [TextSpan], width: Int, options: TextRowOptions) -> TextRows {
+        if let keptTextLayouts { return keptTextLayouts.rows(width: width, options: options) }
+        let layouts = TextLayouts(spans)
+        keptTextLayouts = layouts
+        return layouts.rows(width: width, options: options)
     }
 
     /// Mark this node and its layout ancestors as needing re-evaluation.

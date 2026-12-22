@@ -624,4 +624,7 @@ characters JetBrains Mono lacks, are under the same licence
 [`OFL-NotoEmoji.txt`](tools/fonts/Noto/OFL-NotoEmoji.txt)). The OpenStreetMap tiles and
 answers in [`Tests/TerminalUIMapsTests/Fixtures/`](Tests/TerminalUIMapsTests/Fixtures/),
 test fixtures no library product contains, are © OpenStreetMap contributors
-under the Open Database License 1.0.
+under the Open Database License 1.0. TerminalUI's character width and line
+breaking tables are generated from the Unicode Character Database, Copyright
+© 1991-2025 Unicode, Inc., under the Unicode License v3
+([`LICENSE-Unicode.txt`](Tests/TerminalUITests/Fixtures/LICENSE-Unicode.txt)).
