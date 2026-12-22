@@ -78,6 +78,11 @@ public struct NominatimSearch: PlaceSearch {
             items.append(URLQueryItem(name: "viewbox", value: box.joined(separator: ",")))
         }
         components?.queryItems = items
+        // `URLComponents` leaves a `+` as it is, which RFC 3986 allows in a
+        // query, and a server reads it as a form's space (WHATWG URL
+        // §5.1): a Plus Code, 8CCGFMG2+9X, would lose its own.
+        let escaped = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        components?.percentEncodedQuery = escaped
         return components?.url
     }
 }

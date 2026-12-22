@@ -140,6 +140,14 @@ Data from <a href=\\"https://www.openstreetmap.org/copyright\\" target=\\"_blank
         #expect(items["viewbox"] == "-8.4,39.5,-8.3,39.4")
     }
 
+    /// A Plus Code has a `+`, which a server reads as a space unless it is
+    /// escaped (application/x-www-form-urlencoded, WHATWG URL §5.1).
+    @Test func aPlusInAQueryIsSentAsOne() throws {
+        let search = NominatimSearch(userAgent: testUserAgent, transport: StubTransport { _ in .json("[]") })
+        let url = try #require(search.searchURL(for: "8CCGFMG2+9X & sons", near: nil))
+        #expect(url.absoluteString.contains("q=8CCGFMG2%2B9X%20%26%20sons&"))
+    }
+
     @Test func anEmptyQueryAsksNothing() async throws {
         let transport = StubTransport { _ in .json("[]") }
         let search = NominatimSearch(userAgent: "MapsTests/1", transport: transport, pacing: CountingPacing())
