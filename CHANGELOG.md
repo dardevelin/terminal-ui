@@ -6,6 +6,12 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.16.0] — 2026-12-22 — A finer grain
+
+Pictures and scenes are drawn in the finest characters the terminal has:
+octants or sextants where it draws them, and ASCII matched by shape where it
+has no colour. Lines break where a reader would break them.
+
 ### Added
 
 - **`.colorCycle(through:)`** moves colours through a view while what it draws
@@ -28,8 +34,8 @@ All notable changes to TerminalUI are documented here. Format based on
   does, in how much there is and where, so an edge is drawn along itself.
 - **`ASCIIRenderer`** draws an image in characters alone, with no colour, over
   a dark or a light ground, each character chosen by its shape as
-  `ShadingStyle.ascii` chooses it. Every `ImageRenderingPipeline` holds one, so under
-  `NO_COLOR` an image is a picture rather than the text `[image]`;
+  `ShadingStyle.ascii` chooses it. Every `ImageRenderingPipeline` holds one,
+  so under `NO_COLOR` an image is a picture rather than the text `[image]`;
   `ImageRenderingPipeline()` alone now draws half blocks and characters.
 
 ### Changed
@@ -2705,7 +2711,8 @@ Closed core debt before expanding the framework's surface.
 - Dev tools: debug overlay, panel, stream protocol.
 - Observation-driven frame skip: ~82,000 fps idle, ~700 fps active.
 
-[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.15.0...HEAD
+[Unreleased]: https://github.com/dardevelin/terminal-ui/compare/v2.16.0...HEAD
+[2.16.0]: https://github.com/dardevelin/terminal-ui/compare/v2.15.0...v2.16.0
 [2.15.0]: https://github.com/dardevelin/terminal-ui/compare/v2.14.0...v2.15.0
 [2.14.0]: https://github.com/dardevelin/terminal-ui/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/dardevelin/terminal-ui/compare/v2.12.0...v2.13.0

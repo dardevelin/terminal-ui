@@ -408,6 +408,16 @@ graph's invalidation inbox before each frame and arms one sleeping task for
 the earliest date after it. Nothing is asked for by a timeline that left the
 tree or is paused, and the loop stays idle.
 
+### Block mosaics and ink
+
+`BlockMosaic` (`Rendering/SubCell/`) fits a cell's 2 × 4 samples to an octant,
+a sextant or a half block; the runtime picks the finest the terminal draws
+(`Core/BlockSupport.swift`: its variables, then its answer to XTVERSION) into
+the environment's `blockMosaic`. `TERMINALUI_BLOCKS=octants|sextants|halves`
+overrides it, and the harness pins `halves`. `CharacterInk` holds where each
+ASCII character's ink lies, counted in JetBrains Mono, for `ShadingStyle.ascii`
+and `ASCIIRenderer`. Averaging colour goes through `LinearLight` (`Style/`).
+
 ### GeometryReader vs WidthReader
 
 `GeometryReader` is greedy, as in SwiftUI: it fills what it is offered and
