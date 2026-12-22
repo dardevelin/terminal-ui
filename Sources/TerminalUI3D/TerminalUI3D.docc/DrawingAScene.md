@@ -93,6 +93,9 @@ What differs is how a cell's eight samples are drawn:
   ``CharacterRamp``: its ink is the share of the surface's own light the cell
   has, and its colour makes that much ink add up to the shade — legible in
   any colour depth.
+- term ``ShadingStyle/ascii``: A character a cell from all of printable
+  ASCII, the one whose ink lies most as the cell's light does: edges and
+  slopes come out in characters that follow them, coloured as a ramp's are.
 - term ``ShadingStyle/hybrid(_:)``: The shade as the cell's background with
   a ramp character over it: the most contrast a cell can carry.
 

@@ -3,16 +3,6 @@ import TerminalUI
 /// A colour's linear light: red, green and blue, 0 to 1.
 typealias Light = SIMD3<Float>
 
-extension Light {
-    init(packed: UInt32) {
-        self.init(LinearLight.fromByte[Int(packed >> 16 & 0xFF)], LinearLight.fromByte[Int(packed >> 8 & 0xFF)],
-                  LinearLight.fromByte[Int(packed & 0xFF)])
-    }
-
-    /// The nearest colour a terminal can be told.
-    var colour: Color { .rgb(LinearLight.byte(x), LinearLight.byte(y), LinearLight.byte(z)) }
-}
-
 /// Shading by ink: a character or a pattern of dots covers part of a cell,
 /// and the eye adds the ink's light to the bare ground's around it.
 ///
@@ -57,6 +47,6 @@ enum InkShade {
             let furthest = (-difference / pointwiseMax(ground, Light(repeating: .leastNormalMagnitude))).max()
             scale = min(scale, 1 / furthest)
         }
-        return (ground + difference * scale).colour
+        return LinearLight.colour(ground + difference * scale)
     }
 }

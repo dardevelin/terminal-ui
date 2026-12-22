@@ -87,27 +87,35 @@ struct ASCIIRendererTests {
         return (0..<width).map { buffer[$0, 0] }
     }
 
-    @Test func statedInkIsTheBundledFonts() throws {
-        let ramp = ASCIIRenderer.ramp
-        for (step, drawn) in zip(ramp, try BundledInk.shares(of: ramp.map(\.character))) {
-            #expect(abs(step.ink - drawn) < 0.002, "\(step.character) \(step.ink), drawn \(drawn)")
-        }
-        #expect(ramp.map(\.ink) == ramp.map(\.ink).sorted())
+    private func ink(_ cells: [Cell]) throws -> [Float] {
+        try cells.map { try #require(CharacterInk.share(of: $0.character)) }
     }
 
     @Test func brighterIsFullerOnADarkGroundAndEmptierOnALightOne() throws {
-        let inks = Dictionary(uniqueKeysWithValues: ASCIIRenderer.ramp.map { ($0.character, $0.ink) })
-        let onDark = try row(ASCIIRenderer(), gradient(width: 16), width: 16).map { try #require(inks[$0.character]) }
-        #expect(onDark == onDark.sorted() && onDark.first == 0 && onDark.last == ASCIIRenderer.ramp.last?.ink)
-        let onLight = try row(ASCIIRenderer(ground: .light), gradient(width: 16), width: 16)
-            .map { try #require(inks[$0.character]) }
-        #expect(onLight == onLight.sorted(by: >) && onLight.last == 0)
+        let onDark = try ink(row(ASCIIRenderer(), gradient(width: 16), width: 16))
+        #expect(onDark.first == 0 && onDark.last! > CharacterInk.fullest * 0.9)
+        // Cell by cell, never far from the grey's own share.
+        for (column, share) in onDark.enumerated() {
+            let grey = LinearLight.fromByte[column * 255 / 15].squareRoot() * CharacterInk.fullest
+            #expect(abs(share - grey) < 0.03, "column \(column): \(share) for \(grey)")
+        }
+        let onLight = try ink(row(ASCIIRenderer(ground: .light), gradient(width: 16), width: 16))
+        #expect(onLight.first! > CharacterInk.fullest * 0.9 && onLight.last == 0)
     }
 
-    @Test func aMiddleGreyHasInkBetweenBareAndFull() throws {
-        // sRGB 128 is 22% of white's light: in proportion, barely a colon.
-        let grey: [UInt8] = [128, 128, 128, 255]
-        #expect(try row(ASCIIRenderer(), image([grey, grey], width: 1), width: 1)[0].character == "*")
+    /// Eight pixels, two across and four down, white where `lit`.
+    private func shape(_ lit: Set<Int>) throws -> Character {
+        let picture = try image((0..<8).map { lit.contains($0) ? white : [0, 0, 0, 255] }, width: 2)
+        return row(ASCIIRenderer(), picture, width: 1)[0].character
+    }
+
+    /// As bright as each other, and told apart by where they are bright.
+    @Test func aCellIsDrawnInTheCharacterShapedLikeIt() throws {
+        let top = try shape([0, 1]), bottom = try shape([6, 7])
+        #expect("\"'^`*".contains(top), "along the top: \(top)")
+        #expect("_.,".contains(bottom), "along the bottom: \(bottom)")
+        let rising = try shape([1, 3, 4, 6]), falling = try shape([0, 2, 5, 7])
+        #expect(rising != falling, "\(rising) both ways")
     }
 
     @Test func itAsksForNoColour() throws {

@@ -16,6 +16,7 @@ enum Scene3DSubject {
 let scene3DStyles: [(name: String, style: ShadingStyle)] = [
     ("image", .image()), ("image dots", .image(.dots)), ("half-block", .halfBlock), ("braille", .braille()),
     ("hybrid", .hybrid()), ("ramp", .characterRamp()), ("braille edges", .braille(.edges)),
+    ("ascii", .ascii),
 ]
 
 /// The themes the pages cycle through: the app's own, and two whose
