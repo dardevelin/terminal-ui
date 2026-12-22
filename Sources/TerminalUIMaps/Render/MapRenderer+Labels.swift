@@ -86,6 +86,11 @@ extension MapRenderer {
         /// something else: a lane, or a river at a zoom where the town is
         /// a few cells wide, goes unnamed until it is as long as its name.
         static let shortestNamedShare = 1.0
+        /// The most names either way from a line's middle. A street in its
+        /// tile has a few, hundreds on a camera far past the tile's zoom;
+        /// one of more reaches far outside its tile, as a server's bytes
+        /// may say, and is named once, where it is seen.
+        static let mostEitherWay = 1_000.0
     }
 
     /// The middle of a cell, from its corner.
@@ -244,7 +249,8 @@ extension MapRenderer {
     /// they claim space: every ``LineNames/interval`` columns along the
     /// line out from its middle, those on screen; and where none is, the
     /// middle of the longest stretch the screen shows, so a street that
-    /// crosses the view is named however close the camera is.
+    /// crosses the view is named however close the camera is, or however
+    /// far the line reaches.
     private func lineAnchors(_ line: LineLabel, in item: Item,
                              projection: Projection) -> [(x: Double, y: Double, northUpX: Double, northUpY: Double)] {
         let side = item.side, originX = item.originX, originY = item.originY
@@ -270,9 +276,9 @@ extension MapRenderer {
         }
         let interval = max(Double(LineNames.interval) * cellWidth, textDots + cellWidth) / side
         let middle = line.length / 2
-        let steps = Int((middle / interval).rounded(.down))
+        let steps = (middle / interval).rounded(.down)
         var anchors: [(x: Double, y: Double, northUpX: Double, northUpY: Double)] = []
-        for step in 0...steps {
+        for step in 0..<(steps <= LineNames.mostEitherWay ? Int(steps) + 1 : 0) {
             for distance in step == 0 ? [middle] : [middle - Double(step) * interval, middle + Double(step) * interval] {
                 if let point = screen(line.point(at: distance)), shows(point) {
                     anchors.append((point.x, point.y, point.northUpX, point.northUpY))

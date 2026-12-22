@@ -209,6 +209,21 @@ struct MapRendererTests {
         }
     }
 
+    /// A tile's coordinates are the server's: a line as long as they go was
+    /// walked a name's interval at a time, billions of them, and the frame
+    /// never came.
+    @Test func aStreetReachingFarPastItsTileIsNamedWhereItIsSeen() {
+        let extent = 64
+        let middle = centreTile.tilePoint(for: centre, extent: extent)
+        let endless = VectorLayer(name: "transportation_name", extent: extent, features: [
+            .line([[TilePoint(x: .min, y: middle.y), TilePoint(x: .max, y: middle.y)]],
+                  properties: ["name": "Long Road", "class": "primary"]),
+        ])
+        let renderer = MapRenderer()
+        _ = draw([renderTile([endless])], renderer: renderer)
+        #expect(renderer.placedLabels.contains { $0.text == "Long Road" })
+    }
+
     @Test func aPlacersMeasurementsAreKeptAcrossFrames() {
         let renderer = MapRenderer()
         let tile = renderTile([VectorLayer(name: "place", features: [

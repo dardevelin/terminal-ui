@@ -202,6 +202,11 @@ All notable changes to TerminalUI are documented here. Format based on
   past.
 - **A Plus Code can be searched for with Nominatim.** The `+` in one was sent
   as it is, which a server reads as a space.
+- **A route or a replayed track that crosses the antimeridian goes the short
+  way,** as does the camera following it, not round the world.
+- **A street that reaches far past its tile no longer holds the map up.** Its
+  name was offered at every interval of a length only the tile's bytes
+  bound; it is now named once, where it is seen.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
