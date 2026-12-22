@@ -32,6 +32,14 @@ All notable changes to TerminalUI are documented here. Format based on
   `[tool.other]`, are no longer taken for the section above it.**
 - **`swtui`'s help names `png` and `gif` among the formats
   `record render` writes.**
+- **The project's own checks no longer pass what they did not check.** The
+  colour check skipped a whole line that began with a `case` pattern, so
+  `case .failed: return .red` went by; `verify.py` skipped a turn whose only
+  sources were in a new folder; the API check passed when the digester failed
+  on one module and compared the rest; and `check_tutorial_steps.py --only`
+  with a name no step has, or a script with no cases, reported 0/0 and
+  success. CI's workflows now state that their token only reads, and in the
+  documentation workflow only the deploying job may write.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
