@@ -77,4 +77,22 @@ struct TerminalOutputTests {
         #expect(flags & Int32(SA_ONSTACK) != 0)
         #expect(hasStack)
     }
+
+    /// The stack is one thread's, and on Linux the main actor leaves the
+    /// thread the app started on.
+    @Test func eachThreadTheLoopRunsOnHasAStackOfItsOwn() async {
+        func stackAfterAsking() async -> UInt {
+            await BlockingThread(name: "frame loop") { () -> UInt in
+                giveThreadAlternateSignalStack()
+                giveThreadAlternateSignalStack()
+                var stack = stack_t()
+                _ = sigaltstack(nil, &stack)
+                return stack.ss_flags & Int32(SS_DISABLE) == 0 ? UInt(bitPattern: stack.ss_sp) : 0
+            }.value
+        }
+        for _ in 0..<3 {
+            let stack = await stackAfterAsking()
+            #expect(stack != 0)
+        }
+    }
 }
