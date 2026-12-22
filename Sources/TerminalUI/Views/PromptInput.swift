@@ -181,7 +181,7 @@ public enum PasteMode: Equatable, Sendable {
             // `lines >= threshold` matches the design's "≥1 newline →
             // collapse" rule when default threshold = 2 (since a single
             // newline produces 2 lines).
-            let lineCount = payload.split(separator: "\n", omittingEmptySubsequences: false).count
+            let lineCount = TextLines.split(payload).count
             if lineCount >= lineThreshold { return true }
             if payload.count > charThreshold { return true }
             return false
@@ -423,13 +423,29 @@ extension PasteReference {
         }
     }
 
+    /// `references` where an edit that put `insertedCount` characters in
+    /// place of `replaced` leaves them, less those it took.
+    static func moved(_ references: [PasteReference], after replaced: Range<Int>,
+                      insertedCount: Int) -> [PasteReference] {
+        references.compactMap { reference in
+            TextEditingBuffer.range(reference.start..<(reference.start + reference.length),
+                                    after: replaced, insertedCount: insertedCount)
+                .map { moved in
+                    var reference = reference
+                    reference.start = moved.lowerBound
+                    return reference
+                }
+        }
+    }
+
     /// Whether `slice` is this reference's paste. Whitespace at its ends may
     /// be missing: submitting trims it from the text (see ``clipped(_:to:)``).
+    /// Its lines may end as the text's do, which is how a paste is put in.
     /// An image, or a paste whose buffer is gone, has no text to compare.
     private func stands(for slice: Substring, buffers: [PasteBuffer]) -> Bool {
         guard case .text(let body)? = buffers.first(where: { $0.id == bufferID })?.content else { return true }
-        return slice == body || slice.trimmingCharacters(in: .whitespacesAndNewlines)
-            == body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return slice == body || TextLines.split(slice.trimmingCharacters(in: .whitespacesAndNewlines))
+            == TextLines.split(body.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 
@@ -560,7 +576,8 @@ public struct PromptInputState: Equatable, Sendable {
 public struct PromptInput: TerminalView {
     /// The buffer, always in *expanded* form — collapsed paste markers are
     /// purely a display concern, so `onSubmit`, history, and any other
-    /// reader of this binding see the full pasted text.
+    /// reader of this binding see the full pasted text. Its lines may end in
+    /// LF or CRLF; a line break typed or pasted takes the ending of the first.
     public let text: Binding<String>
     /// Cursor, scroll, history, and paste buffers — see ``PromptInputState``.
     public let state: Binding<PromptInputState>
@@ -948,7 +965,7 @@ public struct PromptInput: TerminalView {
         }
         switch buffer.content {
         case .text(let body):
-            let lineCount = body.split(separator: "\n", omittingEmptySubsequences: false).count
+            let lineCount = TextLines.split(body).count
             if lineCount > 1 {
                 return localizer.textMarker(id: ref.id, lineCount: lineCount)
             }
@@ -1227,22 +1244,15 @@ public struct PromptInput: TerminalView {
             .replacingOccurrences(of: "\r", with: "\n")
 
         var st = state.get()
-        var lines = TextLines.split(text.get())
+        let content = text.get()
+        let lines = TextLines.split(content)
         st.desiredColumn = nil
-        st.references = PasteReference.fitting(st.references, in: text.get(), buffers: st.buffers)
+        st.references = PasteReference.fitting(st.references, in: content, buffers: st.buffers)
 
         st.cursorRow = min(st.cursorRow, lines.count - 1)
         st.cursorCol = min(st.cursorCol, lines[st.cursorRow].count)
 
-        // Compute the absolute character offset of the cursor in the
-        // joined text. Each row contributes `count + 1` (the `+1` is
-        // the joining `\n`); the final row contributes its `count`
-        // alone.
-        var insertOffset = 0
-        for r in 0..<st.cursorRow {
-            insertOffset += lines[r].count + 1
-        }
-        insertOffset += st.cursorCol
+        let insertOffset = TextLines.offset(row: st.cursorRow, col: st.cursorCol, in: lines)
 
         // "Paste again to expand" — cursor at the right edge of a
         // collapsed reference + same content hash → flip that
@@ -1260,45 +1270,23 @@ public struct PromptInput: TerminalView {
             let range = st.references[adjacentIdx]
             let endOffset = range.start + range.length
             (st.cursorRow, st.cursorCol) = TextLines.position(of: endOffset, in: lines)
-            adjustScroll(&st, text: TextLines.join(lines), maxVisibleLines: maxVisibleLines,
+            adjustScroll(&st, text: content, maxVisibleLines: maxVisibleLines,
                          wrapWidth: wrapWidth, localizer: localizer)
             state.set(st)
             return
         }
 
-        // Splice: insert the EXPANDED payload into the binding.
-        let segments = normalised.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let row = lines[st.cursorRow]
-        let splitAt = row.index(row.startIndex, offsetBy: st.cursorCol)
-        let before = String(row[row.startIndex..<splitAt])
-        let after = String(row[splitAt..<row.endIndex])
-
-        if segments.count == 1 {
-            lines[st.cursorRow] = before + segments[0] + after
-            st.cursorCol = before.count + segments[0].count
-        } else {
-            lines[st.cursorRow] = before + segments[0]
-            var insertAt = st.cursorRow + 1
-            for segment in segments[1..<(segments.count - 1)] {
-                lines.insert(segment, at: insertAt)
-                insertAt += 1
-            }
-            let lastSegment = segments[segments.count - 1]
-            lines.insert(lastSegment + after, at: insertAt)
-            st.cursorRow = insertAt
-            st.cursorCol = lastSegment.count
-        }
-
-        // Shift any existing reference whose range starts at or after
-        // the insertion point. References that ENCLOSE the insertion
-        // point would be split, which is unsupported: the cursor snaps
-        // to edges, so insertion inside a reference can't happen.
+        // Splice: insert the EXPANDED payload into the binding, its line
+        // breaks written as the text's own. Existing references after it
+        // move along; the cursor snaps to a collapsed one's edges, so a
+        // paste never lands inside it.
         let insertedLength = normalised.count
-        for i in 0..<st.references.count {
-            if st.references[i].start >= insertOffset {
-                st.references[i].start += insertedLength
-            }
-        }
+        var buffer = TextEditingBuffer(text: Array(content), cursor: insertOffset)
+        _ = buffer.insert(Array(normalised))
+        st.references = PasteReference.moved(st.references, after: insertOffset..<insertOffset,
+                                             insertedCount: insertedLength)
+        let edited = String(buffer.text)
+        (st.cursorRow, st.cursorCol) = TextLines.position(of: buffer.cursor, in: TextLines.split(edited))
 
         // Register a buffer + reference if the mode says collapse.
         if pasteMode.shouldCollapse(normalised) {
@@ -1323,8 +1311,8 @@ public struct PromptInput: TerminalView {
         }
 
         st.historyIndex = -1
-        text.set(TextLines.join(lines))
-        adjustScroll(&st, text: TextLines.join(lines), maxVisibleLines: maxVisibleLines,
+        text.set(edited)
+        adjustScroll(&st, text: edited, maxVisibleLines: maxVisibleLines,
                      wrapWidth: wrapWidth, localizer: localizer)
         state.set(st)
     }
@@ -1345,7 +1333,9 @@ public struct PromptInput: TerminalView {
     ) -> KeyEventResult {
         let content = text.get()
         var st = state.get()
-        var lines = TextLines.split(content)
+        let lines = TextLines.split(content)
+        // The text as this key leaves it.
+        var draft = content
         // Only a vertical move keeps the column it aimed for, for the next.
         let desiredColumn = st.desiredColumn
         st.desiredColumn = nil
@@ -1359,9 +1349,9 @@ public struct PromptInput: TerminalView {
         /// cursor at its end.
         func recall(_ recalled: String, references: [PasteReference]) {
             text.set(recalled)
+            draft = recalled
             st.references = PasteReference.fitting(references, in: recalled, buffers: st.buffers)
-            lines = TextLines.split(recalled)
-            (st.cursorRow, st.cursorCol) = TextLines.position(of: recalled.count, in: lines)
+            (st.cursorRow, st.cursorCol) = TextLines.position(of: recalled.count, in: TextLines.split(recalled))
         }
 
         /// Performs a buffer command on the prompt's text. A collapsed marker
@@ -1380,21 +1370,12 @@ public struct PromptInput: TerminalView {
                 break
             case .edited(let replaced, let insertedCount):
                 // The buffers stay in the pool; only the references go.
-                st.references = st.references.compactMap { reference in
-                    TextEditingBuffer.range(reference.start..<(reference.start + reference.length),
-                                            after: replaced, insertedCount: insertedCount)
-                        .map { moved in
-                            var reference = reference
-                            reference.start = moved.lowerBound
-                            return reference
-                        }
-                }
+                st.references = PasteReference.moved(st.references, after: replaced, insertedCount: insertedCount)
                 st.historyIndex = -1
-                let edited = String(buffer.text)
-                lines = TextLines.split(edited)
-                text.set(edited)
+                draft = String(buffer.text)
+                text.set(draft)
             }
-            (st.cursorRow, st.cursorCol) = TextLines.position(of: buffer.cursor, in: lines)
+            (st.cursorRow, st.cursorCol) = TextLines.position(of: buffer.cursor, in: TextLines.split(draft))
             return .handled
         }
 
@@ -1420,6 +1401,7 @@ public struct PromptInput: TerminalView {
                     st.savedReferences = []
                     onSubmit?(submitted)
                     text.set("")
+                    draft = ""
                     st.cursorRow = 0
                     st.cursorCol = 0
                     st.scrollDisplayRow = 0
@@ -1478,7 +1460,7 @@ public struct PromptInput: TerminalView {
         }
         // Otherwise a chord no command claims, which bubbles to the parent.
         guard let result else { return .ignored }
-        adjustScroll(&st, text: TextLines.join(lines), maxVisibleLines: maxVisibleLines,
+        adjustScroll(&st, text: draft, maxVisibleLines: maxVisibleLines,
                      wrapWidth: wrapWidth, localizer: localizer)
         state.set(st)
         return result

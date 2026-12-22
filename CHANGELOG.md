@@ -48,6 +48,15 @@ All notable changes to TerminalUI are documented here. Format based on
   ordered list marker has at most nine digits, as in CommonMark, so
   `9223372036854775807. x` is a paragraph. `MarkdownView(blocks:)` also
   draws a list an app starts at the last integer, or at a negative number.
+- **Text with CRLF line endings is edited, numbered and compared by the
+  lines it is drawn in.** `TextArea`, `PromptInput`, `CodeView` and
+  `DiffEngine` took a CRLF text for one long line while it drew as several,
+  so the caret moved through the wrong rows, `CodeView` numbered one line
+  and a diff marked everything changed. An edit now leaves every line
+  ending it does not touch as it is, in a file that mixes them too, and a
+  line break typed, pasted or yanked takes the ending of the text's first,
+  LF when it has none. A diff leaves the endings out: two texts that differ
+  only in them have no changed lines.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
