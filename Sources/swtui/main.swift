@@ -79,7 +79,7 @@ func initCommand() {
         return
     }
 
-    DiagPaths.saveConfig(.default)
+    changingConfig { try DiagPaths.writeDefaultConfig() }
     ink("Created \(configDir)/", .success)
     ink("  terminalui.toml ".muted + "(default config)")
 }
@@ -187,9 +187,20 @@ func toggleCommand(args: [String], enable: Bool) {
         exit(1)
     }
 
-    DiagPaths.updateConfigValue(section: section, key: key, value: String(enable))
+    changingConfig { try DiagPaths.setConfigValue(section: section, key: key, value: String(enable)) }
     let verb = enable ? "enabled" : "disabled"
     ink(feature + " " + verb.success)
+}
+
+/// Runs `change`, which writes the settings file, and exits 1 with the
+/// reason when it cannot.
+private func changingConfig(_ change: () throws -> Void) {
+    do {
+        try change()
+    } catch {
+        log.error("cannot change \(DiagPaths.configFile): \((error as? TOMLEditError)?.description ?? error.localizedDescription)")
+        exit(1)
+    }
 }
 
 func setCommand(args: [String]) {
@@ -213,24 +224,19 @@ func setCommand(args: [String]) {
     if let (section, tomlKey) = mapping[key] {
         // Special case: frame_limit = 0 means remove the limit
         if key == "frame_limit" && value == "0" {
-            // Remove the key by writing the config without it
-            var config = DiagPaths.loadConfig()
-            config.frameLimit = nil
-            DiagPaths.saveConfig(config)
+            changingConfig { try DiagPaths.removeConfigValue(section: section, key: tomlKey) }
             ink("frame_limit removed (unlimited)", .success)
             return
         }
-        DiagPaths.updateConfigValue(section: section, key: tomlKey, value: value)
+        changingConfig { try DiagPaths.setConfigValue(section: section, key: tomlKey, value: value) }
         ink(key.muted + " = " + value.styled(.named(.cyan)))
     } else {
         // Try section.key format: "trace.frame_limit"
         let parts = key.split(separator: ".", maxSplits: 1)
         if parts.count == 2 {
-            DiagPaths.updateConfigValue(
-                section: String(parts[0]),
-                key: String(parts[1]),
-                value: value
-            )
+            changingConfig {
+                try DiagPaths.setConfigValue(section: String(parts[0]), key: String(parts[1]), value: value)
+            }
             ink("[\(parts[0])] ".primary + String(parts[1]).muted + " = " + value.styled(.named(.cyan)))
         } else {
             log.error("Unknown key: \(key)")
@@ -273,7 +279,7 @@ func bindCommand(args: [String]) {
         exit(1)
     }
 
-    DiagPaths.updateConfigValue(section: "keybindings", key: action, value: keyString)
+    changingConfig { try DiagPaths.setConfigValue(section: "keybindings", key: action, value: keyString) }
     ink(action.muted + " = " + keyString.warning)
 }
 
@@ -325,7 +331,7 @@ func printUsage() {
         ("keys [--check <file>]", "List the text-editing commands and keys, or check a keys.toml"),
         ("record dump <log>",    "Print a .tuirec recording's screen (--at LABEL, --frame N)"),
         ("record start <path>",  "Record a running debug build; then record mark, stop, status"),
-        ("record render <log>",  "Render a recording: --format cast|svg -o OUT (--at, --frame, --from/--to, --palette, --loop-pause)"),
+        ("record render <log>",  "Render a recording: --format cast|svg|png|gif -o OUT (--at, --frame, --from/--to, --palette, --loop-pause)"),
         ("help",                 "Show this help"),
     ]
     for (cmd, desc) in rows {

@@ -6,6 +6,25 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **`swtui enable`, `disable`, `set` and `bind` change one key of
+  `.terminalui/terminalui.toml` and leave every other byte as it was.** They
+  read what they understood of the file and wrote that back, so comments,
+  lists such as `[render]`'s `fallback_fonts` and the order of the file were
+  lost, and `set frame_limit 0` dropped every section swtui does not know.
+  A string holding a quote or a backslash is now escaped. A write that fails,
+  a file that is not UTF-8 and a key whose own line cannot be read are errors
+  that leave the file alone, where each printed success, and a linked file is
+  changed where it is kept rather than replaced.
+- **Settings and keymap files with CRLF line endings are read.** The whole
+  file read as one line, so its settings were ignored, and the next
+  `swtui enable` wrote over them. A byte order mark at the start is read past.
+- **Keys under a header the settings parser cannot read, such as
+  `[tool.other]`, are no longer taken for the section above it.**
+- **`swtui`'s help names `png` and `gif` among the formats
+  `record render` writes.**
+
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
 A minor release over 2.13.0, and a release of the project's own tooling:
