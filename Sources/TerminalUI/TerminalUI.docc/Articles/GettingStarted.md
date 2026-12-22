@@ -49,7 +49,7 @@ let package = Package(
 
 ## Your first TUI
 
-Create `Sources/YourApp/main.swift`:
+Create `Sources/YourApp/CounterApp.swift`:
 
 ```swift
 import Observation
@@ -60,10 +60,12 @@ final class Counter {
     var value = 0
 }
 
+// The framework calls onEvent and content() on the main thread; file-scope
+// state with nonisolated(unsafe) is the pattern the bundled examples use.
+nonisolated(unsafe) let state = Counter()
+
 @main
 struct CounterApp: TerminalAppProtocol {
-    static let state = Counter()
-
     static func onEvent(_ event: TerminalEvent) -> Bool {
         if case .key(let k) = event {
             switch k.key {
@@ -103,6 +105,6 @@ the result of background work back with `await MainActor.run { … }` (see
 ## What's next
 
 - Explore the full API catalog via `swift run Storybook` in the TerminalUI repo
-  (35 pages, one per component, with live previews).
+  (a page for every public API, each with a live preview).
 - Learn the framework's architecture: <doc:ArchitecturalModels>, <doc:UnderstandingTheAttributeGraph>, <doc:Layering>.
 - Look at `Examples/Demo` in the TerminalUI repo for a 12-tab feature showcase.

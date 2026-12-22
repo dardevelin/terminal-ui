@@ -30,8 +30,8 @@ import tempfile  # noqa: E402
 import record_media  # noqa: E402
 from terminalui.cases import run_cases  # noqa: E402
 from terminalui.tutorial import (  # noqa: E402
-    STEPS, Click, Loaded, Press, Stage, StageFailed, Step, Type, drive, launches, locate, package_identity,
-    step_files, write_package,
+    STEPS, Click, Loaded, Press, Stage, StageFailed, Step, Type, app_samples, drive, launches, locate,
+    package_identity, step_files, write_package,
 )
 
 
@@ -41,6 +41,21 @@ def every_step_file_is_listed_once() -> None:
     assert sorted(listed) == files, f"listed but no file: {sorted(set(listed) - set(files))}; " \
                                     f"file but not listed: {sorted(set(files) - set(listed))}"
     assert len(set(listed)) == len(listed), "a step is listed twice"
+
+
+def the_pages_apps_are_built() -> None:
+    names = app_samples()
+    for page in ("pageREADME1", "pageREADME2", "pageTerminalUI1", "pageGettingStarted1"):
+        assert page in names, f"{page} is not among {sorted(names)}"
+
+
+def an_excerpt_is_not_an_app() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        page = Path(folder) / "Page.md"
+        page.write_text("```swift\n@main\nstruct Part {}\n```\n"
+                        "```swift\nimport TerminalUI\n@main\nstruct Whole {}\n```\n"
+                        "```bash\nimport TerminalUI @main\n```\n", encoding="utf-8")
+        assert app_samples([page]) == {"pagePage1": "import TerminalUI\n@main\nstruct Whole {}\n"}
 
 
 def every_preview_names_one_of_its_stages() -> None:
@@ -174,6 +189,8 @@ def only_picks_a_step_or_its_chapter() -> None:
 
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("every step file is listed once", every_step_file_is_listed_once),
+    ("the pages' apps are built", the_pages_apps_are_built),
+    ("an excerpt is not an app", an_excerpt_is_not_an_app),
     ("every preview names one of its stages", every_preview_names_one_of_its_stages),
     ("every stage checks something", every_stage_checks_something),
     ("a quit ends the steps", a_quit_ends_the_steps),

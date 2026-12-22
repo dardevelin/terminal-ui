@@ -17,6 +17,10 @@ keys and clicks its captions tell the reader to try, and what the screen
 must then show, must not, or whether the app has quit. The runner's exit check holds them to
 what it holds every app to: no crash, and the terminal handed back as found.
 
+The whole apps the README and the articles show (``tutorial.app_samples``)
+build in the same package: Getting Started's own first app did not compile
+until they did.
+
 A step that saves runs with its home directory in a temporary one, so the
 check neither reads a reader's saved tasks nor leaves its own.
 
@@ -55,7 +59,7 @@ def main(argv: list[str]) -> int:
     try:
         build()
     except subprocess.CalledProcessError:
-        print("a tutorial step does not build, or warns")
+        print("a tutorial step, or an app a page shows, does not build, or warns")
         return 1
 
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
