@@ -2,6 +2,8 @@
 enum VectorTileError: Error, Sendable, Equatable {
     case protobuf(ProtobufError)
     case gzip(GZipError)
+    /// More bytes than a tile may have, once inflated.
+    case tooLarge(limit: Int)
     /// A layer without the name the spec requires.
     case missingLayerName
     /// A layer whose extent is zero or does not fit 32 bits.
@@ -85,11 +87,23 @@ enum VectorTileDecoder {
     /// and 2.
     private static let supportedVersions: ClosedRange<UInt64> = 1...2
 
-    static func decode(_ bytes: [UInt8]) throws(VectorTileError) -> VectorTile {
+    /// The most bytes a tile may have once inflated: 16 MiB. Mapbox holds
+    /// its tiles to 500 KB compressed and Planetiler, which builds
+    /// OpenFreeMap's, warns of one past 1 MB; the densest z14 tile of Paris
+    /// is 684 KB compressed.
+    static let maximumSize = 16 << 20
+
+    static func decode(_ bytes: [UInt8], maximumSize: Int = maximumSize) throws(VectorTileError) -> VectorTile {
         var raw = bytes
         if GZip.isCompressed(bytes) {
-            do { raw = try GZip.decompress(bytes) } catch { throw .gzip(error) }
+            do {
+                raw = try GZip.decompress(bytes, outputLimit: maximumSize)
+            } catch {
+                if case .outputLimitExceeded(let limit) = error { throw .tooLarge(limit: limit) }
+                throw .gzip(error)
+            }
         }
+        guard raw.count <= maximumSize else { throw .tooLarge(limit: maximumSize) }
         do {
             var reader = ProtobufReader(raw)
             var layers: [VectorLayer] = []

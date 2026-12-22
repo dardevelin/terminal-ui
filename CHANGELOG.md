@@ -26,6 +26,13 @@ All notable changes to TerminalUI are documented here. Format based on
   one recursed an element at a time and ran off the end of the stack.
   `GPXDocument` now throws past 256 elements inside one another; GPX goes six
   deep.
+- **What a tile server sends has a bound.** A gzipped vector tile was inflated
+  however much it held — 97 KB of one can be 100 MB — a picture tile could
+  claim 64 megapixels, and a response's body had no limit. A vector tile may
+  now be 16 MiB inflated, a picture or terrain tile 2048 × 2048 pixels, a
+  street photo 32 megapixels, and `URLSessionTransport` stops reading a body
+  at 64 MiB, or at the new `init(session:maximumResponseSize:)`'s limit.
+  Each is several times the largest real one.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

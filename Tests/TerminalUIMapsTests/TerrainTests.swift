@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 import TerminalUIIO
+import TerminalUIRaster
 @testable import TerminalUIMaps
 
 @Suite("Terrain: Terrarium, hillshade and contours")
@@ -139,6 +140,38 @@ struct RasterSourceTests {
             HTTPResponse(statusCode: 500, body: [])
         })
         await #expect(throws: MapServiceError.self) { try await failing.tile(TileID(zoom: 10, x: 163, y: 395)) }
+    }
+
+    /// A PNG whose header says `side` × `side`, whatever its data holds.
+    private func png(claiming side: Int) -> [UInt8] {
+        var bytes = PNGWriter.encode(PixelCanvas(width: 1, height: 1), colourType: .rgb)
+        let word = (0..<4).map { UInt8(truncatingIfNeeded: side >> (24 - 8 * $0)) }
+        // PNG §11.2.1: the signature's 8 bytes, IHDR's length and type,
+        // then the width and height, and after 13 bytes in all, the CRC.
+        bytes.replaceSubrange(16..<24, with: word + word)
+        let checksum = CRC32.checksum(Array(bytes[12..<29]))
+        bytes.replaceSubrange(29..<33, with: (0..<4).map { UInt8(truncatingIfNeeded: checksum >> (24 - 8 * $0)) })
+        return bytes
+    }
+
+    @Test func aPictureLargerThanAnyTileIsRefusedByItsHeader() async throws {
+        func reason(claiming side: Int) async throws -> String {
+            let body = png(claiming: side)
+            let source = RasterTileSource.usgsImagery(transport: StubTransport { _ in
+                HTTPResponse(statusCode: 200, body: body)
+            })
+            do {
+                _ = try await source.tile(TileID(zoom: 10, x: 163, y: 395))
+                return "decoded"
+            } catch ImageDecodeError.malformedData(let reason) {
+                return reason
+            }
+        }
+        let tooMany = "more pixels than the decoder allows"
+        #expect(try await reason(claiming: 2_049).contains(tooMany))
+        // Four times the side of the largest tile served is still read, as
+        // far as its data goes.
+        #expect(try await !reason(claiming: 2_048).contains(tooMany))
     }
 
     @Test func usgsIsNotAskedOutsideTheUnitedStates() async throws {

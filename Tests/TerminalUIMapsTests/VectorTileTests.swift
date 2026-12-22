@@ -62,7 +62,7 @@ import Testing
         let text = Array("The Zêzere meets the Tejo at Constância. ".utf8) + [UInt8](repeating: 7, count: 500)
         let compressed = GZip.compress(text)
         #expect(GZip.isCompressed(compressed))
-        #expect(try GZip.decompress(compressed) == text)
+        #expect(try GZip.decompress(compressed, outputLimit: 1_000) == text)
     }
 
     @Test func readsTheOptionalHeaderFields() throws {
@@ -77,21 +77,38 @@ import Testing
         header += Array("a comment".utf8) + [0]
         header += [0x12, 0x34]
         let withFields = header + Array(plain[10...])
-        #expect(try GZip.decompress(withFields) == payload)
+        #expect(try GZip.decompress(withFields, outputLimit: 1_000) == payload)
     }
 
     @Test func rejectsWhatIsNotGzip() {
-        #expect(throws: GZipError.truncated) { try GZip.decompress([0x1F, 0x8B]) }
-        #expect(throws: GZipError.notGzip) { try GZip.decompress([UInt8](repeating: 0, count: 30)) }
+        #expect(throws: GZipError.truncated) { try GZip.decompress([0x1F, 0x8B], outputLimit: 1_000) }
+        #expect(throws: GZipError.notGzip) { try GZip.decompress([UInt8](repeating: 0, count: 30), outputLimit: 1_000) }
         var reserved = GZip.compress([1, 2, 3])
         reserved[3] = 0x80
-        #expect(throws: GZipError.reservedFlags) { try GZip.decompress(reserved) }
+        #expect(throws: GZipError.reservedFlags) { try GZip.decompress(reserved, outputLimit: 1_000) }
+    }
+
+    @Test func whatInflatesPastTheLimitIsRefused() throws {
+        let bytes = GZip.compress([UInt8](repeating: 0, count: 1_000))
+        #expect(try GZip.decompress(bytes, outputLimit: 1_000).count == 1_000)
+        #expect(throws: GZipError.outputLimitExceeded(limit: 999)) { try GZip.decompress(bytes, outputLimit: 999) }
+    }
+
+    @Test func aTileLargerThanAnyIsRefusedCompressedOrNot() {
+        // Zeros deflate a thousand to one: what a small body can hold.
+        let zeros = [UInt8](repeating: 0, count: 100_000)
+        #expect(throws: VectorTileError.tooLarge(limit: 99_999)) {
+            try VectorTileDecoder.decode(GZip.compress(zeros), maximumSize: 99_999)
+        }
+        #expect(throws: VectorTileError.tooLarge(limit: VectorTileDecoder.maximumSize)) {
+            try MapTile.vector(decoding: [UInt8](repeating: 0, count: VectorTileDecoder.maximumSize + 1))
+        }
     }
 
     @Test func aWrongChecksumThrows() {
         var bytes = GZip.compress(Array("checksum".utf8))
         bytes[bytes.count - 8] ^= 0xFF
-        #expect(throws: GZipError.checksumMismatch) { try GZip.decompress(bytes) }
+        #expect(throws: GZipError.checksumMismatch) { try GZip.decompress(bytes, outputLimit: 1_000) }
     }
 }
 
@@ -343,7 +360,7 @@ import Testing
     /// Cut short and corrupted copies of the real tile: each decodes or
     /// throws, and none traps — the test finishing is the assertion.
     @Test func malformedCopiesNeverTrap() throws {
-        let inflated = try GZip.decompress(Self.fixture())
+        let inflated = try GZip.decompress(Self.fixture(), outputLimit: VectorTileDecoder.maximumSize)
         var generator = SplitMix64(seed: 0x6D61_7073)
         for length in stride(from: 0, to: inflated.count, by: 211) {
             _ = try? VectorTileDecoder.decode(Array(inflated[0..<length]))

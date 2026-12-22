@@ -145,9 +145,13 @@ enum CompassBearing {
 }
 
 extension HTTPTransport {
+    /// The most pixels a photo may have, 32 megapixels: the services are
+    /// asked for reduced ones, two thousand pixels across at the most.
+    private static var maximumPhotoPixels: Int { 1 << 25 }
+
     /// A photo's bytes, decoded: JPEG or PNG by its signature.
     func photo(at url: URL, userAgent: String) async throws -> ImageBuffer {
         let bytes = try await body(of: HTTPRequest(url: url, headers: [MapUserAgent.headerField: userAgent]))
-        return try RasterEncoding.image(bytes)
+        return try RasterEncoding.image(bytes, maximumPixelCount: Self.maximumPhotoPixels)
     }
 }
