@@ -163,6 +163,18 @@ def only_a_chapter_renders_only_its_pictures() -> None:
     assert not any(name.startswith(("demo-ch1", "card-ch1", "preview-tasks-")) for name in names), names
 
 
+def what_a_command_would_not_make_is_refused() -> None:
+    # `previews --only maps-3d` recorded nothing and exited 0.
+    for what, only in [("previews", "maps-3d"), ("previews", "tasks9-99-99"), ("gifs", "tasks2-03-01"),
+                       ("cards", "maps-3d"), ("readme", "3"), ("maps", "3"), ("showcase", "maps-3d")]:
+        assert not record_media.makes(what, only), (what, only)
+    for what, only in [("previews", "3"), ("previews", "tasks2-03-01"), ("gifs", "3"), ("cards", "3"),
+                       ("maps", "maps-3d"), ("showcase", "3d"), ("render", "maps-3d"), ("all", "3"),
+                       ("previews", None), ("gifs", None), ("cards", None), ("readme", None),
+                       ("maps", None), ("showcase", None), ("render", None), ("all", None)]:
+        assert record_media.makes(what, only), (what, only)
+
+
 class FakeClient:
     """Answers the record verbs as an app does, writing nothing."""
 
@@ -423,6 +435,7 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("every picture is rendered alike", every_picture_is_rendered_alike),
     ("every chapter has its film, from its scene's log", every_chapter_has_its_film_from_its_scenes_log),
     ("only a chapter renders only its pictures", only_a_chapter_renders_only_its_pictures),
+    ("what a command would not make is refused", what_a_command_would_not_make_is_refused),
     ("the README and the landing are drawn from their scenes", the_readme_and_the_landing_are_drawn_from_their_scenes),
     ("the README shows its films, and the landing the SVG with the GIF a line away",
      the_readme_shows_its_films_and_the_landing_the_svg_with_the_gif_a_line_away),

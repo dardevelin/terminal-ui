@@ -229,6 +229,23 @@ public struct DiagConfig: Sendable {
     /// All recognized feature names for help text.
     public static let featureNames = ["trace", "capture", "screenshots", "events", "socket", "record"]
 
+    /// What `[section] key` takes, when `value` is not one of them; nil when
+    /// it is, and for a setting that is not the framework's. The app reads
+    /// a value it cannot take as the default, and says nothing.
+    package static func expectation(ofValue value: String, section: String, key: String) -> String? {
+        switch (section, key) {
+        case ("trace", "enabled"), ("trace", "screenshots"), ("trace", "events"), ("capture", "enabled"),
+             ("output", "use_tmp"), ("socket", "enabled"), ("record", "enabled"):
+            parseBool(value) == nil ? "true or false" : nil
+        case ("trace", "frame_limit"):
+            parseInt(value).map { $0 >= 0 } == true ? nil : "a whole number of frames, or 0 for no limit"
+        case ("keybindings", _):
+            KeyCombo.parse(value) == nil ? "a key, such as F5 or ctrl+d" : nil
+        default:
+            nil
+        }
+    }
+
     // MARK: - Parsing helpers
 
     private static func parseBool(_ value: String?) -> Bool? {

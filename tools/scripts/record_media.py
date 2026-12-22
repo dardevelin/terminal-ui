@@ -501,6 +501,22 @@ def wanted(step: Step, only: str | None) -> bool:
     return only in (None, step.name, str(step.chapter))
 
 
+def makes(what: str, only: Optional[str]) -> bool:
+    """Whether the command `what` has anything to make of what `only`
+    names: `previews` nothing of a film, `readme` nothing of a chapter."""
+    if what == "previews":
+        return any(wanted(step, only) for step in STEPS)
+    if what == "gifs":
+        return any(only in (None, str(chapter)) for chapter in CHAPTER_SCENES)
+    if what == "cards":
+        return any(picture.output.name.startswith("card-") for picture in pictures(only))
+    if what == "readme":
+        return only is None
+    if what in ("maps", "showcase"):
+        return bool(film_pictures(only, films.MAPS_FILMS if what == "maps" else films.SHOWCASE_FILMS))
+    return bool(pictures(only))
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", nargs="?", default="all",
@@ -513,8 +529,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--jobs", type=int, default=max(1, usable_cpus() // 2),
                         help="steps recorded, or pictures rendered, at once (default: half the CPUs)")
     args = parser.parse_args(argv)
-    if not pictures(args.only):
-        parser.error(f"--only names a step, a chapter or a film, not {args.only}")
+    if not makes(args.what, args.only):
+        parser.error(f"{args.what} has nothing to make of --only {args.only}: "
+                     "a step has a preview, a chapter its previews, gif and card, and a film its gif")
     jobs = max(1, args.jobs)
     formats = [name.strip() for name in args.formats.split(",") if name.strip()]
     if unknown := [name for name in formats if name != "png" and name not in EXTRA_FORMATS]:
@@ -530,7 +547,7 @@ def main(argv: list[str]) -> int:
         if args.what in ("gifs", "all"):
             failed += record_scenes([(scene, BUILD_DIR) for chapter, scene in CHAPTER_SCENES.items()
                                      if args.only in (None, str(chapter))], draw, jobs)
-        if args.what in ("readme", "all"):
+        if args.what in ("readme", "all") and args.only is None:
             failed += record_scenes([(scene, examples_build(scene.app, args.no_build)) for scene in README_SCENES],
                                     draw, jobs)
         if args.what == "cards":

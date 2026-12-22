@@ -17,6 +17,11 @@ listed in ``tools/api-breakage-allowlist.txt``, under the baseline it was
 accepted against. This check fails on a break the list does not accept and
 on an entry that no longer occurs, so the list is always the true account.
 
+The API is compared with the last release too, found by its tag: what came
+after the baseline — a whole module, or one function — is in no comparison
+with it, and could be broken unseen. A break accepted here is listed the
+same way.
+
 It fails too when a module of a library the baseline offered was not
 compared: when the digester fails on one, SwiftPM reports the others and
 exits as it does for any break.
@@ -47,7 +52,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LIST = Path("tools") / "api-breakage-allowlist.txt"
@@ -59,6 +64,7 @@ MODULE_WITHOUT_BREAKS = re.compile(r"^No breaking changes detected in (\S+)$")
 # that says it has no breaks.
 SKIPPED_MODULE = re.compile(r"^Skipping (\S+) because it does not exist in the baseline$")
 BREAK = re.compile(r"^\s*💔\s*(API breakage: .*)$")
+RELEASE = re.compile(r"^v\d+\.\d+\.\d+$")
 BASELINE = re.compile(r"^baseline\s+(\S+)$")
 # What the digester reports that no caller can notice: hiding a declaration
 # from the documentation changes no line that compiles against it.
@@ -121,21 +127,38 @@ def read_allowlist(text: str) -> Allowlist:
     return accepted
 
 
-def findings(output: str, accepted: Allowlist, offered: set[str]) -> list[str]:
+@dataclass(frozen=True)
+class Comparison:
+    """The digester's report against ``release``, whose libraries offered
+    the modules ``offered``."""
+    release: str
+    output: str
+    offered: set[str]
+
+
+def uncompared(comparison: Comparison) -> list[str]:
+    """What the digester did not compare, though the release offered it."""
+    compared = compared_modules(comparison.output)
+    lines = comparison.output.strip().splitlines()
+    if not compared:
+        tail = "\n".join(lines[-15:])
+        return [f"the digester compared nothing against {comparison.release}:\n{tail}"]
+    errors = "".join(f"\n  {line.strip()}" for line in lines if line.startswith("error: "))
+    return [f"not compared: {module}, which {comparison.release} offered{errors}"
+            for module in sorted(comparison.offered - compared)]
+
+
+def findings(comparisons: Sequence[Comparison], accepted: Allowlist) -> list[str]:
     """Everything that keeps the list from being the true account of how
-    the API differs from its baseline, whose libraries offered the modules
-    ``offered``."""
+    the API differs from the releases it was compared with."""
     if accepted.baseline is None:
         return [f"{LIST.as_posix()} names no `baseline <tag>` to compare against"]
-    compared = compared_modules(output)
-    if not compared:
-        tail = "\n".join(output.strip().splitlines()[-15:])
-        return [f"the digester compared nothing against {accepted.baseline}:\n{tail}"]
-    reported = reported_breaks(output)
-    errors = "".join(f"\n  {line.strip()}" for line in output.splitlines() if line.startswith("error: "))
+    partial = [finding for comparison in comparisons for finding in uncompared(comparison)]
+    if not all(compared_modules(comparison.output) for comparison in comparisons):
+        return partial
+    reported = {entry for comparison in comparisons for entry in reported_breaks(comparison.output)}
     return (accepted.unreadable
-            + [f"not compared: {module}, which {accepted.baseline} offered{errors}"
-               for module in sorted(offered - compared)]
+            + partial
             + [f"unaccepted: {entry}: keep the API source-compatible, or list it in "
                f"{LIST.as_posix()} if this is a major release or it still compiles"
                for entry in sorted(reported - accepted.entries)]
@@ -167,18 +190,30 @@ def offered_modules(baseline: str) -> set[str]:
     return library_modules(json.loads(dumped))
 
 
+def newest_release(tags: Iterable[str]) -> Optional[str]:
+    """The highest ``vX.Y.Z`` of ``tags``; a pre-release promises nothing."""
+    releases = [tag for tag in tags if RELEASE.match(tag)]
+    return max(releases, key=lambda tag: [int(part) for part in tag[1:].split(".")], default=None)
+
+
+def last_release() -> Optional[str]:
+    """The newest release this commit has in its history."""
+    return newest_release(subprocess.run(["git", "tag", "--merged", "HEAD"], cwd=REPO_ROOT,
+                                         capture_output=True, text=True, check=True).stdout.split())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scratch-path", default=".build-api")
     args = parser.parse_args()
     accepted = read_allowlist((REPO_ROOT / LIST).read_text())
-    output = digest(accepted.baseline, args.scratch_path) if accepted.baseline else ""
-    offered = offered_modules(accepted.baseline) if accepted.baseline else set()
-    problems = findings(output, accepted, offered)
+    releases = dict.fromkeys(filter(None, [accepted.baseline, last_release()])) if accepted.baseline else {}
+    problems = findings([Comparison(release, digest(release, args.scratch_path), offered_modules(release))
+                         for release in releases], accepted)
     if problems:
         print("\n".join(problems))
         return 1
-    print(f"the public API breaks nothing {accepted.baseline} offered that the list does not accept")
+    print(f"the public API breaks nothing {' or '.join(releases)} offered that the list does not accept")
     return 0
 
 
