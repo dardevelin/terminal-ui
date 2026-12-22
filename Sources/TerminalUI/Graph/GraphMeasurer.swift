@@ -224,8 +224,8 @@ public enum GraphMeasurer {
                 // `.wrap(.none)` and `.wrap(.truncate)` one per line whatever
                 // the width, so fixed-geometry views (DotMatrixText,
                 // MorseTicker) never inflate at narrow widths.
-                return TextRows(spans, width: proposedWidth,
-                                 options: TextRowOptions(GraphContext.currentEnvironment)).height
+                return node.textRows(spans, width: proposedWidth,
+                                     options: TextRowOptions(GraphContext.currentEnvironment)).height
             case .spacer: return 1
             // One cell whichever way it rules: along its length the stack
             // hands it the cross axis, so a rule down an HStack never makes
@@ -412,7 +412,8 @@ public enum GraphMeasurer {
                 maxW = max(maxW, current)
                 current = 0
             } else {
-                current += ch.displayWidth
+                // A soft hyphen shows only where a row breaks at it.
+                current += ch == LineBreaking.softHyphen ? 0 : ch.displayWidth
             }
         }
         return max(maxW, current)

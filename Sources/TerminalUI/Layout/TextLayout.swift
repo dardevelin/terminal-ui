@@ -17,17 +17,21 @@
 // long-content `Text`. Single-line `TextInput` keeps the
 // character-clip default per HIG.
 //
-// Algorithm: tokenise into runs of (non-space) and (space) tokens,
-// then pack tokens into ≤`width` chunks. A word longer than `width`
-// (URLs, identifiers) hard-breaks at character level so it remains
-// visible; a boundary space is dropped where wrapping forces a new
-// chunk so wrapped lines don't start with a stray leading space.
+// Algorithm: tokenise into runs of spaces and the pieces of words between
+// them that `LineBreaking` (UAX #14) allows a break at — after a hyphen or
+// a path's slash, between ideographs — then pack tokens into ≤`width`
+// chunks. A piece longer than `width` (an identifier) hard-breaks at
+// character level so it remains visible; a boundary space is dropped where
+// wrapping forces a new chunk so wrapped lines don't start with a stray
+// leading space.
 /// Namespace for the shared text-layout primitives — word-aware wrapping
 /// used by `Text`, ``TextArea``, and ``PromptInput``.
 public enum TextLayout {
 
-    /// Wraps `line` into chunks of ≤`width` cells, preferring
-    /// whitespace boundaries. Empty input yields one empty chunk so
+    /// Wraps `line` into chunks of ≤`width` cells, breaking at whitespace
+    /// and, within a word, where the Unicode Line Breaking Algorithm (UAX
+    /// #14) allows it: after a hyphen or a path's slash, between two
+    /// ideographs, not beside a no-break space. Empty input yields one empty chunk so
     /// the row remains navigable. `width <= 0` returns `[line]`
     /// unchanged (no-wrap).
     ///
@@ -62,30 +66,25 @@ public enum TextLayout {
         guard width > 0 else { return [0..<characters.count] }
         guard !characters.isEmpty else { return [0..<0] }
         let widths = characters.map(\.displayWidth)
-        // Pure-character path for spaceless input (URLs, identifiers,
-        // paste-bombed tokens). Reassembles exactly.
-        guard characters.contains(" ") else {
-            return strideRows(widths, in: 0..<characters.count, width: width)
-        }
-
         var rows: [Range<Int>] = []
         var current = 0..<0
         var currentWidth = 0
         var tokenStart = 0
+        // Where the word being read may break, the last first.
+        var pieceEnds: [Int] = []
         while tokenStart < characters.count {
-            // Tokenise: a maximal run of non-space OR a maximal run
-            // of space. Spaces are kept as their own tokens so
-            // trailing/leading spaces inside the line are preserved
-            // when they fit, and dropped only at wrap boundaries.
+            // Spaces are kept as their own tokens so trailing/leading
+            // spaces inside the line are preserved when they fit, and
+            // dropped only at wrap boundaries.
             let isSpace = characters[tokenStart] == " "
-            var tokenEnd = tokenStart
-            var tokenWidth = 0
-            while tokenEnd < characters.count && (characters[tokenEnd] == " ") == isSpace {
-                tokenWidth += widths[tokenEnd]
-                tokenEnd += 1
+            if pieceEnds.isEmpty {
+                let end = characters[tokenStart...].firstIndex { ($0 == " ") != isSpace } ?? characters.count
+                pieceEnds = [end]
+                if !isSpace { pieceEnds += LineBreaking.breaks(within: tokenStart..<end, of: characters).reversed() }
             }
-            let token = tokenStart..<tokenEnd
-            tokenStart = tokenEnd
+            let token = tokenStart..<pieceEnds.removeLast()
+            let tokenWidth = widths[token].reduce(0, +)
+            tokenStart = token.upperBound
 
             // Long word: flush current and hard-break at char level.
             // displayWidth means CJK / emoji measure correctly.

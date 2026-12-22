@@ -114,7 +114,7 @@ public enum GraphRenderer {
                         if let canvas = node.canvas {
                             renderCanvas(canvas, node: node, into: &buffer, context: context)
                         } else {
-                            renderPrimitive(content, into: &buffer, context: context)
+                            renderPrimitive(content, of: node, into: &buffer, context: context)
                         }
 
                     case .layout(let info):
@@ -199,7 +199,7 @@ public enum GraphRenderer {
         for x in columns { buffer[x, y] = blank }
     }
 
-    static func renderPrimitive(_ content: PrimitiveContent, into buffer: inout CellBuffer, context: RenderContext) {
+    static func renderPrimitive(_ content: PrimitiveContent, of node: AttributeNode, into buffer: inout CellBuffer, context: RenderContext) {
         switch content {
         case .text(let spans):
             // Rows come from `TextRows`, as the measurer's height does, so
@@ -216,11 +216,11 @@ public enum GraphRenderer {
             let rect = context.rect
             guard rect.width > 0 && rect.height > 0 else { break }
             let options = TextRowOptions(GraphContext.currentEnvironment)
-            let lines = TextRows(spans, width: rect.width, options: options)
+            let lines = node.textRows(spans, width: rect.width, options: options)
             // Rows align to the widest of them, as SwiftUI's do: a single
             // row never moves, whatever width the stack handed the text.
             let blockWidth = options.alignment == .leading
-                ? 0 : lines.rows.reduce(0) { max($0, lines.width(of: $1)) }
+                ? 0 : lines.rows.reduce(0) { max($0, $1.cells) }
             for offset in 0..<min(lines.height, rect.height) {
                 let y = rect.y + offset
                 guard offset < lines.rows.count else {
@@ -228,7 +228,7 @@ public enum GraphRenderer {
                     continue
                 }
                 let row = lines.rows[offset]
-                let rowWidth = lines.width(of: row)
+                let rowWidth = row.cells
                 let indent = options.alignment.indent(ofRowWidth: rowWidth, in: blockWidth)
                 // A glyph wider than the whole rect is clipped, not drawn, so
                 // its cells are blanked like the rest.

@@ -18,10 +18,6 @@ private enum ASCII {
     /// The graphic characters, space through tilde: each one byte of UTF-8
     /// and one cell (UAX #11 Narrow).
     static let printable: ClosedRange<UInt8> = 0x20...0x7E
-    static let space: UInt8 = 0x20
-    /// HT, LF, VT, FF and CR: with space, the ASCII characters Unicode's
-    /// White_Space property holds, which `Character.isWhitespace` reads.
-    static let whitespaceControls: ClosedRange<UInt8> = 0x09...0x0D
 }
 
 /// How a `Text` lays out its rows, as its environment says.
@@ -46,19 +42,26 @@ struct TextRowOptions: Sendable, Equatable {
 struct TextRows {
     /// One drawn row: the characters at ``head``, an ellipsis when
     /// ``ellipsisStyle`` names the character whose span it is drawn in, then
-    /// the characters at ``tail``.
+    /// the characters at ``tail``, and a hyphen when ``isHyphenated``.
     struct Row {
         var head: Range<Int>
         var ellipsisStyle: Int?
         var tail: Range<Int>
+        /// Whether the row breaks at a soft hyphen, which shows.
+        var isHyphenated = false
+        /// The cells the row takes, the ellipsis and hyphen included.
+        var cells = 0
 
-        init(_ characters: Range<Int>) {
+        init(_ characters: Range<Int>, cells: Int, isHyphenated: Bool = false) {
             head = characters
+            self.cells = cells
+            self.isHyphenated = isHyphenated
             ellipsisStyle = nil
             tail = characters.upperBound..<characters.upperBound
         }
 
-        init(head: Range<Int>, ellipsisStyle: Int, tail: Range<Int>) {
+        init(head: Range<Int>, ellipsisStyle: Int, tail: Range<Int>, cells: Int) {
+            self.cells = cells
             self.head = head
             self.ellipsisStyle = ellipsisStyle
             self.tail = tail
@@ -77,44 +80,50 @@ struct TextRows {
     /// The marker a cut leaves.
     private static let ellipsis = "…"
     private static let ellipsisWidth = ellipsis.displayWidth
+    /// What a soft hyphen a row breaks at is drawn as.
+    private static let hyphen = "-"
+    private static let hyphenWidth = 1
 
     private let spans: [TextSpan]
-    private var characters: [Character] = []
-    private var widths: [Int] = []
-    /// Where each span's characters end in ``characters``.
-    private var spanEnds: [Int] = []
+    /// The text read into characters, unless its one row is all of it.
+    let text: PreparedText?
     private(set) var rows: [Row] = []
     /// The rows the text takes: its rows, held to the line limits.
     private(set) var height = 0
-    /// The text's width when it is one line that fits: its one row is drawn
-    /// from the spans as they are, never read character by character.
-    private var unbrokenWidth: Int?
 
     /// `spans` laid out in rows of at most `width` cells; a `width` of 0 or
     /// less leaves every line on one row, uncut.
     init(_ spans: [TextSpan], width: Int, options: TextRowOptions) {
-        self.spans = spans
-        // Most text on a screen is a label that fits its row. Whatever the
-        // wrap mode and limits, that is one row holding all of it, so it
-        // skips the flattening, the breaking and the rebuilt runs, which
-        // otherwise cost a plain row a third more to draw.
         if let whole = Self.widthOfOneLine(spans, within: width) {
-            unbrokenWidth = whole
-            rows = [Row(0..<0)]
-            height = options.limits.height(forRowCount: rows.count)
-            return
+            self.init(unbroken: spans, width: whole, options: options)
+        } else {
+            self.init(PreparedText(spans), width: width, options: options)
         }
-        flatten()
-        guard !characters.isEmpty else {
+    }
+
+    /// `spans`, one line `width` cells wide that fits its row: drawn as they
+    /// are, never read character by character.
+    init(unbroken spans: [TextSpan], width: Int, options: TextRowOptions) {
+        self.spans = spans
+        text = nil
+        rows = [Row(0..<0, cells: width)]
+        height = options.limits.height(forRowCount: rows.count)
+    }
+
+    /// `text` laid out in rows of at most `width` cells.
+    init(_ text: PreparedText, width: Int, options: TextRowOptions) {
+        spans = text.spans
+        self.text = text
+        guard text.count > 0 else {
             height = options.limits.reserved
             return
         }
         var entries: [Entry] = []
-        for line in logicalLines() {
-            entries.append(contentsOf: breakLine(line, width: width, wrap: options.wrap))
+        for line in text.lines.indices {
+            entries.append(contentsOf: Self.breakLine(line, of: text, width: width, wrap: options.wrap))
         }
-        rows = limited(entries, maximum: options.limits.maximum, width: width,
-                       edge: options.truncation)
+        rows = Self.limited(entries, of: text, maximum: options.limits.maximum, width: width,
+                            edge: options.truncation)
         height = options.limits.height(forRowCount: rows.count)
     }
 
@@ -122,18 +131,19 @@ struct TextRows {
     /// `edge` — what ``TextLayout/truncate(_:width:edge:)`` returns for a
     /// list too wide to fit.
     init(truncating spans: [TextSpan], width: Int, edge: TextTruncationEdge) {
-        self.spans = spans
-        flatten()
-        let all = 0..<characters.count
-        rows = [elide(from: all, to: all, width: width, edge: edge)]
+        let text = PreparedText(spans)
+        self.spans = text.spans
+        self.text = text
+        let all = 0..<text.count
+        rows = [Self.elide(from: all, to: all, of: text, width: width, edge: edge)]
         height = 1
     }
 
     /// The cells `spans` take when they hold one line, not empty, at most
     /// `width` cells wide (any width when `width` is 0 or less) — else nil.
     /// A span of printable ASCII is one cell a byte, read without decoding
-    /// a grapheme.
-    private static func widthOfOneLine(_ spans: [TextSpan], within width: Int) -> Int? {
+    /// a grapheme. A line with a soft hyphen is not drawn as it is written.
+    static func widthOfOneLine(_ spans: [TextSpan], within width: Int) -> Int? {
         var total = 0
         var isEmpty = true
         for span in spans {
@@ -142,7 +152,7 @@ struct TextRows {
                 total += bytes.count
             } else {
                 for character in span.text {
-                    if character == "\n" || character == "\r\n" { return nil }
+                    if character == "\n" || character == "\r\n" || character == LineBreaking.softHyphen { return nil }
                     total += character.displayWidth
                 }
             }
@@ -152,110 +162,149 @@ struct TextRows {
         return isEmpty ? nil : total
     }
 
-    private mutating func flatten() {
-        characters.reserveCapacity(spans.reduce(0) { $0 + $1.text.utf8.count })
-        for span in spans {
-            for character in span.text {
-                characters.append(character)
-                widths.append(character.displayWidth)
-            }
-            spanEnds.append(characters.count)
-        }
-    }
-
     // MARK: - Lines into rows
 
-    /// The ranges between line breaks. A CRLF is one character (UAX #29
-    /// GB3), so it is compared for as well as a bare LF, as
-    /// `CellBuffer.writeSpans` does.
-    private func logicalLines() -> [Range<Int>] {
-        var lines: [Range<Int>] = []
-        var start = 0
-        for index in characters.indices where characters[index] == "\n" || characters[index] == "\r\n" {
-            lines.append(start..<index)
-            start = index + 1
-        }
-        lines.append(start..<characters.count)
-        return lines
-    }
-
-    private func breakLine(_ line: Range<Int>, width: Int, wrap: TextWrapMode) -> [Entry] {
-        guard width > 0 else { return [Entry(row: Row(line), source: line, line: line)] }
+    private static func breakLine(_ index: Int, of text: PreparedText, width: Int, wrap: TextWrapMode) -> [Entry] {
+        let line = text.lines[index]
+        let whole = Entry(row: Row(line, cells: text.cells(of: line)), source: line, line: line)
+        guard width > 0 else { return [whole] }
         switch wrap {
         case .wrap:
-            return wrapRows(line, width: width).map { Entry(row: Row($0), source: $0, line: line) }
+            return wrapRows(index, of: text, width: width).map { Entry(row: $0, source: $0.head, line: line) }
         case .none:
-            let clipped = line.lowerBound..<prefixEnd(line, cells: width)
-            return [Entry(row: Row(clipped), source: line, line: line)]
+            let clipped = line.lowerBound..<prefixEnd(line, of: text, cells: width)
+            return [Entry(row: Row(clipped, cells: text.cells(of: clipped)), source: line, line: line)]
         case .truncate(let edge):
-            let row = cells(of: line) > width
-                ? elide(from: line, to: line, width: width, edge: edge)
-                : Row(line)
-            return [Entry(row: row, source: line, line: line)]
+            guard whole.row.cells > width else { return [whole] }
+            return [Entry(row: elide(from: line, to: line, of: text, width: width, edge: edge),
+                          source: line, line: line)]
         }
     }
 
-    /// `line` broken at whitespace into rows of at most `width` cells.
+    /// Line `index` broken into rows of at most `width` cells: at whitespace, and
+    /// inside a run of anything else where ``LineBreaking`` allows it.
     ///
     /// The whitespace a break falls in is the break: it is drawn on neither
     /// row, so an aligned row is aligned by its words. Whitespace the text
     /// opens a line with is content — an indent, a padded list marker — and
-    /// stays. A word wider than the row breaks between characters, so it
+    /// stays. A piece wider than the row breaks between characters, so it
     /// shows rather than vanishing; a character wider than the row takes a
     /// row of its own.
-    private func wrapRows(_ line: Range<Int>, width: Int) -> [Range<Int>] {
-        var rows: [Range<Int>] = []
-        var rowStart = line.lowerBound
-        // The end of the row's last word: whitespace after it is drawn only
-        // if the line ends there.
-        var wordEnd = line.lowerBound
-        var used = 0
-        var index = line.lowerBound
-        while index < line.upperBound {
-            let tokenStart = index
-            let isSpace = Self.isWhitespace(characters[index])
-            var tokenWidth = 0
-            while index < line.upperBound && Self.isWhitespace(characters[index]) == isSpace {
-                tokenWidth += widths[index]
-                index += 1
-            }
-            if isSpace {
-                if used + tokenWidth <= width {
-                    used += tokenWidth
-                } else {
-                    if wordEnd > rowStart { rows.append(rowStart..<wordEnd) }
-                    rowStart = index
-                    wordEnd = index
-                    used = 0
-                }
-                continue
-            }
-            if used + tokenWidth <= width {
-                used += tokenWidth
-                wordEnd = index
-                continue
-            }
-            // A row holding only an indent keeps it, and the word breaks
-            // after it, rather than leaving a blank row.
-            if wordEnd > rowStart {
-                rows.append(rowStart..<wordEnd)
-                rowStart = tokenStart
-                used = 0
-            }
-            for character in tokenStart..<index {
-                if used + widths[character] > width && used > 0 {
-                    rows.append(rowStart..<character)
-                    rowStart = character
-                    used = 0
-                }
-                used += widths[character]
-            }
-            wordEnd = index
+    private static func wrapRows(_ index: Int, of text: PreparedText, width: Int) -> [Row] {
+        let line = text.lines[index]
+        var packing = RowPacking(text, from: line.lowerBound, width: width)
+        for piece in text.pieces[index] {
+            if piece.isSpace { packing.add(space: piece) } else { packing.add(piece) }
         }
-        // Whitespace at the line's end was written there, and is kept; a row
-        // left empty by a break at the line's end is no row.
-        if used > 0 || rows.isEmpty { rows.append(rowStart..<line.upperBound) }
-        return rows
+        return packing.finish(at: line.upperBound)
+    }
+
+    /// Rows filled a piece at a time, each breaking at the last place it may.
+    private struct RowPacking {
+        /// A place the row may break: where it would end, where the next row
+        /// would start — the whitespace between is drawn on neither — and
+        /// the cells from the row's start to each.
+        private struct Break {
+            var end: Int
+            var endCells = 0
+            var resume: Int
+            var resumeCells = 0
+            var showsHyphen = false
+        }
+
+        let text: PreparedText
+        let width: Int
+        private var rows: [Row] = []
+        private var rowStart: Int
+        private var used = 0
+        private var lastBreak: Break
+        /// The last piece, when the row may not break after it for want of
+        /// a cell for its hyphen.
+        private var unbreakable: PreparedText.Piece?
+
+        init(_ text: PreparedText, from start: Int, width: Int) {
+            self.text = text
+            self.width = width
+            rowStart = start
+            lastBreak = Break(end: start, resume: start)
+        }
+
+        private mutating func startRow(at index: Int, cells: Int) {
+            rowStart = index
+            used = cells
+            lastBreak = Break(end: index, resume: index)
+        }
+
+        private mutating func endRow() {
+            guard lastBreak.end > rowStart else { return }
+            rows.append(Row(rowStart..<lastBreak.end,
+                            cells: lastBreak.endCells + (lastBreak.showsHyphen ? TextRows.hyphenWidth : 0),
+                            isHyphenated: lastBreak.showsHyphen))
+        }
+
+        mutating func add(space: PreparedText.Piece) {
+            // The end of a word is a break, and shows no hyphen.
+            if unbreakable != nil {
+                lastBreak.end = space.characters.lowerBound
+                lastBreak.endCells = used
+            }
+            unbreakable = nil
+            lastBreak.showsHyphen = false
+            guard used + space.cells <= width else {
+                endRow()
+                startRow(at: space.characters.upperBound, cells: 0)
+                return
+            }
+            used += space.cells
+            lastBreak.resume = space.characters.upperBound
+            lastBreak.resumeCells = used
+        }
+
+        mutating func add(_ piece: PreparedText.Piece) {
+            // A row holding only an indent keeps it, and the piece breaks
+            // after it, rather than leaving a blank row.
+            while used + piece.cells > width && lastBreak.end > rowStart {
+                endRow()
+                startRow(at: lastBreak.resume, cells: used - lastBreak.resumeCells)
+                // What the row could not break after for want of a cell, one
+                // that starts with it may.
+                if let held = unbreakable { mayBreak(after: held) }
+            }
+            if used + piece.cells > width {
+                for index in piece.characters {
+                    let cells = text.cells(at: index)
+                    if used + cells > width && used > 0 {
+                        rows.append(Row(rowStart..<index, cells: used))
+                        startRow(at: index, cells: 0)
+                    }
+                    used += cells
+                }
+            } else {
+                used += piece.cells
+            }
+            mayBreak(after: piece)
+        }
+
+        /// Notes that the row, which `piece` was added to last, may break
+        /// there — when it has room for the hyphen that would show.
+        private mutating func mayBreak(after piece: PreparedText.Piece) {
+            guard !piece.breaksWithHyphen || used + TextRows.hyphenWidth <= width else {
+                unbreakable = piece
+                return
+            }
+            unbreakable = nil
+            let end = piece.characters.upperBound
+            lastBreak = Break(end: end, endCells: used, resume: end, resumeCells: used,
+                              showsHyphen: piece.breaksWithHyphen)
+        }
+
+        /// The rows, the last ending at `end`. Whitespace at the line's end
+        /// was written there, and is kept; a row left empty by a break at
+        /// the line's end is no row.
+        mutating func finish(at end: Int) -> [Row] {
+            if used > 0 || rows.isEmpty { rows.append(Row(rowStart..<end, cells: used)) }
+            return rows
+        }
     }
 
     // MARK: - The line limit
@@ -266,8 +315,8 @@ struct TextRows {
     /// `.head` keeps the last rows and cuts the first, `.middle` keeps rows
     /// at both ends — one more at the start when the count is odd — and
     /// cuts the row between.
-    private func limited(_ entries: [Entry], maximum: Int?, width: Int,
-                         edge: TextTruncationEdge) -> [Row] {
+    private static func limited(_ entries: [Entry], of text: PreparedText, maximum: Int?, width: Int,
+                                edge: TextTruncationEdge) -> [Row] {
         guard let kept = maximum, entries.count > kept else { return entries.map(\.row) }
         let leading: Int
         switch edge {
@@ -284,7 +333,7 @@ struct TextRows {
         // as much of the text around the cut as fits.
         let cut = elide(from: first.source.lowerBound..<first.line.upperBound,
                         to: last.line.lowerBound..<last.source.upperBound,
-                        width: width, edge: edge)
+                        of: text, width: width, edge: edge)
         return entries[..<leading].map(\.row) + [cut]
             + entries[(entries.count - trailing)...].map(\.row)
     }
@@ -298,9 +347,9 @@ struct TextRows {
     /// The ellipsis shows even when all of both fits, as it does where a
     /// line limit dropped the rows between. A `width` of 0 or less leaves
     /// room for all.
-    private func elide(from start: Range<Int>, to end: Range<Int>, width: Int,
-                       edge: TextTruncationEdge) -> Row {
-        let wanted = (start: cells(of: start), end: cells(of: end))
+    private static func elide(from start: Range<Int>, to end: Range<Int>, of text: PreparedText, width: Int,
+                              edge: TextTruncationEdge) -> Row {
+        let wanted = (start: text.cells(of: start), end: text.cells(of: end))
         let available = width > 0 ? max(0, width - Self.ellipsisWidth) : wanted.start + wanted.end
         let room: (start: Int, end: Int)
         switch edge {
@@ -312,10 +361,10 @@ struct TextRows {
         }
         // Whitespace against the ellipsis is dropped, as a wrap drops it at a
         // break: `ends in an…`, not `ends in an …`.
-        var headEnd = prefixEnd(start, cells: room.start)
-        while headEnd > start.lowerBound && Self.isWhitespace(characters[headEnd - 1]) { headEnd -= 1 }
-        var tailStart = suffixStart(end, cells: room.end)
-        while tailStart < end.upperBound && Self.isWhitespace(characters[tailStart]) { tailStart += 1 }
+        var headEnd = prefixEnd(start, of: text, cells: room.start)
+        while headEnd > start.lowerBound && text.isSpace(at: headEnd - 1) { headEnd -= 1 }
+        var tailStart = suffixStart(end, of: text, cells: room.end)
+        while tailStart < end.upperBound && text.isSpace(at: tailStart) { tailStart += 1 }
         let head = start.lowerBound..<headEnd
         let tail = tailStart..<end.upperBound
         // The ellipsis wears the style of the run the cut passes through.
@@ -326,17 +375,18 @@ struct TextRows {
             style = head.isEmpty || head.upperBound < start.upperBound
                 ? head.upperBound : head.upperBound - 1
         }
-        return Row(head: head, ellipsisStyle: style, tail: tail)
+        return Row(head: head, ellipsisStyle: style, tail: tail,
+                   cells: text.cells(of: head) + ellipsisWidth + text.cells(of: tail))
     }
 
     /// Where the longest start of `range` at most `cells` wide ends. A wide
     /// character that would cross the edge is left out whole, and a mark
     /// that joins a kept character is kept with it.
-    private func prefixEnd(_ range: Range<Int>, cells: Int) -> Int {
+    private static func prefixEnd(_ range: Range<Int>, of text: PreparedText, cells: Int) -> Int {
         var used = 0
         var end = range.lowerBound
-        while end < range.upperBound && used + widths[end] <= cells {
-            used += widths[end]
+        while end < range.upperBound && used + text.cells(at: end) <= cells {
+            used += text.cells(at: end)
             end += 1
         }
         return end
@@ -345,64 +395,34 @@ struct TextRows {
     /// Where the longest end of `range` at most `cells` wide starts. A mark
     /// whose character was left out goes with it, rather than joining the
     /// ellipsis drawn before it.
-    private func suffixStart(_ range: Range<Int>, cells: Int) -> Int {
+    private static func suffixStart(_ range: Range<Int>, of text: PreparedText, cells: Int) -> Int {
         var used = 0
         var start = range.upperBound
-        while start > range.lowerBound && used + widths[start - 1] <= cells {
-            used += widths[start - 1]
+        while start > range.lowerBound && used + text.cells(at: start - 1) <= cells {
+            used += text.cells(at: start - 1)
             start -= 1
         }
-        while start > range.lowerBound && start < range.upperBound && widths[start] == 0 {
+        while start > range.lowerBound && start < range.upperBound && text.cells(at: start) == 0 {
             start += 1
         }
         return start
     }
 
-    /// `Character.isWhitespace`, answered for ASCII from its byte: the
-    /// property lookup was a measurable part of wrapping a screen of text.
-    private static func isWhitespace(_ character: Character) -> Bool {
-        guard let byte = character.asciiValue else { return character.isWhitespace }
-        return byte == ASCII.space || ASCII.whitespaceControls.contains(byte)
-    }
-
-    private func cells(of range: Range<Int>) -> Int {
-        widths[range].reduce(0, +)
-    }
-
     // MARK: - Drawing
-
-    /// The cells `row` takes.
-    func width(of row: Row) -> Int {
-        if let unbrokenWidth { return unbrokenWidth }
-        return cells(of: row.head) + (row.ellipsisStyle == nil ? 0 : Self.ellipsisWidth) + cells(of: row.tail)
-    }
 
     /// `row` as the runs it is drawn in, each in the style of the span its
     /// characters came from.
     func spans(of row: Row) -> [TextSpan] {
-        if unbrokenWidth != nil { return spans }
+        guard let text else { return spans }
         var out: [TextSpan] = []
-        appendRuns(row.head, to: &out)
+        text.appendRuns(row.head, to: &out)
         if let style = row.ellipsisStyle {
-            out.append(TextSpan(Self.ellipsis, copyingStyleOf: span(containing: style)))
+            out.append(TextSpan(Self.ellipsis, copyingStyleOf: text.span(containing: style)))
         }
-        appendRuns(row.tail, to: &out)
+        text.appendRuns(row.tail, to: &out)
+        if row.isHyphenated {
+            out.append(TextSpan(Self.hyphen, copyingStyleOf: text.span(containing: row.head.upperBound - 1)))
+        }
         return out
-    }
-
-    private func appendRuns(_ range: Range<Int>, to out: inout [TextSpan]) {
-        var start = range.lowerBound
-        var spanIndex = 0
-        while start < range.upperBound {
-            while spanEnds[spanIndex] <= start { spanIndex += 1 }
-            let end = min(range.upperBound, spanEnds[spanIndex])
-            out.append(spans[spanIndex].replacingText(String(characters[start..<end])))
-            start = end
-        }
-    }
-
-    private func span(containing index: Int) -> TextSpan? {
-        let spanIndex = spanEnds.firstIndex { $0 > index } ?? spans.count - 1
-        return spans.indices.contains(spanIndex) ? spans[spanIndex] : nil
     }
 }
