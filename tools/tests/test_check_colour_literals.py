@@ -105,6 +105,26 @@ def a_pattern_matches_a_colour_rather_than_drawing_one() -> None:
     assert finding.startswith("Sources/TerminalUI/Rendering/Cell.swift:6: .cyan"), finding
 
 
+def what_follows_a_pattern_draws() -> None:
+    root = tree({"TerminalUI/Views/Badge.swift":
+                 "case .failed: return .red\ncase .on(.blue): .green\n"
+                 "if case .red = mark { return .cyan }\nguard case .rgb = tint, on else { return Color.gray }\n"
+                 "case (.red, .red),\n     (.white, .white): return .yellow\n"
+                 "case .red where level == (on ? 1 : 2): draw(.black)\n"
+                 "for case .red in marks { draw(.white) }\n"})
+    named = [finding.split(":")[1:3] for finding in checker.findings(root)]
+    assert sorted((int(line), literal.strip()) for line, literal in named) == [
+        (1, ".red"), (2, ".green"), (3, ".cyan"), (4, ".gray"), (6, ".yellow"), (7, ".black"), (8, ".white")], named
+
+
+def every_pattern_on_a_line_is_one() -> None:
+    root = tree({"TerminalUI/Views/Badge.swift":
+                 "if case .red = mark, case .blue = other { return }\n"
+                 "if on, case .green = mark { return }\n"
+                 "switch mark { case .red: true; case .blue: false }\n"})
+    assert checker.findings(root) == [], checker.findings(root)
+
+
 def an_enum_case_is_not_a_pattern() -> None:
     root = tree({"TerminalUI/Views/Chart.swift": "enum Palette {\n    case green\n}\nlet fill = Color.gray\n"})
     [finding] = checker.findings(root)
@@ -140,6 +160,8 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("one more than listed is reported", one_more_than_listed_is_reported),
     ("comments, strings and names are not literals", comments_strings_and_names_are_not_literals),
     ("a pattern matches a colour rather than drawing one", a_pattern_matches_a_colour_rather_than_drawing_one),
+    ("what follows a pattern draws", what_follows_a_pattern_draws),
+    ("every pattern on a line is one", every_pattern_on_a_line_is_one),
     ("a colour computed from data is not named", a_colour_computed_from_data_is_not_named),
     ("an enum case is not a pattern", an_enum_case_is_not_a_pattern),
     ("the colour model and debug tools are not drawing code",
