@@ -76,7 +76,10 @@ tiles with MapKit search), not a separate backend.
 
 Network: Foundation's `URLSession` (`FoundationNetworking` on Linux). Every
 request carries a User-Agent naming the app, as Nominatim's policy demands; at
-most one Nominatim request a second; search on Enter, not per keystroke.
+most one Nominatim request a second; search on Enter, not per keystroke. A
+body is read through a delegate that stops at a limit (64 MiB); Linux's
+Foundation asks only a session's delegate, never a task's, so there the
+transport has a session of its own.
 Attribution "© OpenStreetMap contributors" (and OpenFreeMap's) is always on
 screen for OSM data.
 
@@ -130,7 +133,10 @@ the framework and not the maps library.
 - **Geo**: `GeoCoordinate` (lat/lon, `Double`), `GeoRect`, Web Mercator
   projection, `TileID` (z/x/y), the tiles covering a viewport, a `MapCamera`
   (centre, zoom as `Double`, the dots-per-world at a zoom). Cells are ~1:2, so a
-  braille dot is ~square: the projection works in dots.
+  braille dot is ~square: the projection works in dots. A `GeoRect` across the
+  antimeridian has an `east` past 180 rather than a `west` above its `east`
+  (GeoJSON's way): the box's initializer sorts its corners, so 170 and −170
+  already meant the 340 degrees between them.
 - **Vector tiles**: a pure-Swift Mapbox Vector Tile 2.1 decoder (protobuf wire
   format, `MoveTo/LineTo/ClosePath` commands, zig-zag, keys/values tables) into
   `VectorTile { layers: [VectorLayer { name, extent, features }] }`, `VectorFeature
@@ -529,7 +535,9 @@ cp .build/debug/Maps /tmp/Maps        # out of ~/Downloads, ~/Desktop, ~/Documen
 
 **Navigation.** `NavigationSession` is a value fed fixes: matched to a
 `RouteLine` (no further back than 20 m from the last match, a stretch
-heading against a trusted course costing 30 m more); the current step is
+heading against a trusted course costing 30 m more; of the passes of a route
+that comes back on itself, the first not left behind among those within 25 m
+of the best); the current step is
 the last starting within 10 m ahead (Ferrostar's `DistanceToEndOfStep`), so
 a traveller already past several jumps to theirs; a fix more than 50 m off
 whose accuracy is 10 m or better is off route (Ferrostar's
