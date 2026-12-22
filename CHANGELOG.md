@@ -10,9 +10,12 @@ All notable changes to TerminalUI are documented here. Format based on
 
 - **Pictures in octants and sextants.** A 3D scene's image, and an image drawn
   by `ImageRenderingPipeline`, use the finest block characters the terminal is
-  known to draw: octants (eight parts a cell) in Ghostty 1.1.1, VTE 0.78 (GNOME
-  Terminal) and WezTerm's nightlies, sextants (six) in kitty, Rio and WezTerm,
-  and half blocks elsewhere. `TerminalCapabilities.blockMosaic` says which;
+  known to draw: octants (eight parts a cell) in kitty 0.40, Ghostty 1.1.1,
+  foot 1.20, VTE 0.78 (GNOME Terminal) and WezTerm's nightlies, sextants (six)
+  in earlier versions of these and in Rio, and half blocks elsewhere. A
+  terminal whose variables name no version, as kitty's and foot's do not, or
+  none over SSH, is asked for it (XTVERSION) as the app starts.
+  `TerminalCapabilities.blockMosaic` says which blocks were chosen;
   `TERMINALUI_BLOCKS=octants`, `sextants` or `halves` overrides it, and
   `.environment(\.blockMosaic, …)` sets it for a subtree. `MosaicRenderer`
   draws an image in the blocks it is given.

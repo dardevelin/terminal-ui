@@ -136,7 +136,7 @@ def an_app_being_recorded_is_told_its_terminal() -> None:
             "TERMINALUI_BLOCKS": "octants"}
     recorded = app_environment(host, {"XDG_CONFIG_HOME": "/c"}, inherit_terminal=False)
     assert recorded == {"PATH": "/usr/bin", "TERM": "xterm-256color", "COLORTERM": "truecolor",
-                        "TERMINALUI_BUILD_DIR": ".build-automation/debug", "XDG_CONFIG_HOME": "/c"}, recorded
+                        "TERMINALUI_BLOCKS": "halves", "TERMINALUI_BUILD_DIR": ".build-automation/debug", "XDG_CONFIG_HOME": "/c"}, recorded
 
 
 def otherwise_it_inherits_the_terminal_and_the_case_has_the_last_word() -> None:

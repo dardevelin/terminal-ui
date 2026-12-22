@@ -121,6 +121,9 @@ public struct StdinByteSource: ByteSource {
     private var pending: ArraySlice<UInt8> = []
     /// Every byte read from the input so far, handed out or not.
     private var bytesRead = 0
+    /// The terminal was asked its version and has not answered. See
+    /// ``takeVersionReply()``.
+    private var awaitsVersionReply: Bool
 
     /// Creates a stdin source that reads a byte at a time, for a caller that
     /// makes one per event, as ``InputParser/readEvent()`` does.
@@ -130,9 +133,11 @@ public struct StdinByteSource: ByteSource {
 
     /// `buffered` reads everything waiting at once and serves it from memory,
     /// across events — for a caller that keeps the source, as the runtime's
-    /// input task does. `wakes` are the pipes that end its waits.
-    init(input: Int32, buffered: Bool = false, wakes: InputWakes = .none) {
+    /// input task does. `wakes` are the pipes that end its waits;
+    /// `awaitsVersionReply`, that the terminal was asked its version.
+    init(input: Int32, buffered: Bool = false, wakes: InputWakes = .none, awaitsVersionReply: Bool = false) {
         self.input = input
+        self.awaitsVersionReply = awaitsVersionReply
         self.readSize = buffered ? Self.chunkCapacity : 1
         let shutdown = wakes.shutdown >= 0 ? wakes.shutdown : Self.shutdownFD.load(ordering: .acquiring)
         self.wakes = InputWakes(resize: wakes.resize, terminate: wakes.terminate, shutdown: shutdown)
@@ -171,10 +176,75 @@ public struct StdinByteSource: ByteSource {
         let chunk = [UInt8](unsafeUninitializedCapacity: readSize) { bytes, count in
             count = max(read(input, bytes.baseAddress, readSize), 0)
         }
-        pending = chunk[...]
+        // Empty but for a reply's beginning, kept while its rest arrives.
+        if pending.isEmpty {
+            pending = chunk[...]
+        } else {
+            pending.append(contentsOf: chunk)
+        }
         bytesRead += chunk.count
         return !chunk.isEmpty
     }
+}
+
+// MARK: - The terminal's version
+
+extension StdinByteSource {
+    /// Takes the terminal's answer to `Terminal.versionQuery` from the front
+    /// of the input, when that is what is there: the name and version it
+    /// gives itself. Nil otherwise, with the input as it was.
+    ///
+    /// The answer, `DCS > | text ST` (xterm ctlseqs, XTVERSION), begins with
+    /// the bytes of Alt+Shift+P, `ESC P`, so it is looked for here, ahead of
+    /// the parser, by all four of its first bytes. Only while an answer is
+    /// awaited is a beginning cut short by a read waited for, and only until
+    /// one turns out to be a key.
+    mutating func takeVersionReply() -> String? {
+        guard hasBufferedInput || refill() else { return nil }
+        while pending.count < VersionReply.introducer.count {
+            guard awaitsVersionReply, VersionReply.introducer.starts(with: pending) else { return nil }
+            guard refill() else {
+                awaitsVersionReply = false
+                return nil
+            }
+        }
+        guard pending.starts(with: VersionReply.introducer) else { return nil }
+        awaitsVersionReply = false
+        pending = pending.dropFirst(VersionReply.introducer.count)
+
+        var text: [UInt8] = []
+        var silences = 0
+        while text.count < VersionReply.longest, silences < VersionReply.silencesAllowed, !cutShort {
+            guard let byte = readByte() else {
+                silences += 1
+                continue
+            }
+            switch byte {
+            case VersionReply.bell:
+                return String(decoding: text, as: UTF8.self)
+            case VersionReply.escape:
+                // ST is ESC \; whatever follows the ESC, the string is over
+                // (ECMA-48 §8.3.143).
+                _ = readByte()
+                return String(decoding: text, as: UTF8.self)
+            default:
+                text.append(byte)
+            }
+        }
+        return ""
+    }
+}
+
+private enum VersionReply {
+    static let escape: UInt8 = 0x1B
+    /// Some terminals end a control string with BEL, as xterm accepts.
+    static let bell: UInt8 = 0x07
+    /// `ESC P > |`: DCS in its 7-bit form, then XTVERSION's marker.
+    static let introducer: [UInt8] = [escape, UInt8(ascii: "P"), UInt8(ascii: ">"), UInt8(ascii: "|")]
+    /// Far more than any name and version; past it the string has no end.
+    static let longest = 1024
+    /// How many reads may time out part-way through, 100 ms each.
+    static let silencesAllowed = 10
 }
 
 /// What woke the input task.

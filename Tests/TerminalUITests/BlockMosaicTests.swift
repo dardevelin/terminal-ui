@@ -145,6 +145,10 @@ struct BlockMosaicTests {
         (["VTE_VERSION": "5202", "TERM": "xterm-256color"], .halves),
         (["TERM": "xterm-kitty"], .sextants),
         (["TERM": "xterm-ghostty"], .sextants),
+        // Started from another terminal, whose name it leaves in place.
+        (["TERM": "xterm-kitty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0"], .sextants),
+        (["TERM": "foot", "TERM_PROGRAM": "Apple_Terminal"], .sextants),
+        (["TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.2.0"], .octants),
         (["TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.6.5"], .halves),
         (["TERM_PROGRAM": "Apple_Terminal", "TERM_PROGRAM_VERSION": "455"], .halves),
         (["TERM_PROGRAM": "tmux", "TERM_PROGRAM_VERSION": "3.5", "VTE_VERSION": "7800"], .halves),
