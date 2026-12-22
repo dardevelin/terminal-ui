@@ -39,7 +39,7 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
     // Layout
     case vstack, hstack, zstack, spacer, divider, scrollview, scrollBothWays, geometryreader, widthReader, splitView, alignment, layoutModifiers
     // Primitives
-    case text, gradient, forEach, anyView, subCell, timeline, timelineView, asyncTask, capabilities, shapes
+    case text, gradient, forEach, anyView, subCell, timeline, timelineView, colorCycle, asyncTask, capabilities, shapes
     // Input
     case button, textInput, textArea, toggle, disclosureGroup, picker, slider, stepper, gauge, form, navigationStack, promptInput
     // Display
@@ -373,6 +373,19 @@ enum PageID: String, Sendable, Hashable, CaseIterable {
                             .foreground(.gray)
                     }
                 }
+                """)
+        case .colorCycle: return PageInfo(id: self, category: .primitives, name: ".colorCycle",
+            summary: "Colours moving through a view while its characters stay: a shimmer over a whole label, or a glow in the one colour given. Only the drawing runs again, and a held or absent one costs nothing.",
+            code: """
+                Text("Reading the whole repository, one file at a time")
+                    .colorCycle(through: [theme.foregroundMuted, theme.foregroundMuted, theme.accent],
+                                paused: paused)
+                HStack(spacing: 0) {
+                    Text("~~~~~~~~~~~~").foreground(theme.info)
+                    Text(" harbour ").foreground(theme.foreground)
+                    Text("~~~~~~~~~~~~").foreground(theme.info)
+                }
+                .colorCycle(theme.info, through: [theme.info, theme.accent], wavelength: 8, paused: paused)
                 """)
         case .asyncTask: return PageInfo(id: self, category: .primitives, name: ".task",
             summary: "Async work owned by a view: started when it appears, cancelled when it leaves. Mutating @Observable state from inside wakes the render loop, so the screen follows the work with no key press and no timer. `.task(id:)` restarts when the id changes.",

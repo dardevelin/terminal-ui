@@ -8,6 +8,10 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ### Added
 
+- **`.colorCycle(through:)`** moves colours through a view while what it draws
+  stays where it is: a label that shimmers while work goes on, or, given a
+  colour to replace, one part of a view that glows. No body runs as they
+  move, and an app whose cycles are paused or not on screen stays idle.
 - **Pictures in octants and sextants.** A 3D scene's image, and an image drawn
   by `ImageRenderingPipeline`, use the finest block characters the terminal is
   known to draw: octants (eight parts a cell) in kitty 0.40, Ghostty 1.1.1,

@@ -412,13 +412,14 @@ public final class DebugPanel {
             case .focusScope(let id): kind = "scope"; detail = id
             case .prefersDefaultFocus(let prefers): kind = "dflt"; detail = "\(prefers)"
             case .onKeyPress:
-                switch node.layoutEffect {
+                switch node.carriedEffect {
                 case .offset(let x, let y): kind = "ofs"; detail = "\(x),\(y)"
                 case .hidden: kind = "hid"; detail = ""
                 case .fixedSize(let h, let v):
                     kind = "fix"
                     detail = h && v ? "↔↕" : (h ? "↔" : (v ? "↕" : ""))
                 case .priority(let p): kind = "pri"; detail = "\(p)"
+                case .colorCycle(let cycle): kind = "cyc"; detail = "\(cycle.period)s"
                 case nil: kind = "key"; detail = ""
                 }
             case .onAppear: kind = "app"; detail = ""

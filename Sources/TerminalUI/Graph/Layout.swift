@@ -360,8 +360,8 @@ public enum Layout {
         var childRect = transformedRect(for: effect, parentRect: rect)
         childRect.width -= inspectorColumn(of: node, outerWidth: childRect.width)
         childRect = aligned(childRect, of: child, for: effect)
-        childRect = idealSized(childRect, of: child, for: node.layoutEffect)
-        if case .offset(let x, let y) = node.layoutEffect {
+        childRect = idealSized(childRect, of: child, for: node.carriedEffect)
+        if case .offset(let x, let y) = node.carriedEffect {
             childRect.x += x
             childRect.y += y
         }
@@ -417,7 +417,7 @@ public enum Layout {
     /// `rect`: the size the measurer reports for it, so a container that
     /// made room for it made room for this.
     private static func idealSized(_ rect: Rect, of child: AttributeNode,
-                                   for effect: LayoutEffect?) -> Rect {
+                                   for effect: CarriedEffect?) -> Rect {
         guard case .fixedSize(let horizontal, let vertical) = effect else { return rect }
         var sized = rect
         if horizontal { sized.width = GraphMeasurer.measureWidth(child) }

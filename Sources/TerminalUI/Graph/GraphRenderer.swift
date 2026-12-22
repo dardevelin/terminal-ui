@@ -822,7 +822,7 @@ public enum GraphRenderer {
             switch effect {
             // Painting, lifecycle, focus and dispatch impose no size at all —
             // nor does moving, hiding or ranking a view, which rides on
-            // `.onKeyPress` (see `LayoutEffect`);
+            // `.onKeyPress` (see `CarriedEffect`);
             // insets add their own cells around whatever they are given
             // without choosing how much that is.
             case .foreground, .background, .bold, .italic, .underline,
@@ -916,12 +916,12 @@ public enum GraphRenderer {
     /// the stack around it. `fallback` when the walk meets a container — a
     /// stack, a reader — or a leaf first.
     private static func carried<Answer>(from node: AttributeNode, _ fallback: Answer,
-                                        _ read: (LayoutEffect) -> Answer?) -> Answer {
+                                        _ read: (CarriedEffect) -> Answer?) -> Answer {
         var current = node
         while true {
             switch current.kind {
             case .modifier:
-                if let effect = current.layoutEffect, let answer = read(effect) { return answer }
+                if let effect = current.carriedEffect, let answer = read(effect) { return answer }
             case .viewBody where current.readerSizing == nil:
                 break
             default:
@@ -948,7 +948,7 @@ public enum GraphRenderer {
 
     /// The axes `node` fixes when it is a `.fixedSize`; nil for any other.
     private static func fixedAxes(of node: AttributeNode) -> (across: Bool, down: Bool)? {
-        guard case .fixedSize(let across, let down) = node.layoutEffect else { return nil }
+        guard case .fixedSize(let across, let down) = node.carriedEffect else { return nil }
         return (across, down)
     }
 
@@ -1970,12 +1970,14 @@ public enum GraphRenderer {
             // Handler is registered on FocusEngine during graph update,
             // not during rendering. Just pass through — unless the node is
             // a layout modifier's, which rides on this effect.
-            switch node.layoutEffect {
+            switch node.carriedEffect {
             case .offset, .fixedSize:
                 // Layout stamped the child where it is drawn, moved or at
                 // its ideal size, which may run past this node's slot.
                 ctx.rect = child.rect
                 renderUnclipped(child, into: &buffer, context: ctx)
+            case .colorCycle(let cycle):
+                renderColorCycle(cycle, node: node, child: child, into: &buffer, context: ctx)
             case .hidden, .priority, nil:
                 // A hidden node never gets here: `renderNode` stops at it.
                 // A priority is read by the stack around it.
@@ -2047,6 +2049,28 @@ public enum GraphRenderer {
         if effect.isWhereItsContentIs {
             node.rect = child.rect
         }
+    }
+
+    /// Draw `child`, then its colours where the cycle has moved them to now,
+    /// and ask for the frame they next move in. A node that is not drawn
+    /// asks for none; drawn again, it goes on from where it was.
+    private static func renderColorCycle(_ cycle: ColorCycle, node: AttributeNode, child: AttributeNode,
+                                         into buffer: inout CellBuffer, context: RenderContext) {
+        let scheduler = GraphContext.currentEnvironment?.timelineScheduler
+        if cycle.moves, let scheduler {
+            let now = scheduler.now()
+            // A clock set back moves nothing, rather than the ring backward.
+            let elapsed = node.timelineDate.map { max(0, now.timeIntervalSince($0)) } ?? 0
+            node.colorCyclePhase = cycle.phase(after: elapsed, from: node.colorCyclePhase)
+            node.timelineDate = now
+            scheduler.requestFrame(for: node, minimumInterval: cycle.interval)
+        } else {
+            node.timelineDate = nil
+            scheduler?.cancel(node)
+        }
+        let before = buffer.cells(in: context.rect)
+        renderNode(child, into: &buffer, context: context)
+        cycle.recolor(&buffer, in: context.rect, since: before, phase: node.colorCyclePhase)
     }
 
     /// Draw `child` free of the clip every rect above it imposes: the
