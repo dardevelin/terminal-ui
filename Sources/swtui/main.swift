@@ -79,7 +79,7 @@ func initCommand() {
         return
     }
 
-    DiagPaths.saveConfig(.default)
+    changingConfig { try DiagPaths.writeDefaultConfig() }
     ink("Created \(configDir)/", .success)
     ink("  terminalui.toml ".muted + "(default config)")
 }
@@ -187,9 +187,20 @@ func toggleCommand(args: [String], enable: Bool) {
         exit(1)
     }
 
-    DiagPaths.updateConfigValue(section: section, key: key, value: String(enable))
+    changingConfig { try DiagPaths.setConfigValue(section: section, key: key, value: String(enable)) }
     let verb = enable ? "enabled" : "disabled"
     ink(feature + " " + verb.success)
+}
+
+/// Runs `change`, which writes the settings file, and exits 1 with the
+/// reason when it cannot.
+private func changingConfig(_ change: () throws -> Void) {
+    do {
+        try change()
+    } catch {
+        log.error("cannot change \(DiagPaths.configFile): \((error as? TOMLEditError)?.description ?? error.localizedDescription)")
+        exit(1)
+    }
 }
 
 func setCommand(args: [String]) {
@@ -213,24 +224,19 @@ func setCommand(args: [String]) {
     if let (section, tomlKey) = mapping[key] {
         // Special case: frame_limit = 0 means remove the limit
         if key == "frame_limit" && value == "0" {
-            // Remove the key by writing the config without it
-            var config = DiagPaths.loadConfig()
-            config.frameLimit = nil
-            DiagPaths.saveConfig(config)
+            changingConfig { try DiagPaths.removeConfigValue(section: section, key: tomlKey) }
             ink("frame_limit removed (unlimited)", .success)
             return
         }
-        DiagPaths.updateConfigValue(section: section, key: tomlKey, value: value)
+        changingConfig { try DiagPaths.setConfigValue(section: section, key: tomlKey, value: value) }
         ink(key.muted + " = " + value.styled(.named(.cyan)))
     } else {
         // Try section.key format: "trace.frame_limit"
         let parts = key.split(separator: ".", maxSplits: 1)
         if parts.count == 2 {
-            DiagPaths.updateConfigValue(
-                section: String(parts[0]),
-                key: String(parts[1]),
-                value: value
-            )
+            changingConfig {
+                try DiagPaths.setConfigValue(section: String(parts[0]), key: String(parts[1]), value: value)
+            }
             ink("[\(parts[0])] ".primary + String(parts[1]).muted + " = " + value.styled(.named(.cyan)))
         } else {
             log.error("Unknown key: \(key)")
@@ -273,7 +279,7 @@ func bindCommand(args: [String]) {
         exit(1)
     }
 
-    DiagPaths.updateConfigValue(section: "keybindings", key: action, value: keyString)
+    changingConfig { try DiagPaths.setConfigValue(section: "keybindings", key: action, value: keyString) }
     ink(action.muted + " = " + keyString.warning)
 }
 
@@ -325,7 +331,7 @@ func printUsage() {
         ("keys [--check <file>]", "List the text-editing commands and keys, or check a keys.toml"),
         ("record dump <log>",    "Print a .tuirec recording's screen (--at LABEL, --frame N)"),
         ("record start <path>",  "Record a running debug build; then record mark, stop, status"),
-        ("record render <log>",  "Render a recording: --format cast|svg -o OUT (--at, --frame, --from/--to, --palette, --loop-pause)"),
+        ("record render <log>",  "Render a recording: --format cast|svg|png|gif -o OUT (--at, --frame, --from/--to, --palette, --loop-pause)"),
         ("help",                 "Show this help"),
     ]
     for (cmd, desc) in rows {
@@ -343,7 +349,9 @@ func printUsage() {
 /// `--pid`, reaches the one app running from this checkout, and refuses —
 /// listing them — when several are: "the most recent" let an app a test
 /// harness started take over a developer's session. Prints the response
-/// JSON, exits non-zero on error.
+/// JSON as it came, and exits 1 unless the app answered `ok: true`; a
+/// command line it cannot read is a usage error, which exits 2 and reaches
+/// no app.
 ///
 /// Shipped so smoke tests can be shell scripts and humans can drive a
 /// running app without an MCP client.
@@ -356,12 +364,21 @@ func ctlCommand(args: [String]) {
     // (`DiagPaths.runningApps`), never through its own `tmpDataDir` — the PID
     // in that path is ctl's, and no app ever wrote there. Resolution defers
     // until after flag parsing so `--pid` and `--dir` can choose.
-    let (target, nonFlags) = AppTarget.peel(from: args)
+    let (target, nonFlags) = AppTarget.peel(from: args, command: "swtui ctl")
     guard let subcommand = nonFlags.first else {
         printCtlUsage()
         exit(1)
     }
     let positional = Array(nonFlags.dropFirst())
+    // An argument none of these takes is most likely a target misspelt, and
+    // dropping it would send the command to the one app running. `kill`
+    // refuses one itself, with what it takes instead.
+    let commandsWithoutOperands: Set<String> = [
+        "ping", "focus", "tree", "inspect", "inspector-toggle", "frame", "screenshot", "quit", "list", "reap",
+    ]
+    if commandsWithoutOperands.contains(subcommand), let stray = positional.first {
+        usageError("swtui ctl \(subcommand): unexpected argument \(stray)")
+    }
     let explicitDir = target.dir
     let explicitPID = target.pid
 
@@ -495,8 +512,15 @@ func ctlCommand(args: [String]) {
 
     // Response is JSON — leave plain so consumers can `jq` it without
     // stripping ANSI first.
-    let response = ctlSend(socketPath: socketPath, payload: payload)
-    print(response)
+    let (line, response) = ctlSend(socketPath: socketPath, payload: payload)
+    print(line)
+    guard response["ok"] as? Bool == true else { exit(1) }
+}
+
+/// Says what is wrong with the command line on stderr, and exits 2.
+private func usageError(_ message: String) -> Never {
+    log.error(message)
+    exit(2)
 }
 
 /// Which running app a command that reaches one over its socket means:
@@ -507,23 +531,35 @@ struct AppTarget {
     var socket: String?
     var dir: String?
 
-    /// The target `args` name, and what is left of them.
-    static func peel(from args: [String]) -> (AppTarget, [String]) {
+    private static let flags: Set<String> = ["--pid", "--socket", "--dir"]
+
+    /// The target `args` name, as `--pid N` or `--pid=N`, and what is left
+    /// of them. A target that cannot be read is a usage error: without it,
+    /// the command would reach the one app running, which may be another.
+    static func peel(from args: [String], command: String) -> (AppTarget, [String]) {
         var target = AppTarget()
         var rest: [String] = []
-        var i = 0
-        while i < args.count {
-            let value = i + 1 < args.count ? args[i + 1] : nil
-            switch (args[i], value) {
-            case ("--pid", let value?): target.pid = Int32(value)
-            case ("--socket", let value?): target.socket = value
-            case ("--dir", let value?): target.dir = value
-            default:
-                rest.append(args[i])
-                i += 1
+        var remaining = args[...]
+        while let argument = remaining.popFirst() {
+            let parts = argument.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let flag = parts[0]
+            guard flags.contains(flag) else {
+                rest.append(argument)
                 continue
             }
-            i += 2
+            let value = parts.count > 1 ? parts[1] : remaining.popFirst() ?? ""
+            guard !value.isEmpty, !value.hasPrefix("--") else {
+                usageError("\(command): \(flag) needs a value")
+            }
+            switch flag {
+            case "--socket": target.socket = value
+            case "--dir": target.dir = value
+            default:
+                guard let pid = Int32(value), pid > 0 else {
+                    usageError("\(command): --pid takes a process id, not \(value)")
+                }
+                target.pid = pid
+            }
         }
         return (target, rest)
     }
@@ -565,7 +601,9 @@ struct AppTarget {
     }
 }
 
-func ctlSend(socketPath: String, payload: [String: Any]) -> String {
+/// Sends `payload` to the app at `socketPath` and returns its reply, the line
+/// as it came and what it says. Exits 1 when there is none to read.
+func ctlSend(socketPath: String, payload: [String: Any]) -> (line: String, response: [String: Any]) {
     guard let payloadData = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
         log.error("failed to encode payload")
         exit(1)
@@ -579,7 +617,16 @@ func ctlSend(socketPath: String, payload: [String: Any]) -> String {
         log.error("the app at \(socketPath) hung up")
         exit(1)
     }
-    return String(decoding: UnixSocket.readLine(from: fd), as: UTF8.self)
+    let line = String(decoding: UnixSocket.readLine(from: fd), as: UTF8.self)
+    guard !line.isEmpty else {
+        log.error("the app at \(socketPath) hung up without a reply")
+        exit(1)
+    }
+    guard let response = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+        log.error("the app's reply is not JSON: \(line)")
+        exit(1)
+    }
+    return (line, response)
 }
 
 /// Read-only enumeration of running debug apps. Probes each socket's

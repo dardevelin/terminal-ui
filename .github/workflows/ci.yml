@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Every job only checks the code out and runs it; caches need no scope.
+permissions:
+  contents: read
+
 concurrency:
   # A newer push to the same branch makes an in-flight run obsolete. Never
   # cancel main — its runs are the record of what actually shipped.

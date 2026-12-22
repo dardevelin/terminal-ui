@@ -11,7 +11,11 @@ from typing import Callable, Optional, Sequence
 
 def run_cases(cases: Sequence[tuple[str, Callable[[], None]]]) -> int:
     """Run ``cases`` in order, print ``[OK]`` or ``[FAIL]`` for each and
-    then how many passed; the exit status for the script."""
+    then how many passed; the exit status for the script. No cases is a
+    failure: a run that checked nothing has shown nothing."""
+    if not cases:
+        print("no cases to run")
+        return 1
     failures = 0
     for name, case in cases:
         failure = _failure(case)

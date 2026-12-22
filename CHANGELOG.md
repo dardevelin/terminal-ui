@@ -49,6 +49,39 @@ All notable changes to TerminalUI are documented here. Format based on
 - **The terminal is restored once.** The exit hook left the alternate screen
   again after `willTerminate` had printed, which moves a terminal's cursor
   back over the text.
+||||||| 981d65e
+- **`swtui ctl` and `swtui record` refuse a target they cannot read.**
+  `swtui ctl quit --pid 12x`, or `--pid` with nothing after it, dropped the
+  flag and quit the one app running. A `--pid`, `--socket` or `--dir` without
+  a usable value is now a usage error that exits 2 and reaches no app, and so
+  is a stray argument to a command that takes none. `--pid=N` is read too.
+- **`swtui ctl` exits 1 when the app refuses a command or hangs up without a
+  reply,** as its documentation said; it exited 0. The reply is still printed
+  as it came.
+- **`swtui enable`, `disable`, `set` and `bind` change one key of
+  `.terminalui/terminalui.toml` and leave every other byte as it was.** They
+  read what they understood of the file and wrote that back, so comments,
+  lists such as `[render]`'s `fallback_fonts` and the order of the file were
+  lost, and `set frame_limit 0` dropped every section swtui does not know.
+  A string holding a quote or a backslash is now escaped. A write that fails,
+  a file that is not UTF-8 and a key whose own line cannot be read are errors
+  that leave the file alone, where each printed success, and a linked file is
+  changed where it is kept rather than replaced.
+- **Settings and keymap files with CRLF line endings are read.** The whole
+  file read as one line, so its settings were ignored, and the next
+  `swtui enable` wrote over them. A byte order mark at the start is read past.
+- **Keys under a header the settings parser cannot read, such as
+  `[tool.other]`, are no longer taken for the section above it.**
+- **`swtui`'s help names `png` and `gif` among the formats
+  `record render` writes.**
+- **The project's own checks no longer pass what they did not check.** The
+  colour check skipped a whole line that began with a `case` pattern, so
+  `case .failed: return .red` went by; `verify.py` skipped a turn whose only
+  sources were in a new folder; the API check passed when the digester failed
+  on one module and compared the rest; and `check_tutorial_steps.py --only`
+  with a name no step has, or a script with no cases, reported 0/0 and
+  success. CI's workflows now state that their token only reads, and in the
+  documentation workflow only the deploying job may write.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

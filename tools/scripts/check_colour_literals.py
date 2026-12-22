@@ -15,7 +15,8 @@ Drawing code is every library that draws, ``TerminalUI``, ``TerminalUIIO``
 and ``TerminalUI3D``, except the colour model and the stock theme (``Style/``),
 the debug tools, which draw for the developer rather than the app, and the
 tutorial's code. A colour in a ``case`` pattern matches one rather than
-drawing it, and one in a string or a comment is text.
+drawing it, though what follows the pattern draws, and one in a string or a
+comment is text.
 
 Run::
 
@@ -30,6 +31,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LIST = Path("tools") / "colour-literals.txt"
@@ -48,9 +50,38 @@ LITERAL = re.compile(
     r"|brightBlack|brightRed|brightGreen|brightYellow|brightBlue|brightMagenta|brightCyan|brightWhite)\b"
     r"|\.ansi256(?=\(\s*\d+\s*\))|\.rgb(?=\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)))")
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
-# A pattern — `case .red:`, `case (.red, .red),`, `if case .rgb = …` — which
-# runs on over lines that end in a comma. Not an enum's `case green`.
-PATTERN = re.compile(r"^\s*(?:(?:if|guard|while)\s+)?case\s+(?:[.(_]|let\b|var\b|is\b)")
+# Where a pattern starts — `case .red:`, `case (.red, .red),`, `if case .rgb
+# = …`, `for case .red in …`. Not an enum's `case green`.
+PATTERN = re.compile(r"\bcase\s+(?=[.(_]|let\b|var\b|is\b)")
+# What may end it, outside any brackets: the colon of a switch's case, the
+# `=` of an `if case`, or a `for case`'s `in`. Its `where` may compare with
+# `==` or `>=`, which end nothing.
+PATTERN_PART = re.compile(r"[(\[{]|[)\]}]|:|(?<![=!<>])=(?!=)|\bin\b")
+
+
+def drawn_code(code: str, depth: Optional[int]) -> tuple[str, Optional[int]]:
+    """``code``, one line, without its patterns, which match a colour rather
+    than draw one. ``depth`` is how many brackets deep in a pattern the line
+    starts, as the line before left it; None outside one."""
+    drawn = ""
+    position = 0
+    while True:
+        if depth is None:
+            pattern = PATTERN.search(code, position)
+            if pattern is None:
+                return drawn + code[position:], None
+            drawn += code[position:pattern.start()]
+            position, depth = pattern.end(), 0
+        for part in PATTERN_PART.finditer(code, position):
+            if part.group() in "([{":
+                depth += 1
+            elif part.group() in ")]}":
+                depth -= 1
+            elif depth == 0:
+                position, depth = part.end(), None
+                break
+        else:
+            return drawn, depth
 
 
 def literals_in_sources(root: Path) -> dict[tuple[str, str], list[str]]:
@@ -61,13 +92,11 @@ def literals_in_sources(root: Path) -> dict[tuple[str, str], list[str]]:
             if source.relative_to(root / library).parts[0] in NOT_DRAWING:
                 continue
             path = source.relative_to(root).as_posix()
-            in_pattern = False
+            depth: Optional[int] = None
             for number, line in enumerate(source.read_text().splitlines(), start=1):
                 code = STRING.sub('""', line).split("//", 1)[0]
-                if in_pattern or PATTERN.match(code):
-                    in_pattern = code.rstrip().endswith(",")
-                    continue
-                for match in LITERAL.finditer(code):
+                drawn, depth = drawn_code(code, depth)
+                for match in LITERAL.finditer(drawn):
                     found.setdefault((path, match.group(1)), []).append(f"{path}:{number}")
     return found
 

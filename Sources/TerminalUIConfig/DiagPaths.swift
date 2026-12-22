@@ -490,40 +490,62 @@ public enum DiagPaths {
         return DiagConfig(from: sections)
     }
 
-    /// Write config to `.terminalui/terminalui.toml`.
-    /// Creates the config directory if needed.
+    /// Write config to `.terminalui/terminalui.toml`, over whatever is
+    /// there. Creates the config directory if needed. A write that fails
+    /// says nothing; ``setConfigValue(section:key:value:)`` changes one key
+    /// and throws.
     public static func saveConfig(_ config: DiagConfig) {
-        let fm = FileManager.default
-        try? fm.createDirectory(atPath: configDir, withIntermediateDirectories: true)
-
-        let sections = config.toSections()
-        let toml = TOMLParser.write(sections)
-        try? toml.write(toFile: configFile, atomically: true, encoding: .utf8)
+        try? writeConfig(TOMLParser.write(config.toSections()))
     }
 
-    /// Read raw TOML sections, update a single key, write back.
-    /// Preserves existing values that aren't being changed.
+    /// Creates `.terminalui/terminalui.toml` with the default settings,
+    /// over whatever is there.
+    public static func writeDefaultConfig() throws {
+        try writeConfig(defaultContents)
+    }
+
+    /// Changes one key of `.terminalui/terminalui.toml`, and drops the
+    /// reason when it cannot.
+    @available(*, deprecated, message: "A write that fails goes unreported. Use setConfigValue(section:key:value:).")
     public static func updateConfigValue(section: String, key: String, value: String) {
-        let path = configFile
-        var sections: [String: [String: String]]
+        try? setConfigValue(section: section, key: key, value: value)
+    }
 
-        if let contents = try? String(contentsOfFile: path, encoding: .utf8) {
-            sections = TOMLParser.parse(contents)
-        } else {
-            // Start from default config sections
-            sections = DiagConfig.default.toSections()
+    /// Sets one key of `.terminalui/terminalui.toml`, and leaves every
+    /// other byte of the file as it was; with no file, starts one from the
+    /// default settings. Throws, the file untouched, when it cannot be read
+    /// or written or the key's own line cannot be read.
+    public static func setConfigValue(section: String, key: String, value: String) throws {
+        try writeConfig(TOMLParser.setting(value, forKey: key, inSection: section, of: configContents()))
+    }
+
+    /// Removes one key of `.terminalui/terminalui.toml`, as
+    /// ``setConfigValue(section:key:value:)`` sets one.
+    public static func removeConfigValue(section: String, key: String) throws {
+        try writeConfig(TOMLParser.removing(key, fromSection: section, of: configContents()))
+    }
+
+    private static var defaultContents: String {
+        TOMLParser.write(DiagConfig.default.toSections())
+    }
+
+    /// The config file's text, or the default settings' when there is none.
+    private static func configContents() throws -> String {
+        guard FileManager.default.fileExists(atPath: configFile) else { return defaultContents }
+        let data = try Data(contentsOf: URL(fileURLWithPath: configFile))
+        guard let contents = String(validating: data, as: UTF8.self) else {
+            throw TOMLEditError("the file is not UTF-8")
         }
+        return contents
+    }
 
-        if sections[section] == nil {
-            sections[section] = [:]
-        }
-        sections[section]?[key] = value
-
-        let fm = FileManager.default
-        try? fm.createDirectory(atPath: configDir, withIntermediateDirectories: true)
-
-        let toml = TOMLParser.write(sections)
-        try? toml.write(toFile: configFile, atomically: true, encoding: .utf8)
+    /// Writes the config file whole or not at all. An atomic write replaces
+    /// what its path names, so a link is followed first: a file kept
+    /// elsewhere and linked here is changed there.
+    private static func writeConfig(_ contents: String) throws {
+        try FileManager.default.createDirectory(atPath: configDir, withIntermediateDirectories: true)
+        let file = URL(fileURLWithPath: configFile).resolvingSymlinksInPath()
+        try contents.write(to: file, atomically: true, encoding: .utf8)
     }
 
     // MARK: - FNV-1a hash

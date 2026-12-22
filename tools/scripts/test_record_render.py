@@ -99,6 +99,13 @@ def the_settings_file_sets_the_size_and_a_flag_wins() -> None:
     assert png_size(output) == (STYLES_COLUMNS * 9, STYLES_ROWS * 18), png_size(output)
 
 
+def a_settings_file_with_crlf_line_endings_is_read() -> None:
+    project = project_with("[render]\r\nfont_size = 30\r\npadding = 0\r\nfont = \"bundled\"\r\n")
+    result, output = render(project, "styles", "--format", "png", "--at", "styled")
+    assert result.returncode == 0, result.stderr
+    assert png_size(output) == (STYLES_COLUMNS * 18, STYLES_ROWS * 36), png_size(output)
+
+
 def a_missing_glyph_fails_or_is_a_box_as_asked() -> None:
     # The bundled font has no CJK, and with it neither policy asks the
     # system's cascade, which on a Mac would draw them.
@@ -212,6 +219,7 @@ def a_card_is_a_png_and_a_logo_needs_one() -> None:
 
 CASES: list[tuple[str, Callable[[], None]]] = [
     ("[render] sets the size, and a flag wins", the_settings_file_sets_the_size_and_a_flag_wins),
+    ("a settings file with CRLF line endings is read", a_settings_file_with_crlf_line_endings_is_read),
     ("a missing glyph fails or is a box, as asked", a_missing_glyph_fails_or_is_a_box_as_asked),
     ("an unknown key or an unreadable line names its line", an_unknown_key_or_an_unreadable_line_names_its_line),
     ("--font system is the default, and a font file is used", the_system_font_is_the_default_and_a_font_file_is_used),

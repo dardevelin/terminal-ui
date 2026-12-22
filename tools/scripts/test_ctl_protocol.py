@@ -19,6 +19,12 @@ processes by accident:
    in the legacy code path were silently unlinked. That side effect
    moves into `reap`. After `list` runs, the filesystem state is
    identical to before.
+6. **A target that cannot be read reaches no app.** `--pid 12x`, `--pid`
+   with nothing after it, or an argument a command does not take, is a
+   usage error: dropped, it left the command to reach the one app running,
+   and `quit --pid 12x` quit a developer's session.
+7. **`ctl` exits 0 only when the app answered `ok: true`.** A refusal is
+   printed as it came, and exits 1; so does an app that hangs up.
 
 Run::
 
@@ -34,6 +40,8 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -367,6 +375,77 @@ def case_a_client_that_does_not_read_holds_up_no_one() -> None:
         finally:
             stalled.close()
 
+
+# ---------------------------------------------------------------------------
+# Which app a command reaches, and what its exit status says
+# ---------------------------------------------------------------------------
+
+
+def case_a_target_that_cannot_be_read_reaches_no_app() -> None:
+    """Each command line below names an app badly, from a checkout with one
+    app running, which a command that names none reaches."""
+    with tempfile.TemporaryDirectory(prefix="terminalui-checkout-") as checkout:
+        with spawn_and_connect("Navigation", cwd=checkout) as (proc, client):
+            pid = str(proc.pid)
+            for args in (["quit", "--pid", pid + "x"], ["quit", "--pid", ""], ["quit", "--pid"],
+                         ["--pid", "0", "quit"], ["--pid", "-" + pid, "quit"], ["quit", f"--pid={pid}x"],
+                         ["quit", "--socket"], ["quit", "--socket", ""], ["quit", "--dir", ""],
+                         ["quit", "--dir", "--pid", pid], ["quit", "--pdi", pid], ["quit", pid]):
+                result = _swtui_ctl(*args, cwd=Path(checkout))
+                assert result.returncode == 2, (
+                    f"`swtui ctl {' '.join(args)}` must be a usage error; rc={result.returncode}, "
+                    f"stdout={result.stdout!r}, stderr={result.stderr!r}")
+                assert result.stderr.strip(), f"{args}: no word of what is wrong"
+            for verb in (["status"], ["stop"]):
+                result = subprocess.run([str(SWTUI_BIN), "record", *verb, "--pid", pid + "x"], cwd=checkout,
+                                        capture_output=True, text=True, check=False, timeout=10)
+                assert result.returncode == 2 and "--pid" in result.stderr, result
+            client.ping()
+            result = _swtui_ctl(f"--pid={pid}", "ping", cwd=Path(checkout))
+            assert result.returncode == 0, f"--pid=N names an app too: {result.stderr!r}"
+
+
+def _answered(reply: bytes) -> subprocess.CompletedProcess:
+    """`swtui ctl ping` to a socket that answers `reply` and hangs up."""
+    with tempfile.TemporaryDirectory(prefix="tui-ctl-") as directory:
+        path = str(Path(directory) / "app.sock")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(path)
+            server.listen(1)
+            server.settimeout(10.0)
+
+            def answer() -> None:
+                connection, _ = server.accept()
+                with connection:
+                    connection.makefile("rb").readline()
+                    connection.sendall(reply)
+
+            thread = threading.Thread(target=answer)
+            thread.start()
+            try:
+                return _swtui_ctl("--socket", path, "ping")
+            finally:
+                thread.join()
+
+
+def case_a_refusal_or_no_reply_exits_non_zero() -> None:
+    accepted = _answered(b'{"id":1,"ok":true}\n')
+    assert accepted.returncode == 0 and accepted.stdout == '{"id":1,"ok":true}\n', accepted
+    refusal = b'{"error":"no such key","id":1,"ok":false}\n'
+    refused = _answered(refusal)
+    assert refused.returncode == 1, f"a refusal exits {refused.returncode}"
+    assert refused.stdout == refusal.decode(), f"the reply is not printed as it came: {refused.stdout!r}"
+    for reply in (b"", b"not json\n"):
+        failed = _answered(reply)
+        assert failed.returncode == 1 and failed.stderr.strip(), (reply, failed)
+
+
+def case_an_app_that_refuses_a_command_fails_it() -> None:
+    with spawn_and_connect("Navigation") as (_proc, client):
+        result = _swtui_ctl("--socket", client.socket_path, "send-key", "no-such-key")
+        assert result.returncode == 1 and json.loads(result.stdout)["ok"] is False, result
+
+
 CASES = [
     ("ctl.kill_without_pid_refused",            case_kill_without_pid_refused),
     ("ctl.kill_all_refused",                    case_kill_all_refused),
@@ -380,6 +459,10 @@ CASES = [
      case_clients_connecting_at_once_are_all_served),
     ("ctl.a_client_that_does_not_read_holds_up_no_one",
      case_a_client_that_does_not_read_holds_up_no_one),
+    ("ctl.a_target_that_cannot_be_read_reaches_no_app",
+     case_a_target_that_cannot_be_read_reaches_no_app),
+    ("ctl.a_refusal_or_no_reply_exits_non_zero", case_a_refusal_or_no_reply_exits_non_zero),
+    ("ctl.an_app_that_refuses_a_command_fails_it", case_an_app_that_refuses_a_command_fails_it),
 ]
 
 

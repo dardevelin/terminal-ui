@@ -223,3 +223,133 @@ struct TOMLDocumentTests {
     }
 }
 
+
+@Suite("TOMLParser — line endings, unreadable headers, and what it writes")
+struct TOMLLineTests {
+
+    @Test("A file with CRLF line endings reads as the same file with LF")
+    func carriageReturns() {
+        let text = "[trace]\n# on for now\nenabled = true\n\n[text]\n\"ctrl+k\" = \"deleteToLineEnd\"\nbroken\n"
+        let document = TOMLParser.document(text.replacingOccurrences(of: "\n", with: "\r\n"))
+        #expect(document == TOMLParser.document(text))
+        #expect(document.entries.map(\.line) == [3, 6])
+        #expect(document.problems.map(\.line) == [7])
+    }
+
+    @Test("Entries under a header that cannot be read belong to no section, not to the one above")
+    func unreadableHeader() {
+        let document = TOMLParser.document("""
+        [trace]
+        enabled = true
+        [tool.other]
+        enabled = false
+        [output]
+        use_tmp = true
+        """)
+        #expect(document.entries.map(\.section) == ["trace", "output"])
+        #expect(document.problems.map(\.line) == [3])
+    }
+
+    @Test("A problem names the section it is in")
+    func problemSection() {
+        let document = TOMLParser.document("stray\n[trace]\nbroken\n[tool.other]\nbroken\n")
+        #expect(document.problems.map(\.section) == ["", "trace", nil, nil])
+    }
+
+    @Test("What is written reads back: quotes, backslashes, control characters and quoted keys",
+          arguments: [#"C:\new\table"#, #"say "hi""#, "two\nlines\ttabbed\r", "\u{1}\u{7F}", "007", "# not a comment", ""])
+    func writtenStringsReadBack(value: String) {
+        let written = TOMLParser.write(["record": ["path": value, "ctrl+k": value]])
+        #expect(TOMLParser.document(written).problems.isEmpty, "\(written)")
+        #expect(TOMLParser.parse(written) == ["record": ["path": value, "ctrl+k": value]])
+    }
+}
+
+// A settings file is the developer's: `swtui set` changes the one key it
+// was asked to, and every other byte stays as it was written.
+@Suite("TOMLParser — editing one key of a file")
+struct TOMLEditTests {
+    private let file = """
+    # my settings
+    top = 1
+
+    [trace]
+    enabled = false   # off for now
+      frame_limit=50
+
+    # the docs' fonts
+    [render]
+    fallback_fonts = ["a.ttf", "b # c.ttf"]
+    odd = 1.5
+
+    [mine]
+    keep = "me"
+    """
+
+    @Test("A value is replaced where it stands")
+    func replaced() throws {
+        #expect(try TOMLParser.setting("true", forKey: "enabled", inSection: "trace", of: file)
+            == file.replacingOccurrences(of: "enabled = false", with: "enabled = true"))
+        #expect(try TOMLParser.setting("7", forKey: "frame_limit", inSection: "trace", of: file)
+            == file.replacingOccurrences(of: "frame_limit=50", with: "frame_limit=7"))
+        #expect(try TOMLParser.setting(#"a\b"#, forKey: "fallback_fonts", inSection: "render", of: file)
+            == file.replacingOccurrences(of: ##"["a.ttf", "b # c.ttf"]"##, with: #""a\\b""#))
+    }
+
+    @Test("A new key goes after its section's last line, before the blank ones")
+    func added() throws {
+        #expect(try TOMLParser.setting("true", forKey: "events", inSection: "trace", of: file)
+            == file.replacingOccurrences(of: "frame_limit=50\n", with: "frame_limit=50\nevents = true\n"))
+        #expect(try TOMLParser.setting("2", forKey: "bottom", inSection: "", of: file)
+            == file.replacingOccurrences(of: "top = 1\n", with: "top = 1\nbottom = 2\n"))
+        #expect(try TOMLParser.setting("x", forKey: "ctrl+k", inSection: "mine", of: file)
+            == file + "\n\"ctrl+k\" = \"x\"\n")
+    }
+
+    @Test("A new section goes at the end")
+    func newSection() throws {
+        #expect(try TOMLParser.setting("true", forKey: "enabled", inSection: "socket", of: file)
+            == file + "\n\n[socket]\nenabled = true\n")
+        #expect(try TOMLParser.setting("true", forKey: "enabled", inSection: "socket", of: "")
+            == "[socket]\nenabled = true\n")
+    }
+
+    @Test("CRLF line endings are kept, and used for a new line")
+    func carriageReturns() throws {
+        let file = file.replacingOccurrences(of: "\n", with: "\r\n")
+        #expect(try TOMLParser.setting("true", forKey: "enabled", inSection: "trace", of: file)
+            == file.replacingOccurrences(of: "enabled = false", with: "enabled = true"))
+        #expect(try TOMLParser.setting("true", forKey: "enabled", inSection: "socket", of: file)
+            == file + "\r\n\r\n[socket]\r\nenabled = true\r\n")
+    }
+
+    @Test("Removing a key takes its line, every time it is there, and nothing else")
+    func removed() throws {
+        #expect(try TOMLParser.removing("frame_limit", fromSection: "trace", of: file)
+            == file.replacingOccurrences(of: "  frame_limit=50\n", with: ""))
+        #expect(try TOMLParser.removing("frame_limit", fromSection: "render", of: file) == file)
+        #expect(try TOMLParser.removing("a", fromSection: "s", of: "[s]\na = 1\nb = 2\na = 3") == "[s]\nb = 2\n")
+    }
+
+    @Test("Where a key is given twice, the one that counts changes")
+    func givenTwice() throws {
+        #expect(try TOMLParser.setting("9", forKey: "a", inSection: "s", of: "[s]\na = 1\na = 2\n")
+            == "[s]\na = 1\na = 9\n")
+    }
+
+    @Test("A key whose line cannot be read is refused, naming the line")
+    func unreadable() {
+        // The start of a list over several lines, which the subset does not
+        // read: writing over its first line would strand the rest.
+        let file = "[render]\nfallback_fonts = [\n  \"a.ttf\",\n]\n"
+        #expect(throws: TOMLEditError("line 2: a list holds quoted strings, as [\"submit\", \"insertNewline\"]")) {
+            try TOMLParser.setting("x", forKey: "fallback_fonts", inSection: "render", of: file)
+        }
+        #expect(throws: TOMLEditError.self) {
+            try TOMLParser.removing("fallback_fonts", fromSection: "render", of: file)
+        }
+        #expect(throws: TOMLEditError.self) {
+            try TOMLParser.setting("x", forKey: "a", inSection: "not a name", of: "")
+        }
+    }
+}

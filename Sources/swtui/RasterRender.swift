@@ -37,8 +37,7 @@ enum RenderSection {
         -> (options: [String: String], fallbackFonts: [String]) {
         guard let contents = try? String(contentsOfFile: path, encoding: .utf8) else { return ([:], []) }
         let document = TOMLParser.document(contents)
-        let renderLines = lines(inSection: name, of: contents)
-        if let problem = document.problems.first(where: { renderLines.contains($0.line) }) {
+        if let problem = document.problems.first(where: { $0.section == name }) {
             throw RenderSettingsError("\(path): [\(name)] \(problem)")
         }
         var options: [String: String] = [:]
@@ -64,22 +63,6 @@ enum RenderSection {
             }
         }
         return (options, fallbackFonts)
-    }
-
-    /// The 1-based numbers of the lines inside `[section]`, its header
-    /// excluded: where a problem the parser reports belongs to it.
-    private static func lines(inSection section: String, of contents: String) -> Set<Int> {
-        var inside = false
-        var numbers: Set<Int> = []
-        for (index, line) in contents.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("[") {
-                inside = trimmed.replacingOccurrences(of: " ", with: "").hasPrefix("[\(section)]")
-                continue
-            }
-            if inside { numbers.insert(index + 1) }
-        }
-        return numbers
     }
 }
 

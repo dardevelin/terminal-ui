@@ -24,7 +24,8 @@ Run::
 
     python3 tools/scripts/check_tutorial_steps.py [--jobs N] [--only STEP]
 
-Exit 0 when every step builds and passes, 1 otherwise.
+Exit 0 when every step builds and passes, 1 when one does not, 2 when
+--only names no step.
 """
 
 from __future__ import annotations
@@ -47,6 +48,9 @@ def main(argv: list[str]) -> int:
                         help="steps run at once (default: half the CPUs)")
     parser.add_argument("--only", help="one step, such as tasks2-03-01")
     args = parser.parse_args(argv)
+    steps = [step for step in STEPS if args.only in (None, step.name)]
+    if not steps:
+        parser.error(f"--only names a step such as {STEPS[0].name}, not {args.only}")
 
     try:
         build()
@@ -54,7 +58,6 @@ def main(argv: list[str]) -> int:
         print("a tutorial step does not build, or warns")
         return 1
 
-    steps = [step for step in STEPS if args.only in (None, step.name)]
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         failures = list(pool.map(run_step, steps))
     for step, failure in zip(steps, failures):

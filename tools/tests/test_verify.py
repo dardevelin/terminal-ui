@@ -15,7 +15,9 @@ Exit 0 on all green, 1 on any failure.
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -36,6 +38,54 @@ def a_turn_with_source_changes_runs() -> None:
 
 def always_runs_a_clean_tree() -> None:
     assert verify.wants_gate(["--always"], has_source_changes=False)
+
+
+def dirty(change: Callable[[Path], None]) -> bool:
+    """Whether the gate sees sources changed once `change` is made to a
+    repository holding `old.py` and `notes.md`, both committed."""
+    with tempfile.TemporaryDirectory(prefix="terminalui-verify-") as directory:
+        root = Path(directory)
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                           cwd=root, check=True, capture_output=True)
+        git("init", "-q")
+        (root / "old.py").write_text("print('the same few lines, moved')\n" * 5)
+        (root / "notes.md").write_text("notes\n")
+        git("add", "-A")
+        git("commit", "-qm", "first")
+        change(root)
+        return verify.dirty_relevant_sources(root)
+
+
+def write(name: str) -> Callable[[Path], None]:
+    def change(root: Path) -> None:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("text\n")
+    return change
+
+
+def move(old: str, new: str) -> Callable[[Path], None]:
+    def change(root: Path) -> None:
+        subprocess.run(["git", "mv", old, new], cwd=root, check=True, capture_output=True)
+    return change
+
+
+def new_sources_in_a_new_folder_are_changes() -> None:
+    assert dirty(write("Sources/New/View.swift"))
+    assert dirty(write("New Folder/Größe \"q\".swift"))
+    assert not dirty(write("Notes/New/today.md"))
+
+
+def a_moved_source_is_a_change_under_either_name() -> None:
+    assert dirty(move("old.py", "new.py"))
+    assert dirty(move("old.py", "old.txt"))
+    assert not dirty(move("notes.md", "other.md"))
+
+
+def a_tree_git_cannot_read_is_checked() -> None:
+    with tempfile.TemporaryDirectory(prefix="terminalui-verify-") as directory:
+        assert verify.dirty_relevant_sources(Path(directory))
 
 
 def a_failure_names_what_failed_above_the_tail() -> None:
@@ -148,6 +198,9 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("an everyday gate runs none of it", an_everyday_gate_runs_none_of_it),
     ("a failure names what failed above the tail", a_failure_names_what_failed_above_the_tail),
     ("a failure with no marked lines shows its tail", a_failure_with_no_marked_lines_shows_its_tail),
+    ("new sources in a new folder are changes", new_sources_in_a_new_folder_are_changes),
+    ("a moved source is a change, under either name", a_moved_source_is_a_change_under_either_name),
+    ("a tree git cannot read is checked", a_tree_git_cannot_read_is_checked),
     ("a turn with no source changes skips", a_turn_with_no_source_changes_skips),
     ("a turn with source changes runs", a_turn_with_source_changes_runs),
     ("--always runs a clean tree", always_runs_a_clean_tree),

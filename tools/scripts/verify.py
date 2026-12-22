@@ -71,26 +71,34 @@ TUTORIAL_TIMEOUT_SECONDS = 600
 API_TIMEOUT_SECONDS = 600
 
 
-def dirty_relevant_sources() -> bool:
+def dirty_relevant_sources(root: Path = REPO_ROOT) -> bool:
     """Return True if this turn left uncommitted .swift / .py files.
-    Skips verification for memory / docs / settings edits."""
+    Skips verification for memory / docs / settings edits.
+
+    Every untracked file is asked for by name: git otherwise gives a new
+    folder as `Folder/`, and whatever sources it holds go unseen. With
+    `-z`, names come unquoted, each ended by a NUL, and a rename or copy
+    is followed by the name it had."""
     try:
         result = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=str(REPO_ROOT),
+            ["git", "status", "--porcelain", "--untracked-files=all", "-z"],
+            cwd=str(root),
             capture_output=True,
             text=True,
             check=False,
         )
     except FileNotFoundError:
         return True  # no git → always verify
-    for line in result.stdout.splitlines():
-        if len(line) < 4:
-            continue
-        path = line[3:]
-        if path.endswith((".swift", ".py")):
-            return True
-    return False
+    if result.returncode != 0:
+        return True
+    fields = iter(result.stdout.split("\0"))
+    paths: list[str] = []
+    for entry in fields:
+        status, path = entry[:2], entry[3:]
+        paths.append(path)
+        if "R" in status or "C" in status:
+            paths.append(next(fields, ""))
+    return any(path.endswith((".swift", ".py")) for path in paths)
 
 
 def reap_dead_apps(build_dir: Path = BUILD_DIR) -> None:

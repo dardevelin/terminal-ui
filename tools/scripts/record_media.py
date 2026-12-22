@@ -501,7 +501,7 @@ def wanted(step: Step, only: str | None) -> bool:
     return only in (None, step.name, str(step.chapter))
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", nargs="?", default="all",
                         choices=["previews", "cards", "render", "gifs", "readme", "maps", "showcase", "all"])
@@ -512,7 +512,9 @@ def main() -> int:
     parser.add_argument("--swtui", help="an swtui to render with, instead of building one")
     parser.add_argument("--jobs", type=int, default=max(1, usable_cpus() // 2),
                         help="steps recorded, or pictures rendered, at once (default: half the CPUs)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if not pictures(args.only):
+        parser.error(f"--only names a step, a chapter or a film, not {args.only}")
     jobs = max(1, args.jobs)
     formats = [name.strip() for name in args.formats.split(",") if name.strip()]
     if unknown := [name for name in formats if name != "png" and name not in EXTRA_FORMATS]:
@@ -545,4 +547,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
