@@ -53,7 +53,13 @@ final class KeyScreen<V: TerminalView> {
     /// anything took the key.
     @discardableResult
     func press(_ key: Key, _ modifiers: KeyModifiers = []) -> Bool {
-        let taken = engine.deliver(KeyEvent(key: key, modifiers: modifiers), root: graph.root) {
+        press(KeyEvent(key: key, modifiers: modifiers))
+    }
+
+    /// Delivers `event`, as the parser made it, as ``press(_:_:)`` does.
+    @discardableResult
+    func press(_ event: KeyEvent) -> Bool {
+        let taken = engine.deliver(event, root: graph.root) {
             ActionScope.frameworkDefaults(
                 quit: { MainActor.assumeIsolated { self.frameworkQuits += 1 } },
                 dismissOrQuit: { MainActor.assumeIsolated { self.frameworkEscapes += 1 } }

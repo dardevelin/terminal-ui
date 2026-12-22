@@ -1252,9 +1252,22 @@ public final class FocusEngine: @unchecked Sendable {
     /// framework's own, which `frameworkDefaults` makes only when asked.
     /// Returns whether anything took the key; the runtime moves focus with
     /// one nothing took.
+    ///
+    /// An Option chord read from the letter it sends is offered as the
+    /// chord first, so a binding on it wins, and then as the letter: on a
+    /// keyboard that has the letter, that is what was typed.
     @MainActor
     func deliver(_ event: KeyEvent, root: AttributeNode?,
                  frameworkDefaults: () -> ActionScope?) -> Bool {
+        if offer(event, root: root, frameworkDefaults: frameworkDefaults) { return true }
+        guard let character = event.sentCharacter else { return false }
+        return offer(KeyEvent(key: .character(character), source: event.source), root: root,
+                     frameworkDefaults: frameworkDefaults)
+    }
+
+    @MainActor
+    private func offer(_ event: KeyEvent, root: AttributeNode?,
+                       frameworkDefaults: () -> ActionScope?) -> Bool {
         if routeKeyEvent(event, root: root) { return true }
         guard let focused = focusedNode(in: root) else { return false }
         return ActionDispatch.dispatch(

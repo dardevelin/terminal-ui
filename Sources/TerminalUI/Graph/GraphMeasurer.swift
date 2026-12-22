@@ -122,7 +122,7 @@ public enum GraphMeasurer {
             case .divider: return 1
             case .progressBar: return 20
             case .spinner(let frame, let style):
-                return style.frames[frame % style.frames.count].count
+                return style.glyph(at: frame).count
             case .cellBuffer(let source): return source.width
             }
 
@@ -408,7 +408,7 @@ public enum GraphMeasurer {
         var maxW = 0
         var current = 0
         for ch in s {
-            if ch == "\n" {
+            if TextLines.isBreak(ch) {
                 maxW = max(maxW, current)
                 current = 0
             } else {

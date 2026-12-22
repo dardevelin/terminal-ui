@@ -139,6 +139,13 @@ All notable changes to TerminalUI are documented here. Format based on
   header included, which scrolling back up did not show. A diff that shrank
   while scrolled shows its last lines, the cursor on the last, where it said
   "(no hunks)".
+- **ß, å, ø, ç, £ and § can be typed on the keyboards that have them.** They
+  are also what Terminal.app sends for Option+S, A, O, C, 3 and 6, and were
+  read as those chords, which a text field does not type. A binding on the
+  chord still takes it; a chord nothing takes is now the letter it came as.
+- **A `Spinner` or `MorseTicker` counting below zero, and a `BrailleCanvas`
+  curve of no steps, no longer crash,** and text with CRLF line endings
+  measures as wide as its widest line rather than all of them together.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
