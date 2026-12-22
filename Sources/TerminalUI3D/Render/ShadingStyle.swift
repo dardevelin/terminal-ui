@@ -72,13 +72,14 @@ public struct CharacterRamp: Sendable, Equatable {
 /// The scene is always rendered at braille resolution, eight samples to a
 /// cell, and each style resolves those samples differently:
 ///
-/// - ``image(_:)``, the default: an image. Each half cell is the mean of
-///   its four samples' lit colours, mixed in linear light, so shading is
-///   continuous; where the shape's edge crosses a cell, the part it leaves
-///   bare is mixed toward the background, anti-aliasing the outline — or,
+/// - ``image(_:)``, the default: an image. Each cell is the block character
+///   and two colours nearest its eight samples' lit colours, mixed in linear
+///   light, in the environment's `blockMosaic`: octants, sextants or half
+///   blocks, the finest the terminal is known to draw. Where the shape's
+///   edge crosses a cell, the part it leaves bare is the background's — or,
 ///   over a terminal ground no program can know, the cell keeps the edge's
-///   shape in braille dots, a dot for each sample covered, in their mean
-///   colour. `.image(.dots)` draws braille dots throughout.
+///   shape in one colour, in braille dots where the blocks cannot show it.
+///   `.image(.dots)` draws braille dots throughout.
 /// - ``characterRamp(_:)``: a character per cell from a ramp, its ink the
 ///   share of the surface's own light the cell has, in the colour that
 ///   makes that much ink add up to the shade — the classic spinning donut,
@@ -108,8 +109,8 @@ public struct CharacterRamp: Sendable, Equatable {
 public struct ShadingStyle: Sendable, Equatable {
     /// How an image fills the cells the shape covers.
     public enum ImageFill: Sendable, Equatable {
-        /// Solid: two pixels a cell, dots only at an edge over a ground no
-        /// program can know.
+        /// Solid: two colours a cell, in the environment's blocks; dots
+        /// only at an edge over a ground no program can know.
         case solid
         /// Braille dots throughout, a dot for each sample covered, in the
         /// mean of their colours, on whatever lies beneath the view.
@@ -138,7 +139,7 @@ public struct ShadingStyle: Sendable, Equatable {
     /// Whether silhouettes and creases are drawn.
     private(set) var drawsOutlines = true
 
-    /// An image: two pixels a cell in averaged colour, or with
+    /// An image: two colours a cell in the terminal's finest blocks, or with
     /// ``ImageFill/dots``, braille dots in it. The default.
     public static func image(_ fill: ImageFill = .solid) -> ShadingStyle {
         ShadingStyle(kind: .image(fill), drawsOutlines: false)

@@ -1125,6 +1125,7 @@ public final class TerminalRuntime<RootView: TerminalView> {
     private func withFrameEnvironment(_ body: () -> Void) {
         var env = GraphContext.currentEnvironment ?? EnvironmentValues()
         env.terminalSize = size
+        env.blockMosaic = Runtime.capabilities.blockMosaic
         env.bell = bellAction
         env.killBuffer = killBuffer
         env.cursorFlash = cursorFlash

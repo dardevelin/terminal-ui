@@ -138,9 +138,10 @@ def app_environment(host: Mapping[str, str], env: Optional[Mapping[str, str]], *
                     inherit_terminal: bool) -> dict[str, str]:
     """The environment an app is spawned with, before its size: ``host``'s,
     or with ``inherit_terminal`` false the one a recording is made in, then
-    ``env`` over either."""
+    ``env`` over either. Pictures are drawn in half blocks unless ``env``
+    says otherwise, not in whatever the host's terminal has."""
     if inherit_terminal:
-        environment = dict(host)
+        environment = {**host, "TERMINALUI_BLOCKS": "halves"}
     else:
         environment = {**recording_environment(dict(host)), **RECORDING_TERMINAL}
     environment.update(env or {})

@@ -1,3 +1,5 @@
+import TerminalUI
+
 /// A position along one axis of a cell, as the sum of three lengths, so a
 /// shape keeps its look whatever the cell's proportions and size:
 ///
@@ -133,8 +135,9 @@ package struct GlyphShape: Hashable, Sendable {
 
 /// The glyphs a picture of a recording draws as shapes rather than text, on
 /// every engine and in every format: box drawing (U+2500–257F), block
-/// elements (U+2580–259F), braille (U+2800–28FF) and the chrome the
-/// framework draws — its disclosure and scroll triangles, radio dot, prompt
+/// elements (U+2580–259F), braille (U+2800–28FF), the sextants and octants
+/// a ``BlockMosaic`` draws pictures in (U+1FB00–1FB3B, U+1CD00–1CDE5, and
+/// the quarters U+1FB82 and U+1FB85) and the chrome the framework draws — its disclosure and scroll triangles, radio dot, prompt
 /// chevron and check boxes — and the glyphs a map marks its points of
 /// interest with.
 ///
@@ -150,6 +153,8 @@ package enum GlyphGeometry {
     package static let boxDrawing: ClosedRange<UInt32> = 0x2500...0x257F
     package static let blockElements: ClosedRange<UInt32> = 0x2580...0x259F
     package static let braille: ClosedRange<UInt32> = 0x2800...0x28FF
+    package static let sextants: ClosedRange<UInt32> = 0x1FB00...0x1FB3B
+    package static let octants: ClosedRange<UInt32> = 0x1CD00...0x1CDE5
 
     /// The shape drawn for a cell holding `character`, or nil for a glyph
     /// left to the font.
@@ -166,6 +171,7 @@ package enum GlyphGeometry {
         guard scalars.count == 1, let scalar = scalars.first else { return nil }
         let value = scalar.value
         let drawn = boxDrawing.contains(value) || blockElements.contains(value) || braille.contains(value)
+            || sextants.contains(value) || octants.contains(value) || upperQuarters.contains(value)
             || Chrome.shapes[value] != nil
         return drawn ? scalar : nil
     }
@@ -175,8 +181,15 @@ package enum GlyphGeometry {
         if boxDrawing.contains(value) { return BoxDrawing.shape(value) }
         if blockElements.contains(value) { return BlockElements.shape(value) }
         if braille.contains(value) { return Braille.shape(UInt8(value - braille.lowerBound)) }
-        return Chrome.shape(value)
+        return Mosaics.shape(value) ?? Chrome.shape(value)
     }
+
+    /// The upper quarter and three quarters of a cell, which octants need
+    /// and Block Elements has not.
+    package static let upperQuarters: Set<UInt32> = [0x1FB82, 0x1FB85]
+
+    /// Every character a mosaic draws outside Block Elements.
+    package static var mosaics: [UInt32] { Mosaics.masks.keys.sorted() }
 
     /// Every code point drawn as a shape outside the three blocks.
     package static var chrome: [UInt32] { Chrome.codePoints }
@@ -425,6 +438,38 @@ private enum BlockElements {
         let corners = [(0, 0), (half, 0), (0, half), (half, half)]
         return GlyphShape(corners.enumerated().compactMap { bit, corner in
             bits & (1 << bit) == 0 ? nil : rect(corner.0, corner.1, corner.0 + half, corner.1 + half)
+        })
+    }
+}
+
+// MARK: - Sextants and octants
+
+/// The characters a ``BlockMosaic`` divides a cell with that Block Elements
+/// has not: each its parts filled, two across.
+private enum Mosaics {
+    static let columns = 2
+    static let masks: [UInt32: (mosaic: BlockMosaic, mask: Int)] = {
+        var masks: [UInt32: (mosaic: BlockMosaic, mask: Int)] = [:]
+        for mosaic in [BlockMosaic.sextants, .octants] {
+            // From one part to all but one: the blank and the full block are
+            // elsewhere.
+            for mask in 1..<mosaic.fullMask {
+                guard let value = mosaic.scalar(for: mask)?.value,
+                      !GlyphGeometry.blockElements.contains(value) else { continue }
+                masks[value] = (mosaic, mask)
+            }
+        }
+        return masks
+    }()
+
+    static func shape(_ value: UInt32) -> GlyphShape? {
+        guard let (mosaic, mask) = masks[value] else { return nil }
+        let unit = CellCoordinate.unitsPerCell
+        let width = unit / columns, height = unit / (mosaic.parts / columns)
+        return GlyphShape((0..<mosaic.parts).compactMap { part in
+            guard mask >> part & 1 == 1 else { return nil }
+            let left = part % columns * width, top = part / columns * height
+            return BlockElements.rect(left, top, left + width, top + height)
         })
     }
 }

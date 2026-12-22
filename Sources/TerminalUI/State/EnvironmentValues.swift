@@ -140,6 +140,11 @@ public struct EnvironmentValues: Sendable {
     /// What a ``Canvas`` in this subtree strokes at. Default `.braille`;
     /// set with ``TerminalView/canvasResolution(_:)``.
     public var canvasResolution: CanvasResolution = .braille
+    /// The block characters pictures in this subtree are drawn with: a 3D
+    /// scene's image. An app gets the finest its terminal is known to draw,
+    /// ``TerminalCapabilities/blockMosaic``; set another with
+    /// `.environment(\.blockMosaic, .halves)`.
+    public var blockMosaic: BlockMosaic = .halves
     /// Whether arrow keys are allowed to move keyboard focus between views
     /// when the focused view didn't handle them. Default `false` — only
     /// Tab / Shift+Tab move focus, arrows stay within the focused view.

@@ -117,12 +117,14 @@ def bundled_character_maps() -> list[frozenset[int]]:
 
 # MARK: - Shapes
 
-_BLOCKS = ("boxDrawing", "blockElements", "braille")
+_BLOCKS = ("boxDrawing", "blockElements", "braille", "sextants", "octants")
 _BLOCK = re.compile(r"package static let (\w+): ClosedRange<UInt32> = 0x([0-9A-Fa-f]+)\.\.\.0x([0-9A-Fa-f]+)")
-# What `shapeScalar` asks: the three blocks, then the chrome's table. Any
+# What `shapeScalar` asks: the blocks, two quarters, then the chrome's table. Any
 # other test there is a shape this does not know how to read.
 _SHAPE_TEST = ("boxDrawing.contains(value) || blockElements.contains(value) || braille.contains(value)\n"
+               "            || sextants.contains(value) || octants.contains(value) || upperQuarters.contains(value)\n"
                "            || Chrome.shapes[value] != nil")
+_QUARTERS = re.compile(r"static let upperQuarters: Set<UInt32> = \[0x([0-9A-Fa-f]+), 0x([0-9A-Fa-f]+)\]")
 _CHROME_TABLE = re.compile(r"static let shapes: \[UInt32: GlyphShape\] = \[\n(.*?)\n    \]\n", re.DOTALL)
 _CHROME_KEY = re.compile(r"^\s+0x([0-9A-Fa-f]+):", re.MULTILINE)
 
@@ -130,14 +132,16 @@ _CHROME_KEY = re.compile(r"^\s+0x([0-9A-Fa-f]+):", re.MULTILINE)
 @lru_cache(maxsize=None)
 def shape_code_points(source: Path = GLYPH_GEOMETRY) -> frozenset[int]:
     """Every code point ``GlyphGeometry`` draws as a shape, read from its
-    source: the three blocks and the chrome's table."""
+    source: the blocks, the two quarters and the chrome's table."""
     text = Path(source).read_text(encoding="utf-8")
     blocks = {name: range(int(first, 16), int(last, 16) + 1) for name, first, last in _BLOCK.findall(text)}
     chrome = _CHROME_TABLE.search(text)
-    if set(blocks) != set(_BLOCKS) or _SHAPE_TEST not in text or chrome is None:
+    quarters = _QUARTERS.search(text)
+    if set(blocks) != set(_BLOCKS) or _SHAPE_TEST not in text or chrome is None or quarters is None:
         raise SystemExit(f"{source}: cannot read which characters it draws as shapes; glyph_coverage.py reads the "
-                         f"ranges {', '.join(_BLOCKS)} and Chrome.shapes, as shapeScalar tests them: update it")
+                         f"ranges {', '.join(_BLOCKS)}, upperQuarters and Chrome.shapes, as shapeScalar tests them: update it")
     code_points = {code for block in blocks.values() for code in block}
+    code_points.update(int(quarter, 16) for quarter in quarters.groups())
     code_points.update(int(key, 16) for key in _CHROME_KEY.findall(chrome.group(1)))
     return frozenset(code_points)
 

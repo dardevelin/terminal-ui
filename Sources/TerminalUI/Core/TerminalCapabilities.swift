@@ -99,6 +99,13 @@ public final class TerminalCapabilities: @unchecked Sendable {
     /// Whether Option-modified keys reach the framework as `.alt` events.
     public private(set) var optionAsMetaConfigured: OptionAsMetaState
 
+    /// The finest block characters this terminal is known to draw itself.
+    /// Unknown terminals, and tmux and screen, which hide the terminal
+    /// behind them, get ``BlockMosaic/halves``. The environment variable
+    /// `TERMINALUI_BLOCKS`, set to `halves`, `sextants` or `octants`,
+    /// overrides it.
+    public private(set) var blockMosaic: BlockMosaic
+
     /// Whether this platform is one where Option can be composed into a
     /// character instead of sent as a Meta prefix. True on macOS; elsewhere
     /// Alt is an ESC prefix by default and there is no setting to get wrong.
@@ -117,16 +124,19 @@ public final class TerminalCapabilities: @unchecked Sendable {
         )
         self.graphics = result.graphics
         self.optionAsMetaConfigured = result.optionAsMeta
+        self.blockMosaic = result.blockMosaic
         self.detectionLog = result.log
     }
 
     private init(
         graphics: GraphicsProtocol,
         optionAsMeta: OptionAsMetaState,
+        blockMosaic: BlockMosaic,
         log: [DetectionStep]
     ) {
         self.graphics = graphics
         self.optionAsMetaConfigured = optionAsMeta
+        self.blockMosaic = blockMosaic
         self.detectionLog = log
     }
 
@@ -146,6 +156,7 @@ public final class TerminalCapabilities: @unchecked Sendable {
         return TerminalCapabilities(
             graphics: result.graphics,
             optionAsMeta: result.optionAsMeta,
+            blockMosaic: result.blockMosaic,
             log: result.log
         )
     }
@@ -153,7 +164,8 @@ public final class TerminalCapabilities: @unchecked Sendable {
     private static func classify(
         environment env: [String: String],
         optionMetaIsAmbiguous: Bool
-    ) -> (graphics: GraphicsProtocol, optionAsMeta: OptionAsMetaState, log: [DetectionStep]) {
+    ) -> (graphics: GraphicsProtocol, optionAsMeta: OptionAsMetaState, blockMosaic: BlockMosaic,
+          log: [DetectionStep]) {
         // Option-meta probes run first and seed the log. Graphics
         // classification below returns early from four separate branches, so
         // anything appended after it is dropped for whichever terminals take
@@ -162,8 +174,10 @@ public final class TerminalCapabilities: @unchecked Sendable {
             environment: env, optionMetaIsAmbiguous: optionMetaIsAmbiguous
         )
         var log = optionMeta.log
+        let blocks = BlockSupport.detect(environment: env)
+        log.append(blocks.step)
         let graphics = classifyGraphics(environment: env, log: &log)
-        return (graphics, optionMeta.state, log)
+        return (graphics, optionMeta.state, blocks.mosaic, log)
     }
 
     /// Decide whether Option arrives as a Meta prefix.

@@ -192,8 +192,9 @@ struct ImageRenderingPipelineTests {
             strategy: .automatic,
             capabilities: caps
         )
-        // No registered kitty renderer → graceful fall-through to halfBlock.
-        // ladder: kitty → halfBlock when only halfBlock is registered.
-        #expect(buffer[0, 0].character == "▀")
+        // No registered kitty renderer → graceful fall-through to blocks,
+        // where a cell of one colour is a blank on it.
+        #expect(buffer[0, 0].character == " ")
+        #expect(buffer[0, 0].style.background == .rgb(255, 0, 0))
     }
 }

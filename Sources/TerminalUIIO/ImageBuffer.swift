@@ -1,4 +1,5 @@
 import Foundation
+import TerminalUI
 
 // RGBA pixel buffer used as the canonical input to all
 // renderers (half-block, kitty, sixel, etc.). Holds raw bytes +

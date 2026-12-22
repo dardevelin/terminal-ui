@@ -112,6 +112,31 @@ struct GlyphGeometryTests {
         }
     }
 
+    /// A sextant or octant fills the parts its Unicode name numbers, across
+    /// and then down.
+    @Test func sextantsAndOctantsFillThePartsTheyAreNamedFor() throws {
+        // The upper quarter and three quarters are named otherwise.
+        let named = Set(GlyphGeometry.sextants).union(GlyphGeometry.octants)
+        #expect(Set(GlyphGeometry.mosaics) == named.union(GlyphGeometry.upperQuarters))
+        for value in named {
+            let isOctant = value < 0x1FB00
+            let first = isOctant ? 0x1CD00 : 0x1FB00 as UInt32
+            #expect((first...(isOctant ? 0x1CDE5 : 0x1FB3B)).contains(value))
+            let shape = try #require(GlyphGeometry.shape(for: scalar(value)))
+            let rows = isOctant ? 4 : 3
+            let parts = shape.primitives.compactMap { primitive -> Int? in
+                guard case .rect(let near, let far) = primitive.figure else { return nil }
+                #expect(far.x.cell - near.x.cell == 24 && far.y.cell - near.y.cell == 48 / rows)
+                return near.y.cell * rows / 48 * 2 + near.x.cell / 24 + 1
+            }
+            #expect(parts.count == shape.primitives.count)
+            // Newer than some systems' own Unicode names.
+            guard let name = scalar(value).properties.name else { continue }
+            let digits = parts.map(String.init).joined()
+            #expect(name == "BLOCK \(isOctant ? "OCTANT" : "SEXTANT")-\(digits)")
+        }
+    }
+
     @Test func aClusterOrAnotherCharacterIsTheFonts() {
         let characters: [Character] = ["a", "→", "\u{2502}\u{0301}", "\u{2502}"]
         #expect(characters.map { GlyphGeometry.shape(for: $0) != nil } == [false, false, false, true])

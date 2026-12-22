@@ -56,14 +56,15 @@ func terrain(_ frame: Int) -> Scene3D {
 }
 
 /// Milliseconds per frame, the mean and the slowest, drawing `scene` in
-/// `shading`.
+/// `shading`, an image in the blocks of `mosaic`.
 @MainActor
-func measure(_ shading: ShadingStyle, scene: (Int) -> Scene3D) -> (mean: Double, worst: Double) {
+func measure(_ shading: ShadingStyle, mosaic: BlockMosaic, scene: (Int) -> Scene3D) -> (mean: Double, worst: Double) {
     let graph = AttributeGraph()
     var buffer = CellBuffer(width: columns, height: rows)
     let rect = Rect(x: 0, y: 0, width: columns, height: rows)
     var environment = EnvironmentValues()
     environment.theme = theme
+    environment.blockMosaic = mosaic
     func frame(_ index: Int) {
         GraphContext.$currentEnvironment.withValue(environment) {
             GraphContext.$currentProposedSize.withValue(Size(width: columns, height: rows)) {
@@ -90,16 +91,17 @@ func measure(_ shading: ShadingStyle, scene: (Int) -> Scene3D) -> (mean: Double,
     return (milliseconds(total) / Double(frameCount), milliseconds(worst))
 }
 
-let styles: [(name: String, style: ShadingStyle)] = [
-    ("image", .image()), ("image dots", .image(.dots)), ("half-block", .halfBlock), ("braille", .braille()),
-    ("hybrid", .hybrid()), ("ramp", .characterRamp()),
+let styles: [(name: String, style: ShadingStyle, mosaic: BlockMosaic)] = [
+    ("image", .image(), .halves), ("sextants", .image(), .sextants), ("octants", .image(), .octants),
+    ("image dots", .image(.dots), .halves), ("half-block", .halfBlock, .halves), ("braille", .braille(), .halves),
+    ("hybrid", .hybrid(), .halves), ("ramp", .characterRamp(), .halves),
 ]
 print("\(columns) × \(rows) cells, \(frameCount) frames each; a 60 fps frame has \(String(format: "%.1f", 1000 / framesPerSecond)) ms")
 print("torus + Text3D: \(torus.triangles.count + wordmark.mesh.triangles.count) triangles; "
       + "height field: \(ground.triangles.count) triangles")
-for (name, style) in styles {
-    let both = measure(style, scene: torusAndText)
-    let land = measure(style, scene: terrain)
+for (name, style, mosaic) in styles {
+    let both = measure(style, mosaic: mosaic, scene: torusAndText)
+    let land = measure(style, mosaic: mosaic, scene: terrain)
     // No `%@`: a Swift string is not a C variadic argument on Linux.
     let padded = name.padding(toLength: 11, withPad: " ", startingAt: 0)
     print(padded + String(format: "  torus + text %.2f ms (worst %.2f)   height field %.2f ms (worst %.2f)",
