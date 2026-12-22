@@ -246,16 +246,13 @@ public struct OutputBuffer {
     /// - Reduces terminal round-trip latency (critical over SSH)
     /// - Prevents partial-frame tearing in the terminal emulator
     ///
-    /// Handles partial writes: if write() returns fewer bytes than requested
-    /// (e.g. interrupted by a signal), retries with the remaining bytes.
+    /// A write that takes only part of the frame — interrupted by a signal,
+    /// or to a descriptor another program made non-blocking — is followed by
+    /// others until all of it has gone.
     public func flush(to fd: Int32 = STDOUT_FILENO) {
         bytes.withUnsafeBufferPointer { buf in
-            var written = 0
-            while written < count {
-                let n = posixWrite(fd, buf.baseAddress! + written, count - written)
-                if n <= 0 { break }
-                written += n
-            }
+            guard let start = buf.baseAddress else { return }
+            posixWriteAll(fd, start, count)
         }
     }
 

@@ -201,10 +201,11 @@ whatever the thread was doing — in `free`, it aborted on TSan's own lock.
 TSan also runs a signal's handler at once only on a thread waiting in a call
 it intercepts, and holds it on any other until that thread calls into its
 runtime: an idle main thread waits in `mach_msg`, which it does not, and a
-SIGTERM that reached it was ignored. So the runtime blocks the signals it
-handles on every thread but its input thread, whose `poll()` TSan does
-intercept (`Terminal.blockWakingSignals`); a thread an app starts before
-`run()` keeps its own mask, and may take them.
+SIGTERM that reached it was ignored. So under TSan the runtime blocks the
+signals it handles on every thread but its input thread, whose `poll()` TSan
+does intercept (`Terminal.blockWakingSignals`); a thread an app starts before
+`run()` keeps its own mask, and may take them. Never without TSan: a child
+process inherits the mask, and could not be stopped.
 
 **Every app the harness spawns is checked on the way out**, by
 `tools/terminalui/verdict.py`, which `runner.py` consults as each app ends: a

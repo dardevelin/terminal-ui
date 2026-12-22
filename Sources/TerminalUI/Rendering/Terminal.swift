@@ -51,6 +51,43 @@ internal func posixWrite(_ fd: Int32, _ buf: UnsafeRawPointer, _ count: Int) -> 
     #endif
 }
 
+/// Writes all `count` bytes to `fd`, however many `write` calls it takes.
+/// Returns whether they all went; false when the descriptor failed, or took
+/// nothing for `patience` milliseconds (-1 waits for ever, as a blocking
+/// descriptor does).
+///
+/// Standard output can be non-blocking without the app's doing: `O_NONBLOCK`
+/// belongs to the open file, which a terminal's stdin, stdout and stderr and
+/// every process it was handed to share (POSIX `dup`, `fcntl`), so a program
+/// that sets it on its stdin sets it here. Its `write` then takes what fits
+/// in the terminal's buffer and fails with EAGAIN, and the rest of the frame
+/// was dropped while the next was compared with it as if it had been drawn.
+///
+/// Async-signal-safe: `write` and `poll` both are (POSIX.1-2017 §2.4.3).
+@discardableResult
+func posixWriteAll(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int, patience: Int32 = -1) -> Bool {
+    var written = 0
+    while written < count {
+        let bytesWritten = posixWrite(fd, bytes + written, count - written)
+        if bytesWritten > 0 {
+            written += bytesWritten
+            continue
+        }
+        guard bytesWritten < 0 else { return false }
+        switch errno {
+        case EINTR:
+            continue
+        case EAGAIN, EWOULDBLOCK:
+            var descriptor = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+            let ready = poll(&descriptor, 1, patience)
+            if ready == 0 || (ready < 0 && errno != EINTR) { return false }
+        default:
+            return false
+        }
+    }
+    return true
+}
+
 /// `write` for a socket whose peer may already have gone. A plain `write` to
 /// a stream socket the peer closed raises SIGPIPE, and its default action
 /// ends the process inside the call: no handler runs, so the terminal stays
@@ -104,14 +141,14 @@ typealias SignalHandler = __sighandler_t
 /// point. `SA_RESTART` keeps `signal()`'s BSD behaviour: a blocked `read` of
 /// stdin resumes after SIGWINCH instead of failing with EINTR.
 /// `sigaction` is async-signal-safe (POSIX.1), so handlers use this too.
-func installSignalDisposition(_ signum: Int32, _ handler: SignalHandler?) {
+func installSignalDisposition(_ signum: Int32, _ handler: SignalHandler?, extraFlags: Int32 = 0) {
     var action = sigaction()
     #if canImport(Darwin)
     action.__sigaction_u.__sa_handler = handler
     #elseif canImport(Glibc)
     action.__sigaction_handler.sa_handler = handler
     #endif
-    action.sa_flags = SA_RESTART
+    action.sa_flags = SA_RESTART | extraFlags
     sigemptyset(&action.sa_mask)
     _ = sigaction(signum, &action, nil)
 }
@@ -148,7 +185,7 @@ internal func _terminalSignalHandler(signum: Int32) {
         errno = savedErrno
         return
     }
-    Terminal.runCleanup()
+    Terminal.cleanUpIfHeld()
     // Restore default disposition + re-raise so the parent shell
     // sees the conventional exit code (130 for SIGINT, 143 for
     // SIGTERM, 129 for SIGHUP).
@@ -188,7 +225,7 @@ private let fatalHandlersInstalled = Atomic<Bool>(false)
 /// to the restored handler, in the faulting thread, when it returns.
 @_cdecl("_terminalFatalSignalHandler")
 internal func _terminalFatalSignalHandler(signum: Int32) {
-    Terminal.runCleanup()
+    Terminal.cleanUpIfHeld()
     if let index = fatalSignals.firstIndex(of: signum) {
         _ = sigaction(signum, previousFatalActions + index, nil)
     } else {
@@ -203,7 +240,31 @@ internal func _terminalFatalSignalHandler(signum: Int32) {
 
 @_cdecl("_terminalAtExitHandler")
 internal func _terminalAtExitHandler() {
-    Terminal.runCleanup()
+    Terminal.cleanUpIfHeld()
+}
+
+/// Bytes the fatal handlers get to run on: well over what they use, and
+/// over the 2 KiB to 32 KiB the kernels ask for at the least (MINSIGSTKSZ).
+private let alternateSignalStackSize = 128 * 1024
+
+/// Gives the calling thread a stack for its signal handlers, unless it has
+/// one, the backtracer's say.
+///
+/// A stack overflow — a view that contains itself, a function that recurses
+/// without end — faults because there is no stack left, so a handler on the
+/// same stack cannot start and the kernel kills the process where it is,
+/// with the terminal still in raw mode on the alternate screen. The stack is
+/// the thread's own (POSIX `sigaltstack`), so it is set on the main thread,
+/// where bodies, layout and drawing run; it is never freed, since a crash
+/// can come at any time.
+private func installAlternateSignalStack() {
+    var current = stack_t()
+    guard sigaltstack(nil, &current) == 0, current.ss_flags & Int32(SS_DISABLE) != 0,
+          let memory = malloc(alternateSignalStackSize) else { return }
+    var alternate = stack_t()
+    alternate.ss_sp = memory
+    alternate.ss_size = alternateSignalStackSize
+    if sigaltstack(&alternate, nil) != 0 { free(memory) }
 }
 
 // MARK: - Terminal Size
@@ -462,6 +523,7 @@ public enum Terminal {
             // into raw mode.
             return false
         }
+        hold(HeldMode.raw)
         return true
     }
 
@@ -473,6 +535,7 @@ public enum Terminal {
         if var original = originalTermios {
             _ = posix.tcsetattr(STDIN_FILENO, TCSAFLUSH, &original)
         }
+        release(HeldMode.raw)
     }
 
     /// Switch to the alternate screen buffer (DEC 1049) and hide the
@@ -480,6 +543,7 @@ public enum Terminal {
     /// ``exitAlternateScreen()`` restores it exactly — the standard
     /// full-screen TUI convention.
     public static func enterAlternateScreen() {
+        hold(HeldMode.alternateScreen)
         writeRaw(alternateScreenEntry)
     }
 
@@ -511,6 +575,7 @@ public enum Terminal {
         // cursorVisible on + alternateScreen off
         writeRaw("\u{1B}[?25h\u{1B}[?1049l")
         disableMouseTracking()
+        release(HeldMode.alternateScreen)
     }
 
     /// Enable SGR 1006 extended mouse protocol — supports click, drag, move, scroll.
@@ -520,6 +585,7 @@ public enum Terminal {
             + enableMode(ANSIMode.mouseDrag)
             + enableMode(ANSIMode.mouseMotion)
             + enableMode(ANSIMode.mouseSGR)
+        hold(HeldMode.mouseTracking)
         write(sequence)
     }
 
@@ -533,6 +599,7 @@ public enum Terminal {
             + disableMode(ANSIMode.mouseDrag)
             + disableMode(ANSIMode.mouseBasic)
         write(sequence)
+        release(HeldMode.mouseTracking)
     }
 
     /// Enable xterm bracketed-paste mode. The terminal will wrap any
@@ -541,6 +608,7 @@ public enum Terminal {
     /// this, paste content arrives byte-by-byte indistinguishable from
     /// fast typed input. Idempotent — calling twice is harmless.
     public static func enableBracketedPaste() {
+        hold(HeldMode.bracketedPaste)
         write(enableMode(ANSIMode.bracketedPaste))
     }
 
@@ -549,30 +617,23 @@ public enum Terminal {
     /// standard shutdown sequence; idempotent.
     public static func disableBracketedPaste() {
         write(disableMode(ANSIMode.bracketedPaste))
+        release(HeldMode.bracketedPaste)
     }
 
     /// Bypass Swift's buffered print — writes raw bytes to stdout via POSIX write().
     public static func write(_ string: String) {
         var mutableString = string
         mutableString.withUTF8 { buffer in
-            var written = 0
-            while written < buffer.count {
-                let bytesWritten = posixWrite(STDOUT_FILENO, buffer.baseAddress! + written, buffer.count - written)
-                if bytesWritten <= 0 { break }
-                written += bytesWritten
-            }
+            guard let bytes = buffer.baseAddress else { return }
+            posixWriteAll(STDOUT_FILENO, bytes, buffer.count)
         }
     }
 
     /// StaticString variant — compile-time known content, zero heap allocation.
     static func writeRaw(_ staticString: StaticString) {
         staticString.withUTF8Buffer { buffer in
-            var written = 0
-            while written < buffer.count {
-                let bytesWritten = posixWrite(STDOUT_FILENO, buffer.baseAddress! + written, buffer.count - written)
-                if bytesWritten <= 0 { break }
-                written += bytesWritten
-            }
+            guard let bytes = buffer.baseAddress else { return }
+            posixWriteAll(STDOUT_FILENO, bytes, buffer.count)
         }
     }
 
@@ -629,6 +690,18 @@ public enum Terminal {
     /// the terminating ones and SIGWINCH.
     static let wakingSignals: [Int32] = terminatingSignals + [SIGWINCH]
 
+    /// Whether the process runs under Thread Sanitizer, whose runtime is
+    /// then loaded in it.
+    static let runsUnderThreadSanitizer: Bool = {
+        // RTLD_DEFAULT, a cast macro Swift does not import: every image.
+        #if canImport(Darwin)
+        let everyImage = UnsafeMutableRawPointer(bitPattern: -2)
+        #else
+        let everyImage: UnsafeMutableRawPointer? = nil
+        #endif
+        return dlsym(everyImage, "__tsan_init") != nil
+    }()
+
     /// Keeps the waking signals off the calling thread, and off every thread
     /// it starts from now on, which inherit its mask (POSIX
     /// `pthread_create`); returns the mask to put back.
@@ -642,6 +715,11 @@ public enum Terminal {
     /// The main thread of an idle app waits in `mach_msg`, which it does not
     /// intercept, and a SIGTERM that reached it waited there until the app
     /// was killed.
+    ///
+    /// Done under Thread Sanitizer only. A child process inherits the mask
+    /// of the thread that starts it (POSIX `posix_spawn`, `exec`), and one
+    /// an app started from its main thread could not be stopped with
+    /// SIGTERM or Ctrl+C, nor hear of a resize.
     static func blockWakingSignals() -> sigset_t {
         var previous = sigset_t()
         var waking = wakingSignalSet
@@ -731,8 +809,8 @@ public enum Terminal {
     /// exchange, `strlen` and `write` — so the signal handlers call it too.
     static func restoreWindowBackground() {
         guard windowBackgroundIsSet.exchange(false, ordering: .sequentiallyConsistent) else { return }
-        windowBackgroundReset.withCString { ptr in
-            _ = posixWrite(STDOUT_FILENO, ptr, strlen(ptr))
+        _ = windowBackgroundReset.withCString { ptr in
+            posixWriteAll(STDOUT_FILENO, ptr, strlen(ptr), patience: cleanupPatience)
         }
     }
 
@@ -773,15 +851,43 @@ public enum Terminal {
         "\u{1B}[?1002l" +
         "\u{1B}[?1000l"
 
+    /// What the app has changed about the terminal and not put back.
+    private enum HeldMode {
+        static let raw: UInt8 = 1 << 0
+        static let alternateScreen: UInt8 = 1 << 1
+        static let mouseTracking: UInt8 = 1 << 2
+        static let bracketedPaste: UInt8 = 1 << 3
+    }
+
+    private static let heldModes = Atomic<UInt8>(0)
+
+    private static func hold(_ mode: UInt8) { heldModes.bitwiseOr(mode, ordering: .acquiringAndReleasing) }
+    private static func release(_ mode: UInt8) { heldModes.bitwiseAnd(~mode, ordering: .acquiringAndReleasing) }
+
+    /// How long cleanup waits on a terminal that takes nothing: a process
+    /// told to stop must not wait for ever on one whose output is paused.
+    private static var cleanupPatience: Int32 { 1000 }
+
+    /// ``runCleanup()``, when the terminal is not as the app found it.
+    ///
+    /// The exit hook runs after an app that tore down has printed its last
+    /// words, where leaving an alternate screen it already left is not
+    /// nothing: DECRST 1049 also restores the cursor saved on entry (xterm
+    /// ctlseqs), and the shell's prompt was drawn over what was printed.
+    static func cleanUpIfHeld() {
+        guard heldModes.load(ordering: .acquiring) != 0
+            || windowBackgroundIsSet.load(ordering: .acquiring) else { return }
+        runCleanup()
+    }
+
     /// Emit the cleanup sequence + restore termios using ONLY async-
     /// signal-safe syscalls (posix_write + tcsetattr per POSIX.1).
     ///
-    /// Called from three paths:
+    /// Called from two paths:
     ///   1. Signal handler installed by `installSignalCleanup()`.
     ///   2. `atexit` hook for direct `exit()` calls.
-    ///   3. The normal `defer` block in TerminalApp.run() (idempotent
-    ///      — a second cleanup is a no-op against an already-restored
-    ///      terminal).
+    ///
+    /// Both skip it when the app has already put back what it changed.
     ///
     /// No Swift heap allocations. No ARC traffic. The escape sequence
     /// is materialised once at file-scope `cleanupEscapeSequence`;
@@ -790,8 +896,9 @@ public enum Terminal {
         cleanupEscapeSequence.withCString { ptr in
             // strlen is async-signal-safe.
             let len = strlen(ptr)
-            _ = posixWrite(STDOUT_FILENO, ptr, len)
+            posixWriteAll(STDOUT_FILENO, ptr, len, patience: cleanupPatience)
         }
+        heldModes.store(0, ordering: .releasing)
         restoreWindowBackground()
         // Restore termios from the cached value taken before raw mode.
         // tcsetattr is on the POSIX list of async-signal-safe functions.
@@ -830,17 +937,21 @@ public enum Terminal {
             installSignalDisposition(signum, _terminalSignalHandler)
         }
         // A static `let` is initialised on first use, which allocates — the
-        // handler must find the sequence already built, not build it.
+        // handler must find each one already built, not build it.
         _ = cleanupEscapeSequence.utf8.count
+        _ = windowBackgroundReset.utf8.count
+        _ = windowBackgroundIsSet.load(ordering: .acquiring)
+        _ = heldModes.load(ordering: .acquiring)
         let firstInstall = !fatalHandlersInstalled.exchange(true, ordering: .acquiringAndReleasing)
         for (index, signum) in fatalSignals.enumerated() where firstInstall {
             // Read the whole previous action, not just its handler: the
             // backtracer installs with SA_SIGINFO, and `signal()` would hand
             // back a pointer to be called with the wrong arguments.
             _ = sigaction(signum, nil, previousFatalActions + index)
-            installSignalDisposition(signum, _terminalFatalSignalHandler)
+            installSignalDisposition(signum, _terminalFatalSignalHandler, extraFlags: Int32(SA_ONSTACK))
         }
-        atexit(_terminalAtExitHandler)
+        installAlternateSignalStack()
+        if firstInstall { atexit(_terminalAtExitHandler) }
     }
 
     /// Atomically check and clear the resize flag. Single exchange — no TOCTOU.

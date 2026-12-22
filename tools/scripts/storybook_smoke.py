@@ -3098,16 +3098,37 @@ def coder_wheel_burst_keeps_running(app: Client) -> None:
     assert_true(CODER_WORDMARK_TOP in app.cells().text(), "the app should still be drawing")
 
 
+def coder_stack_overflow_restores_the_terminal(app: Client) -> None:
+    """A stack overflow leaves the terminal as any other crash does.
+    Regression: its handler had only the stack that had run out, so the
+    kernel killed the app with the alternate screen and mouse reporting on."""
+    crash_restores_the_terminal(app, overflow=True)
+
+
+def quit_restores_the_terminal_once(app: Client) -> None:
+    """A quit leaves the alternate screen once. Regression: the exit hook
+    left it again, after what `willTerminate` prints, and a terminal answers
+    that by moving the cursor back over it."""
+    app.send_key("c", "ctrl")
+    assert_true(app.wait_for_exit(10.0) is not None, "the app did not quit")
+    left = app.pty_output().count(b"\x1b[?1049l")
+    assert_true(left == 1, f"the alternate screen was left {left} times")
+
+
 def coder_crash_restores_the_terminal(app: Client) -> None:
     """A crash leaves the terminal as the app found it: mouse reporting off,
     the alternate screen left, the cursor shown. Regression: only SIGINT,
     SIGTERM and SIGHUP restored it, so a crash while scrolling printed its
     backtrace as a staircase over the last frame and the shell went on
     receiving mouse coordinates as typed text."""
+    crash_restores_the_terminal(app)
+
+
+def crash_restores_the_terminal(app: Client, overflow: bool = False) -> None:
     import signal
     before = len(app.pty_output())
     app.expected_exit_signal = signal.SIGSEGV
-    app.crash()
+    app.crash(overflow=overflow)
     # The terminal's own background too: Coder set it with OSC 11.
     restored = (b"\x1b[?1006l", b"\x1b[?1000l", b"\x1b[?1049l", b"\x1b[?25h", b"\x1b]111\x1b\\")
     deadline = time.monotonic() + 5.0
@@ -4530,6 +4551,9 @@ CASES: list[SmokeCase] = [
               coder_scrolling_keeps_the_selection_in_sight),
     SmokeCase("coder.wheel_burst_keeps_running", "Coder", coder_wheel_burst_keeps_running),
     SmokeCase("coder.crash_restores_the_terminal", "Coder", coder_crash_restores_the_terminal),
+    SmokeCase("coder.stack_overflow_restores_the_terminal", "Coder",
+              coder_stack_overflow_restores_the_terminal),
+    SmokeCase("coder.quit_restores_the_terminal_once", "Coder", quit_restores_the_terminal_once),
     # A sanitized build reports the SEGV itself and then aborts, so the
     # phrases name the signal without naming how the parent saw the death.
     SmokeCase("harness.objects_to_an_unannounced_crash", "Coder",

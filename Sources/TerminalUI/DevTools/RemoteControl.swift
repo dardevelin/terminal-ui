@@ -1220,11 +1220,26 @@ public final class RuntimeRemoteDispatcher: RemoteControlDispatcher {
     /// them would lose every real crash on a worker — and under Thread
     /// Sanitizer a worker the sanitizer has not set up faulted in the handler
     /// that way, so a crash test passed or failed by chance.
+    ///
+    /// With `text` "overflow" it runs the main thread out of stack instead,
+    /// a fault whose handler has no stack to run on but its own.
     private func crash(_ request: RemoteRequest) -> RemoteResponse {
+        let overflows = request.text == "overflow"
         Task { @MainActor in
+            if overflows { _ = Self.recurse(0) }
             _ = raise(SIGSEGV)
         }
         return RemoteResponse(id: request.id, ok: true)
+    }
+
+    @inline(never)
+    private static func recurse(_ depth: Int) -> Int {
+        // An end no stack reaches, for the compiler, and work after the
+        // call, so it cannot become a loop.
+        guard depth < .max else { return 0 }
+        var frame = [depth]
+        frame[0] = recurse(depth + 1)
+        return frame[0] + depth
     }
 
     /// Tell the runtime to exit cleanly. We inject a Ctrl+C so the runtime's
