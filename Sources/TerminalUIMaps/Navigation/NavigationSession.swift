@@ -26,6 +26,12 @@ public struct NavigationConfiguration: Sendable, Equatable {
     /// How far back along the route a fix may be matched, in metres: GPS
     /// jitter puts a slow traveller a little behind themselves.
     public var lookBehind = 20.0
+    /// How much further from one pass of the route than from another, in
+    /// metres, a fix may lie and still be taken for the earlier one: where
+    /// a route comes back along a street, or ends where it began, a fix
+    /// fits both, and which it is nearer is down to its error. Below
+    /// `wrongWayPenalty`, so a trusted course still tells them apart.
+    public var passAmbiguity = 25.0
     /// Metres added to the cost of matching a fix to a stretch of route
     /// heading more than a right angle away from the traveller's course,
     /// so on a route that comes back along the same street a fix is
@@ -80,7 +86,12 @@ public enum NavigationEvent: Sendable, Equatable {
 ///
 /// Each fix is matched to the route line, projected onto its nearest stretch:
 /// the nearest point of it no further back than `lookBehind` from the last
-/// match. The current step is the last whose start lies within
+/// match. Where the route goes by a place more than once and the fix fits
+/// more than one of the passes, within `passAmbiguity`, the first not yet
+/// left behind is taken: a round trip begins at its start, though it ends
+/// there too, and a walker goes out along a street before they come back.
+///
+/// The current step is the last whose start lies within
 /// `stepAdvanceDistance` ahead of that point, so a traveller who is
 /// already past several steps — a fix after a tunnel, a replay resumed —
 /// jumps straight to the right one. Steps are found on the line from the
@@ -104,6 +115,8 @@ public struct NavigationSession: Sendable {
     public private(set) var stepIndex = 0
     /// Where the last fix matched the route.
     private(set) var position: RouteLinePosition?
+    /// The furthest along the route a fix has matched, in metres.
+    private var furthestAlong = 0.0
     /// The last fix given, matched or not.
     public private(set) var lastFix: LocationFix?
     /// Stops on the way reached so far, over every route this session has
@@ -188,11 +201,7 @@ public struct NavigationSession: Sendable {
         let trustedCourse = fix.course.flatMap { course in
             (fix.speed ?? 0) >= configuration.minimumSpeedForCourse ? course : nil
         }
-        guard let matched = line.project(fix.coordinate, from: max(floor, 0), penalty: { bearing, _ in
-            guard let trustedCourse else { return 0 }
-            return abs(GeoMeasure.turn(from: trustedCourse, to: bearing)) > Self.rightAngle
-                ? configuration.wrongWayPenalty : 0
-        }) else { return [] }
+        guard let matched = match(fix.coordinate, from: max(floor, 0), course: trustedCourse) else { return [] }
 
         var events: [NavigationEvent] = []
         guard matched.offset <= configuration.maximumDeviation else {
@@ -210,6 +219,7 @@ public struct NavigationSession: Sendable {
         }
         state = .onRoute
         position = matched
+        furthestAlong = max(furthestAlong, matched.distanceAlong)
         if needsUTurn, let trustedCourse, abs(GeoMeasure.turn(from: trustedCourse, to: matched.bearing)) < Self.rightAngle {
             needsUTurn = false
         }
@@ -239,6 +249,28 @@ public struct NavigationSession: Sendable {
         return events
     }
 
+    /// Where on the route a fix at `coordinate` lies: the nearest point no
+    /// further back than `floor`, or, where that is one of several passes
+    /// the fix fits, the first the traveller has not left behind.
+    private func match(_ coordinate: GeoCoordinate, from floor: Double, course: Double?) -> RouteLinePosition? {
+        let configuration = configuration
+        func penalty(_ bearing: Double, _ distanceAlong: Double) -> Double {
+            guard let course else { return 0 }
+            return abs(GeoMeasure.turn(from: course, to: bearing)) > Self.rightAngle ? configuration.wrongWayPenalty : 0
+        }
+        guard let nearest = line.project(coordinate, from: floor, penalty: penalty) else { return nil }
+        guard nearest.offset <= configuration.maximumDeviation else { return nearest }
+        // A traveller further back than this has turned round: the pass
+        // they came by is behind them, and the one that comes back is next.
+        // Where none comes back they are matched where they are, which is
+        // before it, and not to the point itself.
+        let behind = furthestAlong - configuration.lookBehind
+        let cost = nearest.offset + penalty(nearest.bearing, nearest.distanceAlong)
+        return line.passes(by: coordinate, from: max(behind, 0), within: cost + configuration.passAmbiguity,
+                           penalty: penalty)
+            .first { $0.offset <= configuration.maximumDeviation && (behind < 0 || $0.distanceAlong > behind) } ?? nearest
+    }
+
     /// Follow a new route from where the traveller is — the router's answer
     /// to a ``NavigationEvent/leftRoute(deviation:)`` — and match the last
     /// fix to it at once.
@@ -252,6 +284,7 @@ public struct NavigationSession: Sendable {
         state = .awaitingFix
         stepIndex = 0
         position = nil
+        furthestAlong = 0
         needsUTurn = false
         measureSteps()
         var events: [NavigationEvent] = [.rerouted]
@@ -265,6 +298,9 @@ public struct NavigationSession: Sendable {
     }
 
     private static let rightAngle = 90.0
+    /// Metres two passes' distances from a step's point may differ by and
+    /// it be on both: a router's coordinates are rounded to about this.
+    private static let samePointTolerance = 1.0
 
     // MARK: - Measuring the steps
 
@@ -278,7 +314,12 @@ public struct NavigationSession: Sendable {
             } else if index == route.steps.count - 1, step.distance == 0 {
                 start = line.length
             } else {
-                start = line.project(step.coordinate, from: floor)?.distanceAlong ?? floor
+                // On a street gone along twice the step's point is as near
+                // to either pass, but for rounding: the steps come in order,
+                // so it is the first.
+                let nearest = line.project(step.coordinate, from: floor)?.offset ?? 0
+                start = line.passes(by: step.coordinate, from: floor, within: nearest + Self.samePointTolerance)
+                    .first?.distanceAlong ?? floor
             }
             floor = max(floor, start)
             stepStarts.append(floor)

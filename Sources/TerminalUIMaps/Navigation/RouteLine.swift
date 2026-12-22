@@ -53,17 +53,61 @@ struct RouteLine: Sendable, Equatable {
     /// The line's length in metres.
     var length: Double { cumulative.last ?? 0 }
 
+    /// What matching a position to a stretch of the line costs beyond its
+    /// distance from it, in metres, from the stretch's bearing and where it
+    /// lies: it can, say, discourage one heading against the traveller's
+    /// course.
+    typealias Penalty = (_ segmentBearing: Double, _ distanceAlong: Double) -> Double
+
     /// The nearest point of the line to `coordinate` on a segment that ends
     /// at or after `minimumDistance` along it, the cost of each candidate
-    /// raised by `penalty` — which can, say, discourage a segment heading
-    /// against the traveller's course. Nil for a line of fewer than two
-    /// points.
+    /// raised by `penalty`. Nil for a line of fewer than two points.
     func project(_ coordinate: GeoCoordinate, from minimumDistance: Double = 0,
-                        penalty: (_ segmentBearing: Double, _ distanceAlong: Double) -> Double = { _, _ in 0 })
-        -> RouteLinePosition? {
-        guard points.count >= 2 else { return nil }
+                 penalty: Penalty = { _, _ in 0 }) -> RouteLinePosition? {
+        candidates(for: coordinate, from: minimumDistance, penalty: penalty).min { $0.cost < $1.cost }?.position
+    }
+
+    /// Each time the line goes by `coordinate` at a cost of at most
+    /// `maximumCost`, in order: the nearest point of each stretch that stays
+    /// that near. A route that comes back along a street, or ends where it
+    /// began, goes by a place more than once.
+    func passes(by coordinate: GeoCoordinate, from minimumDistance: Double = 0, within maximumCost: Double,
+                penalty: Penalty = { _, _ in 0 }) -> [RouteLinePosition] {
+        var passes: [Candidate] = []
+        // Whether the line has stayed near since the last pass's segment. A
+        // segment is furthest from a point at one of its ends, so it has if
+        // the point between two segments is near.
+        var isSamePass = false
+        for candidate in candidates(for: coordinate, from: minimumDistance, penalty: penalty) {
+            let isNear = candidate.cost <= maximumCost
+            if isNear, !isSamePass {
+                passes.append(candidate)
+            } else if isNear, let nearest = passes.last, candidate.cost < nearest.cost {
+                passes[passes.count - 1] = candidate
+            }
+            isSamePass = isNear && candidate.endOffset <= maximumCost
+        }
+        return passes.map(\.position)
+    }
+
+    /// The nearest point of one segment to a position.
+    private struct Candidate {
+        var position: RouteLinePosition
+        var cost: Double
+        /// How far the segment's end lies from the position, in metres.
+        var endOffset: Double
+    }
+
+    /// The nearest point of every segment that ends at or after
+    /// `minimumDistance`, no further back than that, in order.
+    private func candidates(for coordinate: GeoCoordinate, from minimumDistance: Double,
+                            penalty: Penalty) -> [Candidate] {
+        guard points.count >= 2 else { return [] }
         let target = plane.point(coordinate)
-        var best: (position: RouteLinePosition, cost: Double)?
+        func offset(east: Double, north: Double) -> Double {
+            ((target.east - east) * (target.east - east) + (target.north - north) * (target.north - north)).squareRoot()
+        }
+        var candidates: [Candidate] = []
         for segment in 0..<(points.count - 1) where cumulative[segment + 1] >= minimumDistance {
             let start = points[segment], end = points[segment + 1]
             let deltaEast = end.east - start.east, deltaNorth = end.north - start.north
@@ -77,18 +121,17 @@ struct RouteLine: Sendable, Equatable {
                 fraction = (minimumDistance - cumulative[segment]) / lengthSquared.squareRoot()
             }
             let footEast = start.east + deltaEast * fraction, footNorth = start.north + deltaNorth * fraction
-            let offset = ((target.east - footEast) * (target.east - footEast)
-                + (target.north - footNorth) * (target.north - footNorth)).squareRoot()
             let bearing = GeoMeasure.normalizedBearing(GeoMeasure.degrees(atan2(deltaEast, deltaNorth)))
-            let distanceAlong = cumulative[segment] + fraction * lengthSquared.squareRoot()
-            let cost = offset + penalty(bearing, distanceAlong)
-            if best == nil || cost < best!.cost {
-                best = (RouteLinePosition(segment: segment, distanceAlong: distanceAlong, offset: offset,
-                                          coordinate: plane.coordinate(east: footEast, north: footNorth),
-                                          bearing: bearing), cost)
-            }
+            let position = RouteLinePosition(segment: segment,
+                                             distanceAlong: cumulative[segment] + fraction * lengthSquared.squareRoot(),
+                                             offset: offset(east: footEast, north: footNorth),
+                                             coordinate: plane.coordinate(east: footEast, north: footNorth),
+                                             bearing: bearing)
+            candidates.append(Candidate(position: position,
+                                        cost: position.offset + penalty(bearing, position.distanceAlong),
+                                        endOffset: offset(east: end.east, north: end.north)))
         }
-        return best?.position
+        return candidates
     }
 
     /// The point `distance` metres along the line, held to its ends.

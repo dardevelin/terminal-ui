@@ -33,6 +33,16 @@ All notable changes to TerminalUI are documented here. Format based on
   street photo 32 megapixels, and `URLSessionTransport` stops reading a body
   at 64 MiB, or at the new `init(session:maximumResponseSize:)`'s limit.
   Each is several times the largest real one.
+- **A round trip no longer arrives before it begins.** Navigation matched
+  a fix to the nearest point of the whole route, so on one that ends where
+  it starts the first fix could be the destination, and arriving is final;
+  on a street gone out and back along, a walker's fix could jump to the way
+  back. Where a fix fits more than one pass of the route, within the new
+  `NavigationConfiguration.passAmbiguity` (25 m), `NavigationSession` takes
+  the first the traveller has not left behind. A start midway, a gap in the
+  fixes and a reroute find their place as before, and a trusted course still
+  tells the two directions of a street apart. A step on a street gone along
+  twice is found on its own pass too.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
