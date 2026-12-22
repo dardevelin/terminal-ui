@@ -5,7 +5,7 @@
         code is a complete program you can run with `swift run`.
 
         For the concepts behind the steps — the attribute graph, the layout
-        model, rendering — see the articles under Essentials on the
+        model, rendering — see the articles under Architecture on the
         documentation landing page.
     }
 

@@ -22,6 +22,8 @@ import TerminalUI
 final class ShadePalette {
     static let toneLevels = 64
     static let maximumTone: Float = 1.5
+    /// The level nearest a tone of 1, the surface fully lit.
+    private static let fullToneStep = Int((1 / maximumTone * Float(toneLevels - 1)).rounded())
     static let tintLevels = 16
     static let fogLevels = 16
     /// How far a highlight at the top of the tone range goes toward white.
@@ -40,10 +42,14 @@ final class ShadePalette {
     let fogLevelCount: Int
     /// Packed `0xRRGGBB`, or `unfilled`.
     private var packed: [UInt32]
-    /// Each colour's Oklab lightness, 0 to 1.
-    private var lightness: [Float]
-    /// The background's lightness: what a colour's contrast is measured from.
-    let groundLightness: Float
+    /// Each colour's place between the background and the surface fully
+    /// lit, 0 to 1: how much ink it is drawn with.
+    private var shares: [Float]
+    /// The background's Oklab lightness.
+    private let groundLightness: Float
+    /// The background's light; none where it is the terminal's own, which
+    /// is taken as the dark ground most terminals have.
+    let groundLight: Light
 
     private static let unfilled = UInt32.max
 
@@ -52,6 +58,9 @@ final class ShadePalette {
         self.background = background
         let resolvedGround = background?.nominalRGB.map { Color.oklab(red: $0.red, green: $0.green, blue: $0.blue) }
         ground = resolvedGround.map { ($0.lightness, $0.greenRed, $0.blueYellow) }
+        groundLight = background?.nominalRGB.map {
+            Light(packed: UInt32($0.red) << 16 | UInt32($0.green) << 8 | UInt32($0.blue))
+        } ?? .zero
         groundLightness = resolvedGround.map { Float($0.lightness) } ?? Self.assumedGroundLightness
         var stops: [(Double, Double, Double)] = material.colours.compactMap { colour in
             colour.nominalRGB.map {
@@ -69,7 +78,7 @@ final class ShadePalette {
         fogLevelCount = ground == nil ? 1 : Self.fogLevels
         let count = Self.toneLevels * tintLevelCount * fogLevelCount
         packed = Array(repeating: Self.unfilled, count: count)
-        lightness = Array(repeating: 0, count: count)
+        shares = Array(repeating: 0, count: count)
     }
 
     /// Oklab's lightness of mid grey.
@@ -101,19 +110,18 @@ final class ShadePalette {
         return packed[index]
     }
 
-    /// The colour's Oklab lightness, 0 to 1.
+    /// The light the colour gives off beyond the background's, less than
+    /// none where it is the darker.
     @inline(__always)
-    func lightness(at index: Int) -> Float {
-        if packed[index] == Self.unfilled { fill(index) }
-        return lightness[index]
+    func difference(at index: Int) -> Light {
+        Light(packed: packedColour(at: index)) - groundLight
     }
 
-    /// How far the colour stands out from the background, 0 (not at all)
-    /// to 1 (as far as anything can from it).
+    /// How much of the ink it could have the colour is drawn with, 0 to 1.
     @inline(__always)
-    func contrast(at index: Int) -> Float {
-        let reach = max(groundLightness, 1 - groundLightness)
-        return abs(lightness(at: index) - groundLightness) / reach
+    func inkShare(at index: Int) -> Float {
+        if packed[index] == Self.unfilled { fill(index) }
+        return shares[index]
     }
 
     /// Whether the background is the darker half of the range: what
@@ -150,7 +158,14 @@ final class ShadePalette {
         } else {
             packed[index] = 0
         }
-        lightness[index] = Float(min(1, max(0, lab.0)))
+        // The surface unlit and fully lit, in the same place along its
+        // gradient and as deep in the fog; each stands for itself.
+        let unlit = index - toneStep, lit = unlit + Self.fullToneStep
+        let light = Light(packed: packed[index])
+        shares[index] = InkShade.share(of: light,
+                                       lit: toneStep >= Self.fullToneStep ? light : Light(packed: packedColour(at: lit)),
+                                       unlit: toneStep == 0 ? light : Light(packed: packedColour(at: unlit)),
+                                       ground: groundLight)
     }
 
     private func gradient(at tint: Double) -> (Double, Double, Double) {

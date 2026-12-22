@@ -230,7 +230,7 @@
 
                 @Justification(reaction: "Not quite.") {
                     They can — the app has used `if` in bodies since
-                    chapter one. The reason is about where decisions
+                    chapter three. The reason is about where decisions
                     live, not about what compiles.
                 }
             }

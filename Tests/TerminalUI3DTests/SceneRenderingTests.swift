@@ -145,14 +145,15 @@ struct SceneRenderingTests {
 
     @Test func aRampReadsAsInkOnALightGround() {
         // A lit face is near the light ground and a shadowed one far from
-        // it: in ink, the shadow is the denser.
+        // it: in ink, the shadow is the denser. A blue is most of the way to
+        // black in light even when lit, so the ramp is the one of fine steps.
         var lit = scene(.cube(size: 2), transform: Quaternion(axis: .unitY, angle: .pi / 4).matrix,
                         materials: [Material(LightTestTheme().accent, specular: 0)])
         lit.lights = [.ambient(0.1), .directional(toward: Vector3(-1, 0, 0.2))]
-        let ramp = CharacterRamp.standard.characters
+        let ramp = CharacterRamp.detailed.characters
         func density(_ cell: Cell) -> Int { ramp.firstIndex(of: cell.character) ?? -1 }
-        let dark = draw(lit, .characterRamp().outlines(false), theme: DarkTestTheme())
-        let light = draw(lit, .characterRamp().outlines(false), theme: LightTestTheme())
+        let dark = draw(lit, .characterRamp(.detailed).outlines(false), theme: DarkTestTheme())
+        let light = draw(lit, .characterRamp(.detailed).outlines(false), theme: LightTestTheme())
         #expect(density(dark[16, 10]) > density(dark[24, 10]))
         #expect(density(light[16, 10]) < density(light[24, 10]))
     }

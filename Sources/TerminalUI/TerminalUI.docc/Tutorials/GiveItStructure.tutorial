@@ -136,9 +136,9 @@
             the five unselected tabs cost each frame?
 
             @Choice(isCorrect: true) {
-                Nothing — a ``Tab`` is declarative data, a label and a
-                content builder, and only the selected tab's content
-                enters the render graph.
+                Nothing — a ``Tab`` holds a label and its pane as a plain
+                view value, and only the selected tab's pane enters the
+                render graph.
 
                 @Justification(reaction: "Right.") {
                     Unselected panes cost nothing; switching tabs swaps
@@ -161,8 +161,8 @@
                 instant.
 
                 @Justification(reaction: "Not quite.") {
-                    Nothing is pre-measured — unselected content is not
-                    built at all until its tab is selected.
+                    Nothing is pre-measured — an unselected pane's body never
+                    runs until its tab is selected.
                 }
             }
         }

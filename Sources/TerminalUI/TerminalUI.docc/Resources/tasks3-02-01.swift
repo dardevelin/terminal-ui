@@ -82,7 +82,7 @@ struct TasksApp: TerminalAppProtocol {
             case .up: store.moveSelection(-1)
             case .down: store.moveSelection(1)
             // Enter submits a non-empty draft; with nothing typed it is
-            // free to mean "toggle" — the same state gate as q.
+            // free to mean "toggle".
             case .enter where store.draft.isEmpty: store.toggleSelected()
             default: break
             }

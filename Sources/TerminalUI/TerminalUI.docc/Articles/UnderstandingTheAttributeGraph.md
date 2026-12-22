@@ -102,9 +102,14 @@ Two methods. Parent proposes size, child responds, parent places. Three traversa
 
 ## Layout as Graph Nodes
 
-Layout results are also nodes in the attribute graph. A `Text` node's size depends on its content. A `VStack`'s size depends on children's sizes. These are graph edges.
+In SwiftUI, layout results are also nodes in the attribute graph. A `Text` node's size depends on its content. A `VStack`'s size depends on children's sizes. These are graph edges.
 
 When `Text` content changes → size node invalidated → parent layout invalidated → render position updated. Invalidation follows the graph. No full layout pass.
+
+TerminalUI differs here: a node's size is a value it keeps, not a node of its
+own. A change clears it on that node and its ancestors, and each frame drawn
+places and renders the tree from the root, reusing the sizes and the rows of
+text still kept.
 
 ## Analogs in Other Systems
 
@@ -116,4 +121,4 @@ The attribute graph is closer to:
 
 Than to React's virtual DOM or Elm's model-view-update.
 
-See [[10_chosen_architecture]] for how we adopt this approach.
+See <doc:ArchitecturalModels> for how TerminalUI adopts this approach.

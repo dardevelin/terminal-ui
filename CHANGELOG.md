@@ -6,6 +6,13 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- **`ASCIIRenderer`** draws an image in characters alone, with no colour, over
+  a dark or a light ground. Every `ImageRenderingPipeline` holds one, so under
+  `NO_COLOR` an image is a picture rather than the text `[image]`;
+  `ImageRenderingPipeline()` alone now draws half blocks and characters.
+
 ### Changed
 
 - **A text is read once, not every frame.** Its characters, their widths and
@@ -13,6 +20,11 @@ All notable changes to TerminalUI are documented here. Format based on
   widths it was last laid out at. A frame that did not change a text draws
   it from those, where measuring and drawing each wrapped it anew, and a
   resize only adds up widths.
+- **`CharacterRamp.standard` and `.detailed` are in the order of their ink**,
+  counted in JetBrains Mono: `:` was drawn as darker than `-`, and thirty-two
+  of the detailed ramp's steps went down. A cell's character is chosen by its
+  ink, not its place in the ramp, so a ramp of ASCII and block shades may be
+  given in any order.
 
 ### Fixed
 
@@ -26,6 +38,18 @@ All notable changes to TerminalUI are documented here. Format based on
   fills its row instead of leaving it short. A zero-width space is a break,
   and in `Text` a soft hyphen shows only where the row breaks at it. An
   option's dashes stay with it (`--filter`), and a path's first slash.
+- **Character and dithered braille shading is as bright as it can be, and
+  even.** Both darkened a cell twice, once by how much ink it had and again
+  by the ink's colour. Density now carries the shade, and the colour makes
+  that much ink add up to it. Over a dark ground a drawing gives off about
+  twice the light it did, and distant hills no longer drop out.
+- **Dithered braille shades in 65 levels, not nine.** Its pattern repeated in
+  every cell; it now runs across four.
+- **Images are averaged as light, and transparency is kept.** Shrinking an
+  image averaged sRGB's numbers, which darkens detail, and let a transparent
+  pixel's hidden colour into its neighbours'; `HalfBlockRenderer` drew
+  transparent pixels as opaque. What lies beneath a transparent part now shows
+  through it.
 
 ## [2.15.0] — 2026-12-22 — What it is given, it survives
 
@@ -88,7 +112,6 @@ longer asks a delegate of the session it is given.
 - **The terminal is restored once.** The exit hook left the alternate screen
   again after `willTerminate` had printed, which moves a terminal's cursor
   back over the text.
-||||||| 981d65e
 - **`swtui ctl` and `swtui record` refuse a target they cannot read.**
   `swtui ctl quit --pid 12x`, or `--pid` with nothing after it, dropped the
   flag and quit the one app running. A `--pid`, `--socket` or `--dir` without
@@ -121,7 +144,6 @@ longer asks a delegate of the session it is given.
   with a name no step has, or a script with no cases, reported 0/0 and
   success. CI's workflows now state that their token only reads, and in the
   documentation workflow only the deploying job may write.
-||||||| 981d65e
 - **A `TextArea` whose text the app replaced no longer crashes on its old
   selection.** A selection over several rows, kept in the state while the
   app cleared the text or loaded a shorter file, made the next key or paste
@@ -188,7 +210,6 @@ longer asks a delegate of the session it is given.
 - **`swtui set` refuses a value the setting cannot take,** such as
   `frame_limit abc`, which it wrote and the app then read as the default.
   `trace.frame_limit 0` removes the limit, as `frame_limit 0` does.
-||||||| 981d65e
 - **A map's opening hours survive any span, and a clock change.**
   `OpeningHours("26:00-01:00")`, whose end is before its start even a day
   on, ended the app; such hours are now ones it does not read. On the day a

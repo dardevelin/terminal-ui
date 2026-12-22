@@ -2,178 +2,178 @@
 <title>Storybook</title>
 <desc>A terminal screen recorded by TerminalUI. Bold text is drawn in a heavier weight, not a brighter colour. Box drawing, block elements, braille and the framework&apos;s marks are drawn as shapes, not from a font. It plays as an animation; where animation is off or motion is reduced, it shows its last frame.</desc>
 <style>
-@keyframes k1{0%{visibility:hidden}5.782%{visibility:visible}}
-#f1{animation:k1 43240ms step-end infinite}
-@keyframes k2{0%{visibility:hidden}6.360%{visibility:visible}}
-#f2{animation:k2 43240ms step-end infinite}
-@keyframes k3{0%{visibility:hidden}6.938%{visibility:visible}}
-#f3{animation:k3 43240ms step-end infinite}
-@keyframes k4{0%{visibility:hidden}7.516%{visibility:visible}}
-#f4{animation:k4 43240ms step-end infinite}
-@keyframes k5{0%{visibility:hidden}8.094%{visibility:visible}}
-#f5{animation:k5 43240ms step-end infinite}
-@keyframes k6{0%{visibility:hidden}8.673%{visibility:visible}}
-#f6{animation:k6 43240ms step-end infinite}
-@keyframes k7{0%{visibility:hidden}9.251%{visibility:visible}}
-#f7{animation:k7 43240ms step-end infinite}
-@keyframes k8{0%{visibility:hidden}9.829%{visibility:visible}}
-#f8{animation:k8 43240ms step-end infinite}
-@keyframes k9{0%{visibility:hidden}10.407%{visibility:visible}}
-#f9{animation:k9 43240ms step-end infinite}
-@keyframes k10{0%{visibility:hidden}15.611%{visibility:visible}}
-#f10{animation:k10 43240ms step-end infinite}
-@keyframes k11{0%{visibility:hidden}16.073%{visibility:visible}}
-#f11{animation:k11 43240ms step-end infinite}
-@keyframes k12{0%{visibility:hidden}16.536%{visibility:visible}}
-#f12{animation:k12 43240ms step-end infinite}
-@keyframes k13{0%{visibility:hidden}16.998%{visibility:visible}}
-#f13{animation:k13 43240ms step-end infinite}
-@keyframes k14{0%{visibility:hidden}17.461%{visibility:visible}}
-#f14{animation:k14 43240ms step-end infinite}
-@keyframes k15{0%{visibility:hidden}17.923%{visibility:visible}}
-#f15{animation:k15 43240ms step-end infinite}
-@keyframes k16{0%{visibility:hidden}18.386%{visibility:visible}}
-#f16{animation:k16 43240ms step-end infinite}
-@keyframes k17{0%{visibility:hidden}18.848%{visibility:visible}}
-#f17{animation:k17 43240ms step-end infinite}
-@keyframes k18{0%{visibility:hidden}19.311%{visibility:visible}}
-#f18{animation:k18 43240ms step-end infinite}
-@keyframes k19{0%{visibility:hidden}19.773%{visibility:visible}}
-#f19{animation:k19 43240ms step-end infinite}
-@keyframes k20{0%{visibility:hidden}20.236%{visibility:visible}}
-#f20{animation:k20 43240ms step-end infinite}
-@keyframes k21{0%{visibility:hidden}20.698%{visibility:visible}}
-#f21{animation:k21 43240ms step-end infinite}
-@keyframes k22{0%{visibility:hidden}21.161%{visibility:visible}}
-#f22{animation:k22 43240ms step-end infinite}
-@keyframes k23{0%{visibility:hidden}24.399%{visibility:visible}}
-#f23{animation:k23 43240ms step-end infinite}
-@keyframes k24{0%{visibility:hidden}24.977%{visibility:visible}}
-#f24{animation:k24 43240ms step-end infinite}
-@keyframes k25{0%{visibility:hidden}25.555%{visibility:visible}}
-#f25{animation:k25 43240ms step-end infinite}
-@keyframes k26{0%{visibility:hidden}26.133%{visibility:visible}}
-#f26{animation:k26 43240ms step-end infinite}
-@keyframes k27{0%{visibility:hidden}26.711%{visibility:visible}}
-#f27{animation:k27 43240ms step-end infinite}
-@keyframes k28{0%{visibility:hidden}30.065%{visibility:visible}}
-#f28{animation:k28 43240ms step-end infinite}
-@keyframes k29{0%{visibility:hidden}30.643%{visibility:visible}}
-#f29{animation:k29 43240ms step-end infinite}
-@keyframes k30{0%{visibility:hidden}31.221%{visibility:visible}}
-#f30{animation:k30 43240ms step-end infinite}
-@keyframes k31{0%{visibility:hidden}31.799%{visibility:visible}}
-#f31{animation:k31 43240ms step-end infinite}
-@keyframes k32{0%{visibility:hidden}37.003%{visibility:visible}}
-#f32{animation:k32 43240ms step-end infinite}
-@keyframes k33{0%{visibility:hidden}37.581%{visibility:visible}}
-#f33{animation:k33 43240ms step-end infinite}
-@keyframes k34{0%{visibility:hidden}38.159%{visibility:visible}}
-#f34{animation:k34 43240ms step-end infinite}
-@keyframes k35{0%{visibility:hidden}38.737%{visibility:visible}}
-#f35{animation:k35 43240ms step-end infinite}
-@keyframes k36{0%{visibility:hidden}39.315%{visibility:visible}}
-#f36{animation:k36 43240ms step-end infinite}
-@keyframes k37{0%{visibility:hidden}44.519%{visibility:visible}}
-#f37{animation:k37 43240ms step-end infinite}
-@keyframes k38{0%{visibility:hidden}45.097%{visibility:visible}}
-#f38{animation:k38 43240ms step-end infinite}
-@keyframes k39{0%{visibility:hidden}49.144%{visibility:visible}}
-#f39{animation:k39 43240ms step-end infinite}
-@keyframes k40{0%{visibility:hidden}53.770%{visibility:visible}}
-#f40{animation:k40 43240ms step-end infinite}
-@keyframes k41{0%{visibility:hidden}54.348%{visibility:visible}}
-#f41{animation:k41 43240ms step-end infinite}
-@keyframes k42{0%{visibility:hidden}54.926%{visibility:visible}}
-#f42{animation:k42 43240ms step-end infinite}
-@keyframes k43{0%{visibility:hidden}55.504%{visibility:visible}}
-#f43{animation:k43 43240ms step-end infinite}
-@keyframes k44{0%{visibility:hidden}56.082%{visibility:visible}}
-#f44{animation:k44 43240ms step-end infinite}
-@keyframes k45{0%{visibility:hidden}61.286%{visibility:visible}}
-#f45{animation:k45 43240ms step-end infinite}
-@keyframes k46{0%{visibility:hidden}65.911%{visibility:visible}}
-#f46{animation:k46 43240ms step-end infinite}
-@keyframes k47{0%{visibility:hidden}70.537%{visibility:visible}}
-#f47{animation:k47 43240ms step-end infinite}
-@keyframes k48{0%{visibility:hidden}73.312%{visibility:visible}}
-#f48{animation:k48 43240ms step-end infinite}
-@keyframes k49{0%{visibility:hidden}76.781%{visibility:visible}}
-#f49{animation:k49 43240ms step-end infinite}
-@keyframes k50{0%{visibility:hidden}80.250%{visibility:visible}}
-#f50{animation:k50 43240ms step-end infinite}
-@keyframes k51{0%{visibility:hidden}84.875%{visibility:visible}}
-#f51{animation:k51 43240ms step-end infinite}
-@keyframes k52{0%{visibility:hidden}89.500%{visibility:visible}}
-#f52{animation:k52 43240ms step-end infinite}
-@keyframes k53{0%{visibility:hidden}89.685%{visibility:visible}}
-#f53{animation:k53 43240ms step-end infinite}
-@keyframes k54{0%{visibility:hidden}89.870%{visibility:visible}}
-#f54{animation:k54 43240ms step-end infinite}
-@keyframes k55{0%{visibility:hidden}90.056%{visibility:visible}}
-#f55{animation:k55 43240ms step-end infinite}
-@keyframes k56{0%{visibility:hidden}90.241%{visibility:visible}}
-#f56{animation:k56 43240ms step-end infinite}
-@keyframes k57{0%{visibility:hidden}90.426%{visibility:visible}}
-#f57{animation:k57 43240ms step-end infinite}
-@keyframes k58{0%{visibility:hidden}90.611%{visibility:visible}}
-#f58{animation:k58 43240ms step-end infinite}
-@keyframes k59{0%{visibility:hidden}90.796%{visibility:visible}}
-#f59{animation:k59 43240ms step-end infinite}
-@keyframes k60{0%{visibility:hidden}90.981%{visibility:visible}}
-#f60{animation:k60 43240ms step-end infinite}
-@keyframes k61{0%{visibility:hidden}91.166%{visibility:visible}}
-#f61{animation:k61 43240ms step-end infinite}
-@keyframes k62{0%{visibility:hidden}91.351%{visibility:visible}}
-#f62{animation:k62 43240ms step-end infinite}
-@keyframes k63{0%{visibility:hidden}91.628%{visibility:visible}}
-#f63{animation:k63 43240ms step-end infinite}
-@keyframes k64{0%{visibility:hidden}91.813%{visibility:visible}}
-#f64{animation:k64 43240ms step-end infinite}
-@keyframes k65{0%{visibility:hidden}91.998%{visibility:visible}}
-#f65{animation:k65 43240ms step-end infinite}
-@keyframes k66{0%{visibility:hidden}92.183%{visibility:visible}}
-#f66{animation:k66 43240ms step-end infinite}
-@keyframes k67{0%{visibility:hidden}92.368%{visibility:visible}}
-#f67{animation:k67 43240ms step-end infinite}
-@keyframes k68{0%{visibility:hidden}92.553%{visibility:visible}}
-#f68{animation:k68 43240ms step-end infinite}
-@keyframes k69{0%{visibility:hidden}92.738%{visibility:visible}}
-#f69{animation:k69 43240ms step-end infinite}
-@keyframes k70{0%{visibility:hidden}92.923%{visibility:visible}}
-#f70{animation:k70 43240ms step-end infinite}
-@keyframes k71{0%{visibility:hidden}93.108%{visibility:visible}}
-#f71{animation:k71 43240ms step-end infinite}
-@keyframes k72{0%{visibility:hidden}93.663%{visibility:visible}}
-#f72{animation:k72 43240ms step-end infinite}
-@keyframes k73{0%{visibility:hidden}93.848%{visibility:visible}}
-#f73{animation:k73 43240ms step-end infinite}
-@keyframes k74{0%{visibility:hidden}94.126%{visibility:visible}}
-#f74{animation:k74 43240ms step-end infinite}
-@keyframes k75{0%{visibility:hidden}94.311%{visibility:visible}}
-#f75{animation:k75 43240ms step-end infinite}
-@keyframes k76{0%{visibility:hidden}94.496%{visibility:visible}}
-#f76{animation:k76 43240ms step-end infinite}
-@keyframes k77{0%{visibility:hidden}94.681%{visibility:visible}}
-#f77{animation:k77 43240ms step-end infinite}
-@keyframes k78{0%{visibility:hidden}94.866%{visibility:visible}}
-#f78{animation:k78 43240ms step-end infinite}
-@keyframes k79{0%{visibility:hidden}95.051%{visibility:visible}}
-#f79{animation:k79 43240ms step-end infinite}
-@keyframes k80{0%{visibility:hidden}95.236%{visibility:visible}}
-#f80{animation:k80 43240ms step-end infinite}
-@keyframes k81{0%{visibility:hidden}95.421%{visibility:visible}}
-#f81{animation:k81 43240ms step-end infinite}
-@keyframes k82{0%{visibility:hidden}95.606%{visibility:visible}}
-#f82{animation:k82 43240ms step-end infinite}
-@keyframes k83{0%{visibility:hidden}95.791%{visibility:visible}}
-#f83{animation:k83 43240ms step-end infinite}
-@keyframes k84{0%{visibility:hidden}95.976%{visibility:visible}}
-#f84{animation:k84 43240ms step-end infinite}
-@keyframes k85{0%{visibility:hidden}96.161%{visibility:visible}}
-#f85{animation:k85 43240ms step-end infinite}
-@keyframes k86{0%{visibility:hidden}96.438%{visibility:visible}}
-#f86{animation:k86 43240ms step-end infinite}
+@keyframes k1{0%{visibility:hidden}5.787%{visibility:visible}}
+#f1{animation:k1 43200ms step-end infinite}
+@keyframes k2{0%{visibility:hidden}6.366%{visibility:visible}}
+#f2{animation:k2 43200ms step-end infinite}
+@keyframes k3{0%{visibility:hidden}6.944%{visibility:visible}}
+#f3{animation:k3 43200ms step-end infinite}
+@keyframes k4{0%{visibility:hidden}7.523%{visibility:visible}}
+#f4{animation:k4 43200ms step-end infinite}
+@keyframes k5{0%{visibility:hidden}8.102%{visibility:visible}}
+#f5{animation:k5 43200ms step-end infinite}
+@keyframes k6{0%{visibility:hidden}8.681%{visibility:visible}}
+#f6{animation:k6 43200ms step-end infinite}
+@keyframes k7{0%{visibility:hidden}9.259%{visibility:visible}}
+#f7{animation:k7 43200ms step-end infinite}
+@keyframes k8{0%{visibility:hidden}9.838%{visibility:visible}}
+#f8{animation:k8 43200ms step-end infinite}
+@keyframes k9{0%{visibility:hidden}10.417%{visibility:visible}}
+#f9{animation:k9 43200ms step-end infinite}
+@keyframes k10{0%{visibility:hidden}15.625%{visibility:visible}}
+#f10{animation:k10 43200ms step-end infinite}
+@keyframes k11{0%{visibility:hidden}16.088%{visibility:visible}}
+#f11{animation:k11 43200ms step-end infinite}
+@keyframes k12{0%{visibility:hidden}16.551%{visibility:visible}}
+#f12{animation:k12 43200ms step-end infinite}
+@keyframes k13{0%{visibility:hidden}17.014%{visibility:visible}}
+#f13{animation:k13 43200ms step-end infinite}
+@keyframes k14{0%{visibility:hidden}17.477%{visibility:visible}}
+#f14{animation:k14 43200ms step-end infinite}
+@keyframes k15{0%{visibility:hidden}17.940%{visibility:visible}}
+#f15{animation:k15 43200ms step-end infinite}
+@keyframes k16{0%{visibility:hidden}18.403%{visibility:visible}}
+#f16{animation:k16 43200ms step-end infinite}
+@keyframes k17{0%{visibility:hidden}18.866%{visibility:visible}}
+#f17{animation:k17 43200ms step-end infinite}
+@keyframes k18{0%{visibility:hidden}19.329%{visibility:visible}}
+#f18{animation:k18 43200ms step-end infinite}
+@keyframes k19{0%{visibility:hidden}19.792%{visibility:visible}}
+#f19{animation:k19 43200ms step-end infinite}
+@keyframes k20{0%{visibility:hidden}20.255%{visibility:visible}}
+#f20{animation:k20 43200ms step-end infinite}
+@keyframes k21{0%{visibility:hidden}20.718%{visibility:visible}}
+#f21{animation:k21 43200ms step-end infinite}
+@keyframes k22{0%{visibility:hidden}21.181%{visibility:visible}}
+#f22{animation:k22 43200ms step-end infinite}
+@keyframes k23{0%{visibility:hidden}24.421%{visibility:visible}}
+#f23{animation:k23 43200ms step-end infinite}
+@keyframes k24{0%{visibility:hidden}25.000%{visibility:visible}}
+#f24{animation:k24 43200ms step-end infinite}
+@keyframes k25{0%{visibility:hidden}25.579%{visibility:visible}}
+#f25{animation:k25 43200ms step-end infinite}
+@keyframes k26{0%{visibility:hidden}26.157%{visibility:visible}}
+#f26{animation:k26 43200ms step-end infinite}
+@keyframes k27{0%{visibility:hidden}26.736%{visibility:visible}}
+#f27{animation:k27 43200ms step-end infinite}
+@keyframes k28{0%{visibility:hidden}30.093%{visibility:visible}}
+#f28{animation:k28 43200ms step-end infinite}
+@keyframes k29{0%{visibility:hidden}30.671%{visibility:visible}}
+#f29{animation:k29 43200ms step-end infinite}
+@keyframes k30{0%{visibility:hidden}31.250%{visibility:visible}}
+#f30{animation:k30 43200ms step-end infinite}
+@keyframes k31{0%{visibility:hidden}31.829%{visibility:visible}}
+#f31{animation:k31 43200ms step-end infinite}
+@keyframes k32{0%{visibility:hidden}37.037%{visibility:visible}}
+#f32{animation:k32 43200ms step-end infinite}
+@keyframes k33{0%{visibility:hidden}37.616%{visibility:visible}}
+#f33{animation:k33 43200ms step-end infinite}
+@keyframes k34{0%{visibility:hidden}38.194%{visibility:visible}}
+#f34{animation:k34 43200ms step-end infinite}
+@keyframes k35{0%{visibility:hidden}38.773%{visibility:visible}}
+#f35{animation:k35 43200ms step-end infinite}
+@keyframes k36{0%{visibility:hidden}39.352%{visibility:visible}}
+#f36{animation:k36 43200ms step-end infinite}
+@keyframes k37{0%{visibility:hidden}44.560%{visibility:visible}}
+#f37{animation:k37 43200ms step-end infinite}
+@keyframes k38{0%{visibility:hidden}45.139%{visibility:visible}}
+#f38{animation:k38 43200ms step-end infinite}
+@keyframes k39{0%{visibility:hidden}49.190%{visibility:visible}}
+#f39{animation:k39 43200ms step-end infinite}
+@keyframes k40{0%{visibility:hidden}53.819%{visibility:visible}}
+#f40{animation:k40 43200ms step-end infinite}
+@keyframes k41{0%{visibility:hidden}54.398%{visibility:visible}}
+#f41{animation:k41 43200ms step-end infinite}
+@keyframes k42{0%{visibility:hidden}54.977%{visibility:visible}}
+#f42{animation:k42 43200ms step-end infinite}
+@keyframes k43{0%{visibility:hidden}55.556%{visibility:visible}}
+#f43{animation:k43 43200ms step-end infinite}
+@keyframes k44{0%{visibility:hidden}56.134%{visibility:visible}}
+#f44{animation:k44 43200ms step-end infinite}
+@keyframes k45{0%{visibility:hidden}61.343%{visibility:visible}}
+#f45{animation:k45 43200ms step-end infinite}
+@keyframes k46{0%{visibility:hidden}65.972%{visibility:visible}}
+#f46{animation:k46 43200ms step-end infinite}
+@keyframes k47{0%{visibility:hidden}70.602%{visibility:visible}}
+#f47{animation:k47 43200ms step-end infinite}
+@keyframes k48{0%{visibility:hidden}73.380%{visibility:visible}}
+#f48{animation:k48 43200ms step-end infinite}
+@keyframes k49{0%{visibility:hidden}76.852%{visibility:visible}}
+#f49{animation:k49 43200ms step-end infinite}
+@keyframes k50{0%{visibility:hidden}80.324%{visibility:visible}}
+#f50{animation:k50 43200ms step-end infinite}
+@keyframes k51{0%{visibility:hidden}84.954%{visibility:visible}}
+#f51{animation:k51 43200ms step-end infinite}
+@keyframes k52{0%{visibility:hidden}89.583%{visibility:visible}}
+#f52{animation:k52 43200ms step-end infinite}
+@keyframes k53{0%{visibility:hidden}89.769%{visibility:visible}}
+#f53{animation:k53 43200ms step-end infinite}
+@keyframes k54{0%{visibility:hidden}89.954%{visibility:visible}}
+#f54{animation:k54 43200ms step-end infinite}
+@keyframes k55{0%{visibility:hidden}90.139%{visibility:visible}}
+#f55{animation:k55 43200ms step-end infinite}
+@keyframes k56{0%{visibility:hidden}90.324%{visibility:visible}}
+#f56{animation:k56 43200ms step-end infinite}
+@keyframes k57{0%{visibility:hidden}90.602%{visibility:visible}}
+#f57{animation:k57 43200ms step-end infinite}
+@keyframes k58{0%{visibility:hidden}90.787%{visibility:visible}}
+#f58{animation:k58 43200ms step-end infinite}
+@keyframes k59{0%{visibility:hidden}90.972%{visibility:visible}}
+#f59{animation:k59 43200ms step-end infinite}
+@keyframes k60{0%{visibility:hidden}91.157%{visibility:visible}}
+#f60{animation:k60 43200ms step-end infinite}
+@keyframes k61{0%{visibility:hidden}91.343%{visibility:visible}}
+#f61{animation:k61 43200ms step-end infinite}
+@keyframes k62{0%{visibility:hidden}91.528%{visibility:visible}}
+#f62{animation:k62 43200ms step-end infinite}
+@keyframes k63{0%{visibility:hidden}91.713%{visibility:visible}}
+#f63{animation:k63 43200ms step-end infinite}
+@keyframes k64{0%{visibility:hidden}91.898%{visibility:visible}}
+#f64{animation:k64 43200ms step-end infinite}
+@keyframes k65{0%{visibility:hidden}92.083%{visibility:visible}}
+#f65{animation:k65 43200ms step-end infinite}
+@keyframes k66{0%{visibility:hidden}92.269%{visibility:visible}}
+#f66{animation:k66 43200ms step-end infinite}
+@keyframes k67{0%{visibility:hidden}92.454%{visibility:visible}}
+#f67{animation:k67 43200ms step-end infinite}
+@keyframes k68{0%{visibility:hidden}92.639%{visibility:visible}}
+#f68{animation:k68 43200ms step-end infinite}
+@keyframes k69{0%{visibility:hidden}92.824%{visibility:visible}}
+#f69{animation:k69 43200ms step-end infinite}
+@keyframes k70{0%{visibility:hidden}93.009%{visibility:visible}}
+#f70{animation:k70 43200ms step-end infinite}
+@keyframes k71{0%{visibility:hidden}93.287%{visibility:visible}}
+#f71{animation:k71 43200ms step-end infinite}
+@keyframes k72{0%{visibility:hidden}93.843%{visibility:visible}}
+#f72{animation:k72 43200ms step-end infinite}
+@keyframes k73{0%{visibility:hidden}94.028%{visibility:visible}}
+#f73{animation:k73 43200ms step-end infinite}
+@keyframes k74{0%{visibility:hidden}94.213%{visibility:visible}}
+#f74{animation:k74 43200ms step-end infinite}
+@keyframes k75{0%{visibility:hidden}94.398%{visibility:visible}}
+#f75{animation:k75 43200ms step-end infinite}
+@keyframes k76{0%{visibility:hidden}94.583%{visibility:visible}}
+#f76{animation:k76 43200ms step-end infinite}
+@keyframes k77{0%{visibility:hidden}94.769%{visibility:visible}}
+#f77{animation:k77 43200ms step-end infinite}
+@keyframes k78{0%{visibility:hidden}94.954%{visibility:visible}}
+#f78{animation:k78 43200ms step-end infinite}
+@keyframes k79{0%{visibility:hidden}95.231%{visibility:visible}}
+#f79{animation:k79 43200ms step-end infinite}
+@keyframes k80{0%{visibility:hidden}95.417%{visibility:visible}}
+#f80{animation:k80 43200ms step-end infinite}
+@keyframes k81{0%{visibility:hidden}95.602%{visibility:visible}}
+#f81{animation:k81 43200ms step-end infinite}
+@keyframes k82{0%{visibility:hidden}95.787%{visibility:visible}}
+#f82{animation:k82 43200ms step-end infinite}
+@keyframes k83{0%{visibility:hidden}95.972%{visibility:visible}}
+#f83{animation:k83 43200ms step-end infinite}
+@keyframes k84{0%{visibility:hidden}96.157%{visibility:visible}}
+#f84{animation:k84 43200ms step-end infinite}
+@keyframes k85{0%{visibility:hidden}96.343%{visibility:visible}}
+#f85{animation:k85 43200ms step-end infinite}
+@keyframes k86{0%{visibility:hidden}96.528%{visibility:visible}}
+#f86{animation:k86 43200ms step-end infinite}
 @media (prefers-reduced-motion: reduce){g{animation:none!important}}
 </style>
 <defs>
@@ -4702,7 +4702,7 @@
 <text x="30" y="14" textLength="63" lengthAdjust="spacing" fill="#cdd6f4">ForEach</text>
 <text x="372" y="14" textLength="36" lengthAdjust="spacing" fill="#94e2d5">Text</text>
 <text x="408" y="14" textLength="9" lengthAdjust="spacing" fill="#cdd6f4">(</text>
-<text x="417" y="14" textLength="189" lengthAdjust="spacing" fill="#f38ba8">&quot;ticks once a second:</text>
+<text x="417" y="14" textLength="207" lengthAdjust="spacing" fill="#f38ba8">&quot;ticks once a second: \</text>
 <use href="#u2502" x="255" y="0" width="9" height="18" fill="#585b70"/>
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="282" y="0" width="9" height="18" fill="#cdd6f4"/>
@@ -4710,8 +4710,8 @@
 </g>
 <g id="r485">
 <text x="30" y="14" textLength="63" lengthAdjust="spacing" fill="#cdd6f4">AnyView</text>
-<text x="300" y="14" textLength="513" lengthAdjust="spacing" fill="#f38ba8">\(Int(context.date.timeIntervalSinceReferenceDate) % 60)&quot;</text>
-<text x="813" y="14" textLength="9" lengthAdjust="spacing" fill="#cdd6f4">)</text>
+<text x="300" y="14" textLength="504" lengthAdjust="spacing" fill="#f38ba8">(Int(context.date.timeIntervalSinceReferenceDate) % 60)&quot;</text>
+<text x="804" y="14" textLength="9" lengthAdjust="spacing" fill="#cdd6f4">)</text>
 <use href="#u2502" x="255" y="0" width="9" height="18" fill="#585b70"/>
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="282" y="0" width="9" height="18" fill="#cdd6f4"/>
@@ -4746,14 +4746,14 @@
 </g>
 <g id="r489">
 <text x="30" y="14" textLength="72" lengthAdjust="spacing" fill="#cdd6f4">TextArea</text>
-<text x="300" y="14" textLength="234" lengthAdjust="spacing" fill="#94e2d5">[                        ]</text>
+<text x="300" y="14" textLength="234" lengthAdjust="spacing" fill="#94e2d5">[======================  ]</text>
 <use href="#u25BC" x="255" y="0" width="9" height="18" fill="#94e2d5"/>
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="282" y="0" width="9" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="867" y="0" width="9" height="18" fill="#cdd6f4"/>
 </g>
 <g id="r490">
-<text x="300" y="14" textLength="207" lengthAdjust="spacing" fill="#585b70">ticks once a second: 36</text>
+<text x="300" y="14" textLength="207" lengthAdjust="spacing" fill="#585b70">ticks once a second: 49</text>
 <use href="#u2500" x="12" y="0" width="252" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="282" y="0" width="9" height="18" fill="#cdd6f4"/>
@@ -11958,13 +11958,13 @@
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 </g>
 <g id="r1282">
-<text x="282" y="14" textLength="513" lengthAdjust="spacing" fill="#585b70">Large text rendered as dot-matrix LED panels, or as solid</text>
+<text x="282" y="14" textLength="567" lengthAdjust="spacing" fill="#585b70">Large text rendered as dot-matrix LED panels, or as solid half-</text>
 <use href="#u2500" x="12" y="0" width="252" height="18" fill="#cdd6f4"/>
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 </g>
 <g id="r1283">
 <text x="30" y="14" textLength="135" lengthAdjust="spacing" fill="#cdd6f4">DisclosureGroup</text>
-<text x="282" y="14" textLength="207" lengthAdjust="spacing" fill="#585b70">half-block letterforms.</text>
+<text x="282" y="14" textLength="162" lengthAdjust="spacing" fill="#585b70">block letterforms.</text>
 <use href="#u25B2" x="255" y="0" width="9" height="18" fill="#94e2d5"/>
 <use href="#u2502" x="264" y="0" width="9" height="18" fill="#cdd6f4"/>
 </g>

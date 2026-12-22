@@ -6,7 +6,16 @@ Images for TerminalUI: decode a file to pixels, and draw the pixels in cells.
 
 TerminalUIIO is opt-in, so an app without pictures never builds image code.
 An image is an ``ImageBuffer`` of straight RGBA; a renderer such as
-``HalfBlockRenderer`` draws one into a `CellBuffer`, two pixels to a cell.
+``HalfBlockRenderer`` draws one into a `CellBuffer`, two pixels to a cell, or
+``ASCIIRenderer`` in characters alone. An ``ImageRenderingPipeline`` picks by
+what the terminal can show:
+
+```swift
+ImageRenderingPipeline().render(image, in: rect, into: &buffer)
+```
+
+Pixels are averaged as light and by their alpha, and what lies beneath a
+transparent part shows through it.
 
 ## Decoding images
 
@@ -65,6 +74,7 @@ expand past a bound.
 
 - ``ImageRenderer``
 - ``HalfBlockRenderer``
+- ``ASCIIRenderer``
 - ``ImageRenderingPipeline``
 - ``ImageRenderStrategy``
 

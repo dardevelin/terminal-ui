@@ -115,8 +115,8 @@ It does not start one.
 
 ## Different defaults
 
-Each default below is a decision, not an omission. Where SwiftUI's default
-is the one you want, say so: every one of these takes an argument.
+Each default below is a decision, not an omission. Where an argument gives
+you SwiftUI's default instead, its section says which.
 
 ### Alignment starts at the top-left corner
 
@@ -279,7 +279,8 @@ An action is `@Sendable`, so it reaches the model through a reference it
 can carry, as the tutorial's `store` does, not through the view.
 
 Return activates the `.default` action, Escape the `.cancel` one, and a
-`.destructive` action is never focused first.
+`.destructive` action is not focused first unless the alert has no other
+kind.
 
 ## Not here yet
 

@@ -489,20 +489,19 @@ package final class SceneRenderer {
 
     private func resolveRamp(_ ramp: CharacterRamp, columns: Int, rows: Int, outlines: Bool,
                              into context: GraphicsContext) {
-        let characters = ramp.characters
         context.drawCells(columns: columns, rows: rows) { column, row in
             let summary = summarise(column: column * Grid.columnsPerCell, row: row * Grid.rowsPerCell,
                                     columns: Grid.columnsPerCell, rows: Grid.rowsPerCell)
             guard summary.covered > 0 else { return nil }
-            return rampCell(summary, characters: characters, outlines: outlines)
+            return rampCell(summary, ramp: ramp, outlines: outlines)
         }
     }
 
     /// A cell as the ramp style draws it: an edge character where an edge
-    /// crosses it, otherwise a ramp character by how far its shade stands
-    /// out from the ground and how much of it the shape covers.
+    /// crosses it, otherwise a ramp character with ink for its shade and how
+    /// much of it the shape covers, in the colour that makes up the rest.
     @inline(__always)
-    private func rampCell(_ summary: BlockSummary, characters: [Character], outlines: Bool) -> CanvasCell? {
+    private func rampCell(_ summary: BlockSummary, ramp: CharacterRamp, outlines: Bool) -> CanvasCell? {
         let palette = palettes[summary.material]
         if outlines, summary.edgeCount >= Self.edgeSamplesPerCell {
             let edgeTone = palette.groundIsDark ? summary.tone + Self.edgeToneLift : summary.tone * Self.edgeToneDrop
@@ -511,11 +510,17 @@ package final class SceneRenderer {
         }
         let index = palette.index(tone: summary.tone, tint: summary.tint, fog: summary.fog)
         let coverage = Float(summary.covered) / Float(Grid.samplesPerCell)
-        var level = Int((palette.contrast(at: index) * coverage * Float(characters.count - 1)).rounded())
-        if summary.covered >= Self.edgeSamplesPerCell { level = max(1, level) }
-        guard level > 0 else { return nil }
-        return CanvasCell(characters[min(level, characters.count - 1)], foreground: palette.colour(at: index))
+        let share = palette.inkShare(at: index) * coverage
+        guard summary.covered >= Self.edgeSamplesPerCell || share >= Self.grazedShare else { return nil }
+        let step = ramp.step(forShare: share)
+        return CanvasCell(step.character,
+                          foreground: InkShade.ink(difference: palette.difference(at: index) * coverage,
+                                                   coverage: step.ink / ramp.fullestInk, ground: palette.groundLight))
     }
+
+    /// The share of a full cell's ink below which a cell the shape only
+    /// grazes is left bare.
+    private static let grazedShare: Float = 0.05
 
     /// How far a hybrid cell's fill is mixed toward the ground: a dim
     /// version of the shade, so the character over it in the full shade
@@ -531,8 +536,6 @@ package final class SceneRenderer {
 
     private func resolveHybrid(_ ramp: CharacterRamp, columns: Int, rows: Int, outlines: Bool,
                                into context: GraphicsContext) {
-        let characters = ramp.characters
-        let steps = Float(characters.count - 1)
         context.drawCells(columns: columns, rows: rows) { column, row in
             let summary = summarise(column: column * Grid.columnsPerCell, row: row * Grid.rowsPerCell,
                                     columns: Grid.columnsPerCell, rows: Grid.rowsPerCell)
@@ -540,7 +543,7 @@ package final class SceneRenderer {
             // Where the shape's edge leaves much of the cell bare, a fill
             // would square the outline off: the character alone draws it.
             guard summary.covered >= Self.fillCoverage else {
-                return rampCell(summary, characters: characters, outlines: outlines)
+                return rampCell(summary, ramp: ramp, outlines: outlines)
             }
             let palette = palettes[summary.material]
             let fill: Color
@@ -558,9 +561,8 @@ package final class SceneRenderer {
                 let edge = palette.colour(at: palette.index(tone: edgeTone, tint: summary.tint, fog: summary.fog))
                 return CanvasCell(Self.edgeGlyph(summary), foreground: edge, background: fill)
             }
-            let level = max(1, Int((palette.contrast(at: index) * steps).rounded()))
-            return CanvasCell(characters[min(level, characters.count - 1)], foreground: palette.colour(at: index),
-                              background: fill)
+            return CanvasCell(ramp.step(forShare: palette.inkShare(at: index)).character,
+                              foreground: palette.colour(at: index), background: fill)
         }
     }
 
@@ -700,11 +702,31 @@ package final class SceneRenderer {
         }
     }
 
-    /// Thresholds for ordered dithering over a cell's 2 × 4 dots: the first
-    /// two columns of Bayer's 4 × 4 matrix, in sixteenths ("An optimum
+    /// Ordered dithering's thresholds: Bayer's 8 × 8 matrix ("An optimum
     /// method for two-level rendition of continuous-tone pictures", ICC
-    /// 1973), indexed `row * 2 + column`.
-    private static let ditherThresholds: [Float] = [0, 8, 12, 4, 3, 11, 15, 7].map { ($0 + 0.5) / 16 }
+    /// 1973), across four cells and down two. A matrix the size of a cell
+    /// would repeat in every one, nine levels in all; this has 65.
+    enum Dither {
+        static let side = 8
+        /// Indexed `row * side + column`, 0 to 1. A cell of the matrix is
+        /// the bits of `column ^ row` and `row` interleaved, lowest first.
+        static let thresholds: [Float] = (0..<side * side).map { index in
+            let column = index % side, row = index / side
+            var rank = 0
+            var bit = side / 2
+            var weight = 1
+            while bit > 0 {
+                if (column ^ row) & bit != 0 { rank += 2 * weight }
+                if row & bit != 0 { rank += weight }
+                bit /= 2
+                weight *= 4
+            }
+            return (Float(rank) + 0.5) / Float(side * side)
+        }
+    }
+    /// A cell's ink is never taken as less than this, a dot of its eight at
+    /// the lowest threshold: an unlit cell's outline has none to divide by.
+    private static let leastInk = 0.5 / Float(Dither.side * Dither.side)
     /// The bit each dot sets in a braille pattern, indexed `row * 2 +
     /// column`: dots 1 4 / 2 5 / 3 6 / 7 8 (Unicode, U+2800 block).
     private static let brailleBits: [UInt32] = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80]
@@ -722,9 +744,14 @@ package final class SceneRenderer {
             guard summary.covered > 0 else { return nil }
             let palette = palettes[summary.material]
             var pattern: UInt32 = 0
+            // What the dithered samples add up to.
+            var difference = Light.zero
+            var ink: Float = 0
             for dotRow in 0..<Grid.rowsPerCell {
                 for dotColumn in 0..<Grid.columnsPerCell {
-                    let index = (row * Grid.rowsPerCell + dotRow) * width + column * Grid.columnsPerCell + dotColumn
+                    let sampleRow = row * Grid.rowsPerCell + dotRow
+                    let sampleColumn = column * Grid.columnsPerCell + dotColumn
+                    let index = sampleRow * width + sampleColumn
                     let material = materials[index]
                     guard material != SceneRasterizer.uncovered else { continue }
                     let dot = dotRow * Grid.columnsPerCell + dotColumn
@@ -735,19 +762,27 @@ package final class SceneRenderer {
                     case .edges:
                         lit = flags[index] != 0
                     case .dithered:
-                        if outlines, flags[index] != 0 {
-                            lit = true
-                        } else {
-                            let samplePalette = palettes[Int(material)]
-                            let sampleIndex = samplePalette.index(tone: tonePointer[index],
-                                                                  tint: tintPointer[index], fog: fogPointer[index])
-                            lit = samplePalette.contrast(at: sampleIndex) > Self.ditherThresholds[dot]
-                        }
+                        let samplePalette = palettes[Int(material)]
+                        let shade = samplePalette.index(tone: tonePointer[index], tint: tintPointer[index],
+                                                        fog: fogPointer[index])
+                        let share = samplePalette.inkShare(at: shade)
+                        difference += samplePalette.difference(at: shade)
+                        ink += share
+                        let threshold = Dither.thresholds[sampleRow % Dither.side * Dither.side
+                                                          + sampleColumn % Dither.side]
+                        lit = share > threshold || (outlines && flags[index] != 0)
                     }
                     if lit { pattern |= Self.brailleBits[dot] }
                 }
             }
             guard pattern != 0, let scalar = Unicode.Scalar(Self.brailleBase + pattern) else { return nil }
+            if fill == .dithered {
+                // The density is the shade's; the dots are in the surface's
+                // light, which that density of them brings down to it.
+                return CanvasCell(Character(scalar),
+                                  foreground: InkShade.ink(difference: difference, coverage: max(ink, Self.leastInk),
+                                                           ground: palette.groundLight))
+            }
             var shade = summary.tone
             if fill == .edges {
                 // A line a dot thin reads only in a strong colour: bright
