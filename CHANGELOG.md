@@ -6,6 +6,16 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `TextArea` whose text the app replaced no longer crashes on its old
+  selection.** A selection over several rows, kept in the state while the
+  app cleared the text or loaded a shorter file, made the next key or paste
+  that replaced it index past the last line. The cursor and the selection
+  are now both brought into the text wherever they are read against it:
+  drawing, keys, paste, undo and redo. What is left of a selection is still
+  selected, and a position below the last line is the end of the text.
+
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
 A minor release over 2.13.0, and a release of the project's own tooling:

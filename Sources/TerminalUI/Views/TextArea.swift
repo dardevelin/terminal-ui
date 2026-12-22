@@ -77,6 +77,19 @@ public struct TextAreaState: Equatable, Sendable {
         // undoStack intentionally excluded — equality compares the
         // visible editor state, not the history depth.
     }
+
+    /// This state with its cursor and selection brought into `lines`. The app
+    /// may have replaced the text since they were set, so whatever reads them
+    /// against the text reads them from here.
+    func fitted(to lines: [String]) -> TextAreaState {
+        var fitted = self
+        fitted.cursor = TextArea.clampCursor(cursor, lines: lines)
+        fitted.selection = selection.map {
+            TextAreaSelection(start: TextArea.clampCursor($0.start, lines: lines),
+                              end: TextArea.clampCursor($0.end, lines: lines))
+        }
+        return fitted
+    }
 }
 
 /// Row/column position within a TextArea document.
@@ -185,7 +198,8 @@ public enum TextAreaArrowMode: Sendable, Equatable {
 public struct TextArea: TerminalView {
     /// The document, joined with `\n`. Every edit writes back through this
     /// binding, so external mutation (load a file, apply a patch) is just a
-    /// set — the editor re-clamps its cursor to the new content.
+    /// set — the editor brings its cursor and selection back into the new
+    /// content.
     public let text: Binding<String>
     /// Cursor, scroll, selection, and undo state — see ``TextAreaState``:
     /// the binding the editor was given, or its own state when it was given
@@ -354,7 +368,10 @@ public struct TextArea: TerminalView {
         let content = text.get()
         let editorState = state.get()
         let lines = TextLines.split(content)
-        let cursor = Self.clampCursor(editorState.cursor, lines: lines)
+        // Drawn from the fitted state, which is not written back: an app that
+        // swaps documents and back finds the cursor where it was.
+        let fitted = editorState.fitted(to: lines)
+        let cursor = fitted.cursor
         let wrapWidth = effectiveWrapWidth(containerWidth: containerWidth, totalLines: lines.count)
         // when arrow mode is `.display`, scroll is
         // display-row-keyed so wrapped chunks of an earlier line
@@ -406,7 +423,7 @@ public struct TextArea: TerminalView {
         let rows = TextAreaRows(
             lines: lines,
             cursor: cursor,
-            selection: editorState.selection,
+            selection: fitted.selection,
             firstLine: first.line,
             rowsHiddenAbove: first.row,
             visibleHeight: visibleHeight,
@@ -483,9 +500,9 @@ public struct TextArea: TerminalView {
             .replacingOccurrences(of: "\r", with: "\n")
         let segments = normalised.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 
-        var editorState = state.get()
         var lines = TextLines.split(text.get())
-        var cursor = clampCursor(editorState.cursor, lines: lines)
+        var editorState = state.get().fitted(to: lines)
+        var cursor = editorState.cursor
 
         // Snapshot pre-paste state for undo. Pastes are atomic edits —
         // a single Ctrl+Z reverts the whole inserted block.
@@ -549,7 +566,7 @@ public struct TextArea: TerminalView {
     static func applyUndo(text: Binding<String>,
                           state: Binding<TextAreaState>,
                           visibleHeight: Int) {
-        var editorState = state.get()
+        var editorState = state.get().fitted(to: TextLines.split(text.get()))
         let now = TextAreaSnapshot(
             text: text.get(),
             cursor: editorState.cursor,
@@ -571,7 +588,7 @@ public struct TextArea: TerminalView {
     static func applyRedo(text: Binding<String>,
                           state: Binding<TextAreaState>,
                           visibleHeight: Int) {
-        var editorState = state.get()
+        var editorState = state.get().fitted(to: TextLines.split(text.get()))
         let now = TextAreaSnapshot(
             text: text.get(),
             cursor: editorState.cursor,
@@ -589,12 +606,16 @@ public struct TextArea: TerminalView {
         state.set(editorState)
     }
 
-    // MARK: - Line Splitting
-
     // MARK: - Cursor Clamping
 
+    /// The nearest position in `lines`. Below the last line that is the end
+    /// of the text, not the same column of the last line: a selection wholly
+    /// past the end would otherwise take characters nobody selected.
     static func clampCursor(_ cursor: TextAreaCursor, lines: [String]) -> TextAreaCursor {
-        let row = max(0, min(cursor.row, lines.count - 1))
+        guard cursor.row < lines.count else {
+            return TextAreaCursor(row: lines.count - 1, col: lines[lines.count - 1].count)
+        }
+        let row = max(0, cursor.row)
         let col = max(0, min(cursor.col, lines[row].count))
         return TextAreaCursor(row: row, col: col)
     }
@@ -941,10 +962,10 @@ public struct TextArea: TerminalView {
         wrapWidth: Int = 0,
         textEditing: TextEditingContext = EnvironmentValues().textEditing
     ) -> KeyEventResult {
-        var editorState = state.get()
         let content = text.get()
         var lines = TextLines.split(content)
-        var cursor = clampCursor(editorState.cursor, lines: lines)
+        var editorState = state.get().fitted(to: lines)
+        var cursor = editorState.cursor
         let hasShift = event.modifiers.contains(.shift)
 
         // Capture anchor for selection before any movement
