@@ -27,7 +27,8 @@ struct PlaceMatcher: Sendable {
             var distance = 0.0
             if let centre {
                 let point = WebMercator.project(places[index].coordinate)
-                distance = (point.x - centre.x) * (point.x - centre.x) + (point.y - centre.y) * (point.y - centre.y)
+                let deltaX = WebMercator.shortestDeltaX(from: centre.x, to: point.x), deltaY = point.y - centre.y
+                distance = deltaX * deltaX + deltaY * deltaY
             }
             ranked.append((rank, distance, index))
         }

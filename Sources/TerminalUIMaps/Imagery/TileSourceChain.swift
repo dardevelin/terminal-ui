@@ -45,10 +45,7 @@ actor TileSourceChain: MapTileSource {
         }
         let deepest = infos.map(\.zoomRange.upperBound).max() ?? first.zoomRange.upperBound
         let shallowest = infos.map(\.zoomRange.lowerBound).min() ?? first.zoomRange.lowerBound
-        let bounds = infos.dropFirst().reduce(first.bounds) { union, info in
-            GeoRect(south: min(union.south, info.bounds.south), west: min(union.west, info.bounds.west),
-                    north: max(union.north, info.bounds.north), east: max(union.east, info.bounds.east))
-        }
+        let bounds = infos.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
         return TileSourceInfo(name: name ?? infos.map(\.name).joined(separator: " + "),
                               attribution: infos.map(\.attribution).joined(separator: " · "),
                               zoomRange: shallowest...deepest, bounds: bounds)

@@ -65,13 +65,15 @@ public struct NominatimSearch: PlaceSearch {
     }
 
     /// `/search?q=…&format=jsonv2`, with the region as a `viewbox` to prefer
-    /// (left, top, right, bottom, in degrees) but not bound to.
+    /// (left, top, right, bottom, in degrees) but not bound to. Nominatim
+    /// holds the longitudes to ±180 and takes the smaller for the left, so
+    /// a region across the antimeridian is given by its larger side.
     func searchURL(for query: String, near region: GeoRect?) -> URL? {
         var components = URLComponents(url: baseURL.appendingPathComponent("search"), resolvingAgainstBaseURL: false)
         var items = [URLQueryItem(name: "q", value: query),
                      URLQueryItem(name: "format", value: "jsonv2"),
                      URLQueryItem(name: "limit", value: String(limit))]
-        if let region {
+        if let region = region?.onOneSide {
             let box = [region.west, region.north, region.east, region.south].map { String($0) }
             items.append(URLQueryItem(name: "viewbox", value: box.joined(separator: ",")))
         }

@@ -1,3 +1,5 @@
+import Foundation
+import TerminalUI
 import Testing
 @testable import TerminalUIMaps
 
@@ -176,5 +178,104 @@ private func isClose(_ first: Double, _ second: Double, within tolerance: Double
         let visible = camera.visibleRect(in: viewport)
         #expect(visible.south <= rect.south + 1e-9 && visible.north >= rect.north - 1e-9)
         #expect(visible.west <= rect.west + 1e-9 && visible.east >= rect.east - 1e-9)
+    }
+}
+
+/// A box across the antimeridian keeps `west` at most `east` by letting
+/// `east` run past 180: 170 to 190 is 170° E to 170° W.
+@Suite("Across the antimeridian")
+struct AntimeridianTests {
+    private let size = CanvasSize(width: 80, height: 24)
+    private let fiji = GeoCoordinate(latitude: -17, longitude: 179.9)
+    private let across = GeoRect(south: -20, west: 170, north: -10, east: 190)
+
+    private func at(_ longitude: Double, latitude: Double = -15) -> GeoCoordinate {
+        GeoCoordinate(latitude: latitude, longitude: longitude)
+    }
+
+    @Test(arguments: [180.0, -180, 179.9, -179.9])
+    func aViewAcrossItIsItsOwnRegion(longitude: Double) {
+        let camera = MapCamera(center: at(longitude, latitude: -17), zoom: 6)
+        let region = camera.visibleRegion(in: size)
+        let same = MapCamera(center: at(0, latitude: -17), zoom: 6).visibleRegion(in: size)
+        #expect(isClose(region.east - region.west, same.east - same.west), "\(region)")
+        #expect((-180..<180).contains(region.west) && region.east > 180)
+        for inside in [longitude, 179.99, -179.99] { #expect(region.contains(at(inside, latitude: -17))) }
+        #expect(!region.contains(at(0, latitude: -17)))
+        #expect(isClose(region.center.latitude, camera.center.latitude, within: 0.5))
+        #expect(GeoMeasure.distance(region.center, at(longitude, latitude: region.center.latitude)) < 1)
+    }
+
+    @Test func aViewShortOfItIsAsItWas() {
+        let region = MapCamera(center: GeoCoordinate(latitude: 0, longitude: -170), zoom: 8).visibleRegion(in: size)
+        #expect(region.west > -180 && region.east < -160)
+        let world = MapCamera(center: fiji, zoom: 0).visibleRegion(in: CanvasSize(width: 200, height: 60))
+        #expect(world.west == -180 && world.east == 180)
+    }
+
+    @Test func aBoxAcrossItHoldsAndMeetsWhatIsOnEitherSide() {
+        #expect(across.contains(at(175)) && across.contains(at(-175)) && across.contains(at(180)))
+        #expect(!across.contains(at(-165)) && !across.contains(at(165)) && !across.contains(at(0)))
+        #expect(across.center == at(180))
+        #expect(across.southWest == GeoCoordinate(latitude: -20, longitude: 170))
+        #expect(across.northEast == GeoCoordinate(latitude: -10, longitude: -170))
+        let samoa = GeoRect(south: -15, west: -175, north: -12, east: -171)
+        let zealand = GeoRect(south: -12, west: 165, north: -11, east: 172)
+        for box in [samoa, zealand] {
+            #expect(across.intersects(box) && box.intersects(across))
+        }
+        #expect(!across.intersects(GeoRect(south: -20, west: -160, north: -10, east: 160)))
+    }
+
+    @Test func aUnionGoesTheShortWayRound() throws {
+        let box = try #require(GeoRect(covering: [at(178), at(-178), at(179)]))
+        #expect(box == GeoRect(south: -15, west: 178, north: -15, east: 182))
+        #expect(try #require(GeoRect(covering: [at(-178), at(178)])) == box)
+        #expect(try #require(GeoRect(covering: [at(-80), at(80)])) == GeoRect(south: -15, west: -80, north: -15, east: 80))
+        #expect(TileSourceInfo.world.union(across) == TileSourceInfo.world)
+        let camera = MapCamera.fitting(box, in: size)
+        #expect(isClose(abs(camera.center.longitude), 180), "\(camera.center)")
+        #expect(camera.zoom > 5)
+    }
+
+    @Test func itsTilesAreTheOnesInView() {
+        let camera = MapCamera(center: fiji, zoom: 8)
+        let region = camera.visibleRegion(in: size)
+        let tiles = TileID.covering(region, zoom: 8)
+        #expect(Set(tiles) == Set(camera.coveringTiles(in: MapRenderer.viewport(for: size))))
+        #expect(Set(tiles.map(\.x)).isSuperset(of: [0, 255]))
+        #expect(RegionDownloader.tileCount(for: region, zoomRange: 8...8) == tiles.count)
+        #expect(tiles.allSatisfy { $0.bounds.intersects(region) })
+    }
+
+    @Test func aSearchPrefersTheSideWithMostOfTheView() throws {
+        let search = NominatimSearch(userAgent: testUserAgent, transport: StubTransport { _ in .json("[]") })
+        func viewbox(_ region: GeoRect) throws -> String? {
+            let url = try #require(search.searchURL(for: "x", near: region))
+            return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "viewbox" }?.value
+        }
+        // Nominatim holds a viewbox's longitudes to ±180 and puts the
+        // smaller first, so one box cannot cross.
+        #expect(try viewbox(GeoRect(south: -20, west: 178, north: -10, east: 190)) == "-180.0,-10.0,-170.0,-20.0")
+        #expect(try viewbox(GeoRect(south: -20, west: 170, north: -10, east: 182)) == "170.0,-10.0,180.0,-20.0")
+        #expect(try viewbox(GeoRect(south: 1, west: 2, north: 3, east: 4)) == "2.0,3.0,4.0,1.0")
+    }
+
+    @Test func theNearestPlaceMayBeAcrossIt() {
+        let places = [Place(name: "Store", kind: "shop", coordinate: at(170)),
+                      Place(name: "Store", kind: "shop", coordinate: at(-179))]
+        let found = PlaceMatcher(places: places).search("store", near: GeoRect(south: -16, west: 178, north: -14, east: 181))
+        #expect(found.first?.coordinate == at(-179))
+    }
+
+    @Test func streetImageryIsAskedForLongitudesThereAre() async throws {
+        let transport = StubTransport { _ in .json(#"{"type":"FeatureCollection","features":[]}"#) }
+        _ = try await PanoramaxImagery(transport: transport).images(near: GeoCoordinate(latitude: 0, longitude: 179.9999),
+                                                                    within: 60)
+        let url = try #require(transport.requests.first?.url)
+        let box = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "bbox" }?.value).split(separator: ",").compactMap { Double($0) }
+        #expect(box.count == 4 && box[0] > 179 && box[2] == 180)
     }
 }

@@ -43,6 +43,15 @@ All notable changes to TerminalUI are documented here. Format based on
   fixes and a reroute find their place as before, and a trusted course still
   tells the two directions of a street apart. A step on a street gone along
   twice is found on its own pass too.
+- **A map across the antimeridian knows what it shows.** `MapCamera`'s
+  `visibleRegion(in:)` gave the rest of the world for a view of Fiji, so a
+  search preferred the wrong half and a download counted a world of tiles. A
+  `GeoRect` can now cross it, its `east` running past 180 (170 to 190 is
+  170° E to 170° W): `contains`, `intersects`, `center`, `TileID.covering`
+  and `MapCamera.fitting` follow it round, and `union` and
+  `init(covering:)` take the shorter way. A box short of the antimeridian
+  is as it was. An app that reads `east` as a longitude of its own should
+  use `northEast`, which stays within ±180.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

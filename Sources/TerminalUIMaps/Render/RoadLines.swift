@@ -44,8 +44,7 @@ extension MapTileStore {
         let corners = [Self.southWest, Self.northEast].map { bearing in
             GeoMeasure.destination(from: coordinate, bearing: bearing, distance: radius * 2.squareRoot())
         }
-        let box = GeoRect(south: corners[0].latitude, west: corners[0].longitude,
-                          north: corners[1].latitude, east: corners[1].longitude)
+        guard let box = GeoRect(covering: corners) else { return [] }
         return TileID.covering(box, zoom: zoom).filter(held.contains).flatMap { id in
             tile(id)?.lines(of: roles, near: coordinate, within: radius) ?? []
         }

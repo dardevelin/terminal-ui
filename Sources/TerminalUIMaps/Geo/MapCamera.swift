@@ -99,10 +99,6 @@ public struct MapCamera: Sendable, Equatable {
     /// The web's tile size in pixels, used here as dots.
     static let defaultTileSize = 256.0
 
-    /// Half the unit world's width: a point further east or west than this
-    /// is nearer the other way round.
-    private static let halfWorld = 0.5
-
     /// A tile's middle, in tiles from its corner.
     private static let tileMiddle = 0.5
 
@@ -198,8 +194,7 @@ public struct MapCamera: Sendable, Equatable {
 
     func northUpPoint(forWorld point: WorldPoint, in viewport: DotSize) -> DotPoint {
         let centre = WebMercator.project(center)
-        var deltaX = point.x - centre.x
-        if deltaX > MapCamera.halfWorld { deltaX -= 1 } else if deltaX < -MapCamera.halfWorld { deltaX += 1 }
+        let deltaX = WebMercator.shortestDeltaX(from: centre.x, to: point.x)
         return DotPoint(x: viewport.width / 2 + deltaX * dotsPerWorld,
                         y: viewport.height / 2 + (point.y - centre.y) * dotsPerWorld)
     }
@@ -238,17 +233,13 @@ public struct MapCamera: Sendable, Equatable {
                 WorldPoint(x: corners.map(\.x).max() ?? 0, y: corners.map(\.y).max() ?? 0))
     }
 
-    /// The box a viewport shows, its longitudes wrapped into −180 ..< 180
-    /// and its latitudes clamped to Web Mercator's limits.
+    /// The box a viewport shows, its western edge wrapped into
+    /// −180 ..< 180 and its latitudes clamped to Web Mercator's limits.
     func visibleRect(in viewport: DotSize) -> GeoRect {
         let bounds = worldBounds(in: viewport)
-        let northWest = WebMercator.unproject(bounds.minimum).normalized
-        let southEast = WebMercator.unproject(bounds.maximum).normalized
-        let spansWorld = bounds.maximum.x - bounds.minimum.x >= 1
-        return GeoRect(south: southEast.latitude,
-                       west: spansWorld ? -Degrees.halfTurn : northWest.longitude,
-                       north: northWest.latitude,
-                       east: spansWorld ? Degrees.halfTurn : southEast.longitude)
+        let northWest = WebMercator.unproject(bounds.minimum), southEast = WebMercator.unproject(bounds.maximum)
+        return GeoRect(south: southEast.latitude, unwrappedWest: northWest.longitude,
+                       north: northWest.latitude, unwrappedEast: southEast.longitude)
     }
 
     /// The zoom whose tiles a viewport draws: the camera's, rounded down and
@@ -331,9 +322,10 @@ public struct MapCamera: Sendable, Equatable {
     }
 
     /// The region a map of `size` cells shows through the camera, its
-    /// longitudes wrapped into −180 ..< 180 and its latitudes clamped to Web
-    /// Mercator's limits: what a search prefers results in, or a download
-    /// covers.
+    /// latitudes clamped to Web Mercator's limits: what a search prefers
+    /// results in, or a download covers. Its western edge is in
+    /// −180 ..< 180; a view across the antimeridian has its eastern edge
+    /// past 180, as ``GeoRect`` says.
     public func visibleRegion(in size: CanvasSize) -> GeoRect {
         visibleRect(in: MapRenderer.viewport(for: size))
     }

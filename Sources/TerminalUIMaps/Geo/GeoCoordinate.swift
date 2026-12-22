@@ -45,8 +45,11 @@ extension GeoCoordinate {
     }
 }
 
-/// A latitude/longitude box. It does not cross the antimeridian: `west` is
-/// at most `east`.
+/// A latitude/longitude box. `west` is at most `east`, and a box across the
+/// antimeridian has an `east` past 180: 170 to 190 runs from 170° E to
+/// 170° W, twenty degrees, where −170 to 170 is the rest of the world.
+/// ``contains(_:)`` and ``intersects(_:)`` take a longitude and the same one
+/// a turn away as one place.
 public struct GeoRect: Sendable, Hashable, Codable {
     /// The southern edge's latitude, in degrees.
     public var south: Double
@@ -54,7 +57,8 @@ public struct GeoRect: Sendable, Hashable, Codable {
     public var west: Double
     /// The northern edge's latitude, in degrees.
     public var north: Double
-    /// The eastern edge's longitude, in degrees.
+    /// The eastern edge's longitude, in degrees; past 180 for a box across
+    /// the antimeridian.
     public var east: Double
 
     /// The box spanned by two corners, whichever way round they are given.
@@ -65,7 +69,20 @@ public struct GeoRect: Sendable, Hashable, Codable {
         self.east = max(west, east)
     }
 
-    /// The smallest box holding every coordinate, or nil for none.
+    /// The box running east from `west` to `east`, longitudes counted on
+    /// past ±180 as a map scrolls: brought to a `west` in −180 ..< 180, and
+    /// to the whole world once it goes all the way round.
+    init(south: Double, unwrappedWest west: Double, north: Double, unwrappedEast east: Double) {
+        guard east - west < Degrees.fullTurn else {
+            self.init(south: south, west: -Degrees.halfTurn, north: north, east: Degrees.halfTurn)
+            return
+        }
+        let turns = ((west + Degrees.halfTurn) / Degrees.fullTurn).rounded(.down) * Degrees.fullTurn
+        self.init(south: south, west: west - turns, north: north, east: east - turns)
+    }
+
+    /// The smallest box holding every coordinate, or nil for none; across
+    /// the antimeridian where that is the shorter way round.
     public init?(covering coordinates: some Sequence<GeoCoordinate>) {
         var iterator = coordinates.makeIterator()
         guard let first = iterator.next() else { return nil }
@@ -81,25 +98,50 @@ public struct GeoRect: Sendable, Hashable, Codable {
     /// The south-west corner.
     public var southWest: GeoCoordinate { GeoCoordinate(latitude: south, longitude: west) }
     /// The north-east corner.
-    public var northEast: GeoCoordinate { GeoCoordinate(latitude: north, longitude: east) }
+    public var northEast: GeoCoordinate { GeoCoordinate(latitude: north, longitude: GeoRect.within180(east)) }
     /// The point midway between the edges, in degrees of each.
     public var center: GeoCoordinate {
-        GeoCoordinate(latitude: (south + north) / 2, longitude: (west + east) / 2)
+        GeoCoordinate(latitude: (south + north) / 2, longitude: GeoRect.within180((west + east) / 2))
     }
+
+    private static func within180(_ longitude: Double) -> Double {
+        longitude > Degrees.halfTurn ? longitude - Degrees.fullTurn : longitude
+    }
+
+    /// The box, or, of one across the antimeridian, the part on the side
+    /// that holds most of it: for a service whose boxes stop at ±180.
+    var onOneSide: GeoRect {
+        guard east > Degrees.halfTurn else { return self }
+        return Degrees.halfTurn - west >= east - Degrees.halfTurn
+            ? GeoRect(south: south, west: west, north: north, east: Degrees.halfTurn)
+            : GeoRect(south: south, west: -Degrees.halfTurn, north: north, east: east - Degrees.fullTurn)
+    }
+
+    /// The turns a longitude is looked for at: its own, and the ones either
+    /// side.
+    private static let turns = [0, Degrees.fullTurn, -Degrees.fullTurn]
 
     /// Whether `coordinate` lies inside the box or on its edge.
     public func contains(_ coordinate: GeoCoordinate) -> Bool {
-        (south...north).contains(coordinate.latitude) && (west...east).contains(coordinate.longitude)
+        (south...north).contains(coordinate.latitude)
+            && GeoRect.turns.contains { (west...east).contains(coordinate.longitude + $0) }
     }
 
     /// Whether the two boxes overlap or touch.
     public func intersects(_ other: GeoRect) -> Bool {
-        south <= other.north && other.south <= north && west <= other.east && other.west <= east
+        south <= other.north && other.south <= north
+            && GeoRect.turns.contains { west <= other.east + $0 && other.west + $0 <= east }
     }
 
-    /// The smallest box holding both.
+    /// The smallest box holding both, across the antimeridian where that is
+    /// the shorter way round.
     public func union(_ other: GeoRect) -> GeoRect {
-        GeoRect(south: min(south, other.south), west: min(west, other.west),
-                north: max(north, other.north), east: max(east, other.east))
+        var (west, east) = (min(west, other.west), max(east, other.east))
+        for turn in GeoRect.turns {
+            let (left, right) = (min(self.west, other.west + turn), max(self.east, other.east + turn))
+            if right - left < east - west { (west, east) = (left, right) }
+        }
+        return GeoRect(south: min(south, other.south), unwrappedWest: west,
+                       north: max(north, other.north), unwrappedEast: east)
     }
 }

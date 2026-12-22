@@ -114,18 +114,19 @@ extension GeoCoordinate {
     /// metres at this one's latitude.
     func metres(to other: GeoCoordinate) -> Double {
         let start = WebMercator.project(self), end = WebMercator.project(other)
-        let deltaX = end.x - start.x, deltaY = end.y - start.y
+        let deltaX = WebMercator.shortestDeltaX(from: start.x, to: end.x), deltaY = end.y - start.y
         return (deltaX * deltaX + deltaY * deltaY).squareRoot() * WebMercator.metresPerWorldUnit(atLatitude: latitude)
     }
 
-    /// A box `metres` either way of the coordinate.
+    /// A box `metres` either way of the coordinate, as far as the
+    /// antimeridian: the services' boxes stop there.
     func box(metres: Double) -> GeoRect {
         let northEast = moved(metres: metres, bearing: CompassBearing.north).moved(metres: metres,
                                                                                   bearing: CompassBearing.east)
         let southWest = moved(metres: metres, bearing: CompassBearing.south).moved(metres: metres,
                                                                                   bearing: CompassBearing.west)
-        return GeoRect(south: southWest.latitude, west: southWest.longitude, north: northEast.latitude,
-                       east: northEast.longitude)
+        return GeoRect(south: southWest.latitude, unwrappedWest: southWest.longitude, north: northEast.latitude,
+                       unwrappedEast: northEast.longitude).onOneSide
     }
 }
 

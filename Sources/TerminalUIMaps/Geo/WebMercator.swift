@@ -52,6 +52,16 @@ enum WebMercator {
 
     static let earthRadius = 6_378_137.0
 
+    /// The way east from one x to another the short way round the world,
+    /// −0.5 ... 0.5: a point more than half the world off is nearer the
+    /// other way.
+    static func shortestDeltaX(from start: Double, to end: Double) -> Double {
+        let delta = end - start
+        return delta > halfWorld ? delta - 1 : delta < -halfWorld ? delta + 1 : delta
+    }
+
+    private static let halfWorld = 0.5
+
     /// The point halfway along a line by its length on the projected map —
     /// where a road's name goes — or nil for no points.
     static func midpoint(of line: [GeoCoordinate]) -> GeoCoordinate? {
