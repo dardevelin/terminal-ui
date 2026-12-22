@@ -3,8 +3,8 @@
 
 Each case hands the checker digester output and an allowlist and asserts
 what it reports: a break the list does not accept, an accepted break that no
-longer occurs, a run that never compared anything, and nothing when the two
-agree.
+longer occurs, a run that never compared anything or missed a module the
+baseline offered, and nothing when the two agree.
 
 Run::
 
@@ -49,6 +49,9 @@ No breaking changes detected in TerminalInk
 No breaking changes detected in TerminalUI
 """
 
+# The library modules of the baseline those reports are against.
+OFFERED = {"TerminalInk", "TerminalUI", "TerminalUIIO"}
+
 
 def allowlist(*entries: str, baseline: str = "v1.0.0") -> checker.Allowlist:
     text = "# accepted for 2.0.0\n\nbaseline " + baseline + "\n" + "".join(e + "\n" for e in entries)
@@ -76,26 +79,26 @@ def the_list_names_its_baseline() -> None:
 def a_list_without_a_baseline_is_reported() -> None:
     accepted = checker.read_allowlist(f"TerminalUI: {REMOVED}\n")
     assert accepted.baseline is None
-    [finding] = checker.findings(DIGESTER, accepted)
+    [finding] = checker.findings(DIGESTER, accepted, OFFERED)
     assert "baseline" in finding, finding
 
 
 def accepted_breaks_pass() -> None:
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    assert checker.findings(DIGESTER, accepted) == []
+    assert checker.findings(DIGESTER, accepted, OFFERED) == []
 
 
 def an_unaccepted_break_is_reported() -> None:
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}")
-    [finding] = checker.findings(DIGESTER, accepted)
+    [finding] = checker.findings(DIGESTER, accepted, OFFERED)
     assert finding.startswith(f"unaccepted: TerminalUI: {REMOVED}"), finding
 
 
 def an_accepted_break_that_is_gone_is_reported() -> None:
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    finding = checker.findings(CLEAN, accepted)[0]
+    finding = checker.findings(CLEAN, accepted, OFFERED - {"TerminalUIIO"})[0]
     assert finding.startswith("gone: TerminalUI:"), finding
-    assert len(checker.findings(CLEAN, accepted)) == 2
+    assert len(checker.findings(CLEAN, accepted, OFFERED - {"TerminalUIIO"})) == 2
 
 
 def hiding_a_page_from_the_docs_breaks_nothing() -> None:
@@ -104,13 +107,46 @@ def hiding_a_page_from_the_docs_breaks_nothing() -> None:
         f"  💔 {REMOVED}\n",
         f"  💔 {REMOVED}\n  💔 API breakage: var Button.body is now with @_documentation\n")
     accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
-    assert checker.findings(hidden, accepted) == []
+    assert checker.findings(hidden, accepted, OFFERED) == []
 
 
 def a_run_that_compared_nothing_is_reported() -> None:
     failed = "error: the baseline failed to build\n"
-    [finding] = checker.findings(failed, allowlist())
+    [finding] = checker.findings(failed, allowlist(), OFFERED)
     assert finding.startswith("the digester compared nothing"), finding
+
+
+def a_module_the_digester_failed_on_is_reported() -> None:
+    # SwiftPM reports the modules it could compare and exits 1, as it does
+    # for any break: only the missing module says the comparison is partial.
+    failed = ("error: failed to read API digester output for TerminalUIIO\n"
+              + DIGESTER.replace("No breaking changes detected in TerminalUIIO\n", ""))
+    accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
+    [finding] = checker.findings(failed, accepted, OFFERED)
+    assert finding.startswith("not compared: TerminalUIIO"), finding
+    assert "failed to read API digester output for TerminalUIIO" in finding, finding
+
+
+def a_module_that_was_skipped_was_not_compared() -> None:
+    # The default build system prints both lines for one module.
+    skipped = DIGESTER + "\nSkipping TerminalUIIO because it does not exist in the baseline\n"
+    accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
+    [finding] = checker.findings(skipped, accepted, OFFERED)
+    assert finding.startswith("not compared: TerminalUIIO"), finding
+
+
+def a_module_new_since_the_baseline_need_not_be_compared() -> None:
+    skipped = DIGESTER + "\nSkipping TerminalUI3D because it does not exist in the baseline\n"
+    accepted = allowlist(f"TerminalUI: {ADDED_CASE}", f"TerminalUI: {REMOVED}")
+    assert checker.findings(skipped, accepted, OFFERED) == []
+
+
+def a_manifest_offers_its_library_products_modules() -> None:
+    manifest = {"products": [
+        {"name": "Kit", "targets": ["KitCore", "KitViews"], "type": {"library": ["automatic"]}},
+        {"name": "tool", "targets": ["tool"], "type": {"executable": None}},
+    ]}
+    assert checker.library_modules(manifest) == {"KitCore", "KitViews"}
 
 
 CASES: list[tuple[str, Callable[[], None]]] = [
@@ -123,6 +159,10 @@ CASES: list[tuple[str, Callable[[], None]]] = [
     ("an accepted break that is gone is reported", an_accepted_break_that_is_gone_is_reported),
     ("hiding a page from the docs breaks nothing", hiding_a_page_from_the_docs_breaks_nothing),
     ("a run that compared nothing is reported", a_run_that_compared_nothing_is_reported),
+    ("a module the digester failed on is reported", a_module_the_digester_failed_on_is_reported),
+    ("a module that was skipped was not compared", a_module_that_was_skipped_was_not_compared),
+    ("a module new since the baseline need not be compared", a_module_new_since_the_baseline_need_not_be_compared),
+    ("a manifest offers its library products' modules", a_manifest_offers_its_library_products_modules),
 ]
 
 

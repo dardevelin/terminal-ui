@@ -17,6 +17,10 @@ listed in ``tools/api-breakage-allowlist.txt``, under the baseline it was
 accepted against. This check fails on a break the list does not accept and
 on an entry that no longer occurs, so the list is always the true account.
 
+It fails too when a module of a library the baseline offered was not
+compared: when the digester fails on one, SwiftPM reports the others and
+exits as it does for any break.
+
 After a major release is tagged, the list starts over: its baseline becomes
 the new tag and its entries go.
 
@@ -35,13 +39,15 @@ Exit 0 when the API and the list agree, 1 otherwise.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LIST = Path("tools") / "api-breakage-allowlist.txt"
@@ -49,6 +55,9 @@ LIST = Path("tools") / "api-breakage-allowlist.txt"
 # The digester's report: a heading per module, then one line per break.
 MODULE_WITH_BREAKS = re.compile(r"^\d+ breaking changes? detected in (\S+):$")
 MODULE_WITHOUT_BREAKS = re.compile(r"^No breaking changes detected in (\S+)$")
+# Printed for a module the baseline lacks, by some versions beside a heading
+# that says it has no breaks.
+SKIPPED_MODULE = re.compile(r"^Skipping (\S+) because it does not exist in the baseline$")
 BREAK = re.compile(r"^\s*💔\s*(API breakage: .*)$")
 BASELINE = re.compile(r"^baseline\s+(\S+)$")
 # What the digester reports that no caller can notice: hiding a declaration
@@ -81,9 +90,19 @@ def reported_breaks(output: str) -> set[str]:
     return breaks
 
 
-def compared_anything(output: str) -> bool:
-    return any(MODULE_WITH_BREAKS.match(line.strip()) or MODULE_WITHOUT_BREAKS.match(line.strip())
-               for line in output.splitlines())
+def compared_modules(output: str) -> set[str]:
+    """Every module the digester compared with its baseline."""
+    lines = [line.strip() for line in output.splitlines()]
+    def named(*patterns: re.Pattern[str]) -> set[str]:
+        return {found.group(1) for line in lines for pattern in patterns if (found := pattern.match(line))}
+    return named(MODULE_WITH_BREAKS, MODULE_WITHOUT_BREAKS) - named(SKIPPED_MODULE)
+
+
+def library_modules(manifest: dict[str, Any]) -> set[str]:
+    """The modules of the library products a manifest, as ``swift package
+    dump-package`` gives it, declares: what an app can import."""
+    return {target for product in manifest["products"] if "library" in product["type"]
+            for target in product["targets"]}
 
 
 def read_allowlist(text: str) -> Allowlist:
@@ -102,16 +121,21 @@ def read_allowlist(text: str) -> Allowlist:
     return accepted
 
 
-def findings(output: str, accepted: Allowlist) -> list[str]:
+def findings(output: str, accepted: Allowlist, offered: set[str]) -> list[str]:
     """Everything that keeps the list from being the true account of how
-    the API differs from its baseline."""
+    the API differs from its baseline, whose libraries offered the modules
+    ``offered``."""
     if accepted.baseline is None:
         return [f"{LIST.as_posix()} names no `baseline <tag>` to compare against"]
-    if not compared_anything(output):
+    compared = compared_modules(output)
+    if not compared:
         tail = "\n".join(output.strip().splitlines()[-15:])
         return [f"the digester compared nothing against {accepted.baseline}:\n{tail}"]
     reported = reported_breaks(output)
+    errors = "".join(f"\n  {line.strip()}" for line in output.splitlines() if line.startswith("error: "))
     return (accepted.unreadable
+            + [f"not compared: {module}, which {accepted.baseline} offered{errors}"
+               for module in sorted(offered - compared)]
             + [f"unaccepted: {entry}: keep the API source-compatible, or list it in "
                f"{LIST.as_posix()} if this is a major release or it still compiles"
                for entry in sorted(reported - accepted.entries)]
@@ -132,13 +156,25 @@ def digest(baseline: str, scratch_path: str) -> str:
     return result.stdout + result.stderr
 
 
+def offered_modules(baseline: str) -> set[str]:
+    """The library modules ``baseline`` offered, by its own manifest."""
+    manifest = subprocess.run(["git", "show", f"{baseline}:Package.swift"], cwd=REPO_ROOT,
+                              capture_output=True, text=True, check=True).stdout
+    with tempfile.TemporaryDirectory(prefix="terminalui-baseline-") as directory:
+        (Path(directory) / "Package.swift").write_text(manifest)
+        dumped = subprocess.run(["swift", "package", "--package-path", directory, "dump-package"],
+                                capture_output=True, text=True, check=True).stdout
+    return library_modules(json.loads(dumped))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scratch-path", default=".build-api")
     args = parser.parse_args()
     accepted = read_allowlist((REPO_ROOT / LIST).read_text())
     output = digest(accepted.baseline, args.scratch_path) if accepted.baseline else ""
-    problems = findings(output, accepted)
+    offered = offered_modules(accepted.baseline) if accepted.baseline else set()
+    problems = findings(output, accepted, offered)
     if problems:
         print("\n".join(problems))
         return 1
