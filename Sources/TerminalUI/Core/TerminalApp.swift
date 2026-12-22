@@ -643,11 +643,11 @@ public final class TerminalRuntime<RootView: TerminalView> {
         // thread of its own, not a task: blocked for the app's whole life, a
         // task would hold one of the cooperative pool's few threads for good.
         let wake = self.wake
-        // The signals the app handles are kept off this thread and the
-        // threads it starts, so they reach the input thread, which waits for
-        // the bytes their handlers write (see `blockWakingSignals`).
-        let signalMask = Terminal.blockWakingSignals()
-        defer { Terminal.restoreSignalMask(signalMask) }
+        // Any thread may take the signals the app handles, except under
+        // Thread Sanitizer, where only the input thread can answer them
+        // (see `blockWakingSignals`).
+        let signalMask = Terminal.runsUnderThreadSanitizer ? Terminal.blockWakingSignals() : nil
+        defer { signalMask.map(Terminal.restoreSignalMask) }
         let inputThread = BlockingThread(name: "TerminalUI input") {
             Terminal.unblockWakingSignals()
             // One source for the life of the task, reading in chunks: bytes a

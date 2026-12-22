@@ -389,11 +389,12 @@ class Client:
     def ping(self) -> None:
         self._call("ping")
 
-    def crash(self) -> None:
+    def crash(self, overflow: bool = False) -> None:
         """Make the app crash with SIGSEGV raised on its own main thread, after
         answering — not `kill`, which any thread may take; see the server's
-        `crash` for why that matters."""
-        self._call("crash")
+        `crash` for why that matters. With ``overflow`` it runs that thread
+        out of stack instead."""
+        self._call("crash", **({"text": "overflow"} if overflow else {}))
 
     def send_key(self, key: str, *modifiers: str) -> None:
         """Inject a single key event. ``key`` accepts named keys (tab, enter,

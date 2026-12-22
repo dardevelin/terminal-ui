@@ -38,6 +38,17 @@ All notable changes to TerminalUI are documented here. Format based on
 - **State read in a `GeometryReader` or `WidthReader` closure is watched**,
   and so is a `SplitState`'s `root` wherever the `SplitView` is. A change to
   either drew nothing until something else did.
+- **Whole frames reach a terminal that another program made non-blocking.**
+  `O_NONBLOCK` belongs to the open terminal, which every program on it
+  shares; with it set, a large frame lost what did not fit in the terminal's
+  buffer, and nothing sent it again.
+- **A child process an app starts can be stopped.** One started from the
+  main thread inherited SIGINT, SIGTERM, SIGHUP and SIGWINCH blocked.
+- **A stack overflow leaves the terminal restored**, as other crashes do. Its
+  handler had only the stack that had run out.
+- **The terminal is restored once.** The exit hook left the alternate screen
+  again after `willTerminate` had printed, which moves a terminal's cursor
+  back over the text.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
