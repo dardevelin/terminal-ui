@@ -3,8 +3,10 @@
 
 How the frame got cheaper, version by version, and what it does today. v1 to
 v3 were measured with the `sample` tool, 3 seconds at 1000 Hz, in release
-builds; later sections state their own conditions. Each section describes its
-own time: <doc:Performance#What-a-frame-does-today> is how it works now.
+builds; later sections state their own conditions.
+
+Each section describes its own time:
+<doc:Performance#What-a-frame-does-today> is how it works now.
 
 ## Summary
 
