@@ -538,15 +538,12 @@ final class MapsModel {
 
     static func describe(distance metres: Double) -> String {
         metres < Units.metresPerKilometre
-            ? "\(Int(metres.rounded())) m"
+            ? String(format: "%.0f m", metres)
             : String(format: "%.1f km", metres / Units.metresPerKilometre)
     }
 
     static func describe(duration seconds: Double) -> String {
-        let minutes = Int((seconds / Units.secondsPerMinute).rounded())
-        if minutes < 1 { return "under a minute" }
-        if minutes < Units.minutesPerHour { return "\(minutes) min" }
-        return "\(minutes / Units.minutesPerHour) h \(minutes % Units.minutesPerHour) min"
+        seconds < Units.halfMinute ? "under a minute" : NavigationWording.duration(seconds)
     }
 
     static func describe(bytes: Int) -> String {
@@ -558,8 +555,8 @@ final class MapsModel {
 
     private enum Units {
         static let metresPerKilometre = 1_000.0
-        static let secondsPerMinute = 60.0
-        static let minutesPerHour = 60
+        /// Seconds below which a duration rounds to no minutes.
+        static let halfMinute = 30.0
         static let bytesPerKilobyte = 1_024.0
     }
 }

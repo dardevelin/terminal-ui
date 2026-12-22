@@ -14,6 +14,14 @@ All notable changes to TerminalUI are documented here. Format based on
   clock goes forward or back, `OpeningHours.status(at:in:)` was an hour off
   after the change, taking the minutes since midnight for the clock's: a
   shop open 09:00-18:00 read as open until 19:00. It now reads the clock.
+- **A number in a tile, a route or a position no longer ends the app.** A
+  vector tile whose `rank` was a NaN, an infinity or too large for an `Int`
+  trapped as the tile was made ready; such a name is now unranked.
+  `NavigationWording.duration(_:)` trapped on a duration a router's JSON can
+  hold (`1e300`), and gives a dash. An NMEA time such as `08181e99`, or an
+  `inf` speed, was read as given, and saving a track of it as GPX trapped;
+  the first is now no time, the second no speed, and GPX leaves out a time
+  outside the years four digits write.
 
 ## [2.14.0] — 2026-12-15 — The framework records itself
 

@@ -296,6 +296,12 @@ struct NavigationWordingTests {
         #expect(NavigationWording.duration(3_900) == "1 h 5 min")
     }
 
+    /// OSRM's durations are whatever its JSON says.
+    @Test(arguments: [1e300, .infinity, .nan, -1e300])
+    func aDurationNoClockCountsIsNotSaid(seconds: Double) {
+        #expect(NavigationWording.duration(seconds) == "—")
+    }
+
     @Test func aTravellerArrowPointsTheirWayOnTheScreen() {
         #expect(TravellerMarker.glyph(course: 0, bearing: 0) == "↑")
         #expect(TravellerMarker.glyph(course: 90, bearing: 0) == "→")

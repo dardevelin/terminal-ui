@@ -43,9 +43,10 @@ public enum NavigationWording {
         static let kilometre = 1_000.0
     }
 
-    /// A duration in whole minutes, or hours and minutes.
+    /// A duration in whole minutes, or hours and minutes; a dash for one
+    /// too long to count, or not a number.
     public static func duration(_ seconds: Double) -> String {
-        let minutes = Int((seconds / Clock.secondsPerMinute).rounded())
+        guard let minutes = Int(exactly: (seconds / Clock.secondsPerMinute).rounded()) else { return "—" }
         if minutes < 1 { return "<1 min" }
         if minutes < Clock.minutesPerHour { return "\(minutes) min" }
         return "\(minutes / Clock.minutesPerHour) h \(minutes % Clock.minutesPerHour) min"

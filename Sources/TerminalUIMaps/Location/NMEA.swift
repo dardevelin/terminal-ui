@@ -104,8 +104,8 @@ struct NMEADecoder: Sendable {
                                                       fields[RMC.latitudeHemisphere],
                                                       longitude: fields[RMC.longitude],
                                                       fields[RMC.longitudeHemisphere]) else { return nil }
-        let speed = Double(fields[RMC.speedKnots]).map { $0 * NMEADecoder.metresPerSecondPerKnot }
-        let course = Double(fields[RMC.course])
+        let speed = NMEADecoder.number(fields[RMC.speedKnots]).map { $0 * NMEADecoder.metresPerSecondPerKnot }
+        let course = NMEADecoder.number(fields[RMC.course])
         let timestamp = NMEADecoder.date(fields[RMC.date], time: fields[RMC.time]) ?? now()
         return LocationFix(coordinate: coordinate,
                            horizontalAccuracy: horizontalDilution.map { $0 * NMEADecoder.userEquivalentRangeError },
@@ -117,7 +117,7 @@ struct NMEADecoder: Sendable {
         guard fields.count >= GGA.minimumFields, let quality = Int(fields[GGA.quality]), quality > 0 else {
             return nil
         }
-        horizontalDilution = Double(fields[GGA.horizontalDilution])
+        horizontalDilution = NMEADecoder.number(fields[GGA.horizontalDilution])
         guard !sawRecommendedMinimum,
               let coordinate = NMEADecoder.coordinate(latitude: fields[GGA.latitude], fields[GGA.latitudeHemisphere],
                                                       longitude: fields[GGA.longitude],
@@ -142,6 +142,12 @@ struct NMEADecoder: Sendable {
             return nil
         }
         return coordinate
+    }
+
+    /// A field's decimal, or nil for an empty one and for the "inf" and
+    /// "nan" that `Double` would read.
+    private static func number(_ field: Substring) -> Double? {
+        Double(field).flatMap { $0.isFinite ? $0 : nil }
     }
 
     private static let minutesPerDegree = 60.0
@@ -172,9 +178,9 @@ struct NMEADecoder: Sendable {
 
     private static func secondsOfDay(_ field: Substring) -> Double? {
         guard field.count >= DateLayout.timeLength, let hours = Double(field.prefix(2)),
-              let minutes = Double(field.dropFirst(2).prefix(2)), let seconds = Double(field.dropFirst(4)) else {
-            return nil
-        }
+              let minutes = Double(field.dropFirst(2).prefix(2)), let seconds = Double(field.dropFirst(4)),
+              DateLayout.hours.contains(hours), DateLayout.minutes.contains(minutes),
+              DateLayout.seconds.contains(seconds) else { return nil }
         return hours * DateLayout.secondsPerHour + minutes * DateLayout.secondsPerMinute + seconds
     }
 
@@ -185,6 +191,10 @@ struct NMEADecoder: Sendable {
         static let previousCentury = 1_900
         /// 1980, when GPS time begins, as a two-digit year.
         static let gpsEpochYear = 80
+        static let hours = 0.0..<24
+        static let minutes = 0.0..<60
+        /// To the end of a leap second, :60.
+        static let seconds = 0.0..<61
         static let secondsPerMinute = 60.0
         static let secondsPerHour = 3_600.0
         static let secondsPerDay = 86_400.0

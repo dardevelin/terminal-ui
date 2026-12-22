@@ -45,9 +45,11 @@ enum XSDDateTime {
         return Date(timeIntervalSince1970: Double(seconds) + fraction)
     }
 
-    /// The instant in UTC, `Z`-suffixed, with milliseconds when it has any.
-    static func format(_ date: Date) -> String {
+    /// The instant in UTC, `Z`-suffixed, with milliseconds when it has any;
+    /// nil outside the years 0000 to 9999, which four digits write.
+    static func format(_ date: Date) -> String? {
         let interval = date.timeIntervalSince1970
+        guard interval >= Calendar.firstSecond, interval < Calendar.endSecond else { return nil }
         var seconds = Int(interval.rounded(.down))
         var milliseconds = Int(((interval - Double(seconds)) * Double(Calendar.millisecondsPerSecond)).rounded())
         if milliseconds == Calendar.millisecondsPerSecond {
@@ -93,6 +95,9 @@ enum XSDDateTime {
         static let yearsPerEra = 400
         /// Days from 0000-03-01 to 1970-01-01.
         static let epochShift = 719_468
+        /// 0000-01-01 and 10000-01-01, in seconds from 1970-01-01.
+        static let firstSecond = Double(daysFromCivil(year: 0, month: 1, day: 1) * secondsPerDay)
+        static let endSecond = Double(daysFromCivil(year: 10_000, month: 1, day: 1) * secondsPerDay)
     }
 
     /// Days since 1970-01-01 of a proleptic Gregorian date — Howard

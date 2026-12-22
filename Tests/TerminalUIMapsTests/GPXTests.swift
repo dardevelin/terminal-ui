@@ -55,10 +55,19 @@ struct XSDDateTimeTests {
     @Test(arguments: [0.0, 951_825_600.25, 1_794_301_200, -86_400 * 365.0, 4_102_444_799.5])
     func writesWhatItReads(seconds: Double) throws {
         let date = Date(timeIntervalSince1970: seconds)
-        let text = XSDDateTime.format(date)
+        let text = try #require(XSDDateTime.format(date))
         #expect(text.hasSuffix("Z"))
         let read = try #require(XSDDateTime.parse(text))
         #expect(abs(read.timeIntervalSince1970 - seconds) < 0.001, "\(text)")
+    }
+
+    @Test(arguments: [1e30, -1e30, .infinity, .nan, 253_402_300_800])
+    func aDateOutsideItsFourDigitYearsIsNotWritten(seconds: Double) {
+        let date = Date(timeIntervalSince1970: seconds)
+        #expect(XSDDateTime.format(date) == nil)
+        let point = GPXPoint(coordinate: SampleTown.origin, time: date)
+        let document = GPXDocument(tracks: [GPXTrack(segments: [[point]])])
+        #expect(!document.xml.contains("<time>"))
     }
 
     @Test func civilDatesRoundTripAcrossLeapYears() {

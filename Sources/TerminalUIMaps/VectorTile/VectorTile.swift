@@ -73,6 +73,13 @@ enum VectorValue: Sendable, Hashable {
         case .string, .bool: nil
         }
     }
+
+    /// Any numeric value's whole part, or nil for one no `Int` holds: a
+    /// tile's bytes may give a NaN, an infinity or 1e300, which `Int(_:)`
+    /// traps on.
+    var wholeValue: Int? {
+        numberValue.flatMap { Int(exactly: $0.rounded(.towardZero)) }
+    }
 }
 
 extension VectorValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByBooleanLiteral {

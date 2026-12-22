@@ -54,6 +54,19 @@ struct NMEATests {
                 "once RMC flows, GGA only refines it")
     }
 
+    /// `Double` reads "1e99" and "inf"; no receiver's clock or gauge does.
+    @Test func numbersNoReceiverSendsAreNotRead() throws {
+        var decoder = NMEADecoder(now: { [fixedNow] in fixedNow })
+        let decoded = decoder.decode(sentence("GPRMC,08181e99,A,4807.038,N,01131.000,E,inf,nan,130998,,"))
+        let fix = try #require(decoded)
+        #expect(fix.timestamp == fixedNow)
+        #expect(fix.speed == nil && fix.course == nil)
+        for time in ["250000", "086000", "080099", "-10000"] {
+            let decoded = decoder.decode(sentence("GPRMC,\(time),A,4807.038,N,01131.000,E,1,1,130998,,"))
+            #expect(decoded?.timestamp == fixedNow, "\(time)")
+        }
+    }
+
     @Test(arguments: ["GPRMC,081836,V,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E",
                       "GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E,N",
                       "GPGGA,090000,4807.038,N,01131.000,E,0,00,99.9,,M,,M,,",

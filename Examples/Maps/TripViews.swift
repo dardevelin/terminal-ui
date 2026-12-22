@@ -154,8 +154,8 @@ struct LocationPanel: TerminalView {
 
     static func describe(_ fix: LocationFix) -> String {
         var parts = [MapsModel.describe(fix.coordinate)]
-        if let accuracy = fix.horizontalAccuracy { parts.append("±\(Int(accuracy.rounded())) m") }
-        if let speed = fix.speed { parts.append("\(Int((speed * TripWords.kilometresPerHourPerMetrePerSecond).rounded())) km/h") }
+        if let accuracy = fix.horizontalAccuracy { parts.append(String(format: "±%.0f m", accuracy)) }
+        if let speed = fix.speed { parts.append(String(format: "%.0f km/h", speed * TripWords.kilometresPerHourPerMetrePerSecond)) }
         return parts.joined(separator: " · ")
     }
 }

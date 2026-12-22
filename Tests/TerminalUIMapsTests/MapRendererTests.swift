@@ -45,6 +45,32 @@ private func place(_ name: String, class featureClass: String, at point: TilePoi
     .point(point, properties: ["name": .string(name), "class": .string(featureClass)])
 }
 
+@Suite("Ranks a tile gives")
+struct TileRankTests {
+    /// A rank is a double in the bytes, and a tile's bytes are the
+    /// server's: one no integer holds orders its name after every ranked.
+    @Test(arguments: [VectorValue.double(.nan), .double(.infinity), .double(-.infinity), .double(1e300),
+                      .float(-.greatestFiniteMagnitude), .uint(.max), .string("1")])
+    func aRankThatIsNoWholeNumberIsNone(rank: VectorValue) throws {
+        let properties: [String: VectorValue] = ["name": "X", "class": "town", "rank": rank]
+        let town = VectorFeature(kind: .point, rings: [[TilePoint(x: 5, y: 5)]], properties: properties)
+        let river = VectorFeature(kind: .lineString, rings: [[TilePoint(x: 5, y: 5), TilePoint(x: 50, y: 5)]],
+                                  properties: properties)
+        let content = VectorContent(VectorTile(layers: [VectorLayer(name: "place", features: [town]),
+                                                        VectorLayer(name: "water_name", features: [river])]))
+        #expect(try #require(content.labels.first).importance == TileLabel.unranked)
+        #expect(try #require(content.lineLabels.first).importance == TileLabel.unranked)
+    }
+
+    @Test(arguments: [(VectorValue.int(3), 3), (.double(3.7), 3), (.uint(12), 12)])
+    func aRankIsItsWholePart(rank: VectorValue, importance: Int) throws {
+        let town = VectorFeature(kind: .point, rings: [[TilePoint(x: 5, y: 5)]],
+                                 properties: ["name": "X", "class": "town", "rank": rank])
+        let content = VectorContent(VectorTile(layers: [VectorLayer(name: "place", features: [town])]))
+        #expect(try #require(content.labels.first).importance == importance)
+    }
+}
+
 private func renderTile(_ layers: [VectorLayer], id: TileID = centreTile) -> RenderTile {
     RenderTile(id: id, tile: .vector(VectorTile(layers: layers)))
 }
