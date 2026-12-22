@@ -6,6 +6,22 @@ All notable changes to TerminalUI are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A view that changes is drawn as it now is.** An update kept part of the
+  old view, and nothing said so. A stack kept its first `spacing` and
+  `alignment`, and a scroll view under a body or a modifier its first axes. A
+  changed `.padding`, `.frame`, `.border(edges:)` or `.fixedSize`, and an
+  environment value text is laid out by (`.lineLimit`, `.wrap`), kept the
+  size measured before, so a row that grew was cut off. A `BufferView` never
+  showed another buffer, and a `SplitView` collapsed to one pane went on
+  drawing both. A node that cannot become what the new view says is now built
+  again, wherever it sits.
+- **Content over or behind a view is built once.** Every update built an
+  `.overlay`, `.backgroundView` or presented `.modal` a second time and threw
+  the copy away, so its `onAppear` ran again and its `.task` started again,
+  with nothing to cancel it.
+
 ## [2.14.0] — 2026-12-15 — The framework records itself
 
 A minor release over 2.13.0, and a release of the project's own tooling:

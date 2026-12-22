@@ -864,6 +864,26 @@ public enum ModifierEffect {
     case environment((inout EnvironmentValues) -> Void)
 }
 extension ModifierEffect {
+    /// Whether a view under this effect may measure another size than under
+    /// `other`. Environment effects are closures, compared by what they set
+    /// (`AttributeGraph.applyChange`).
+    func sizesDifferently(from other: ModifierEffect) -> Bool {
+        switch (self, other) {
+        case (.padding(let insets), .padding(let others)): insets != others
+        case (.border(_, _, let edges), .border(_, _, let others)): edges != others
+        case (.frame(let width, let height, let minWidth, let maxWidth, let minHeight, let maxHeight, _),
+              .frame(let otherWidth, let otherHeight, let otherMinWidth, let otherMaxWidth,
+                     let otherMinHeight, let otherMaxHeight, _)):
+            width != otherWidth || height != otherHeight || minWidth != otherMinWidth
+                || maxWidth != otherMaxWidth || minHeight != otherMinHeight || maxHeight != otherMaxHeight
+        case (.flexible(let axes, let grow), .flexible(let otherAxes, let otherGrow)):
+            axes != otherAxes || grow != otherGrow
+        case (.padding, _), (.border, _), (.frame, _), (.flexible, _), (.environment, _),
+             (_, .padding), (_, .border), (_, .frame), (_, .flexible), (_, .environment): true
+        default: false
+        }
+    }
+
     /// How a detached layer merges with the content it covers.
     ///
     /// Stated once, next to the effect it belongs to, so the renderer reads

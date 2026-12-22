@@ -265,9 +265,8 @@ public final class AttributeGraph: @unchecked Sendable {
         #if DEBUG
         rootWalkCount += 1
         #endif
-        if let existing = root, canUpdateInPlaceTyped(existing, from: view) {
-            updateNode(existing, from: view)
-        } else {
+        let updated = root.map { canUpdateInPlaceTyped($0, from: view) && updateNode($0, from: view) } ?? false
+        if !updated {
             // A root of another type is another view, rebuilt as a child of
             // another type is (`replaceChild`): the outgoing tree disappears
             // before the incoming one appears.
@@ -495,8 +494,8 @@ public final class AttributeGraph: @unchecked Sendable {
         let body = trackedBody(of: view, for: node)
 
         // Update or create child from body result
-        if let child = node.children.first {
-            updateNode(child, from: body)
+        if !node.children.isEmpty {
+            updateChild(at: 0, of: node, from: body)
         } else {
             let childNode = constructNode(for: body, id: node.id.appending(.index(0)))
             childNode.parent = node
@@ -508,33 +507,55 @@ public final class AttributeGraph: @unchecked Sendable {
 
     // MARK: - In-Place Update
 
-    /// Update an existing node with a new view value.
-    /// If the structure matches, update values in place (zero allocation).
-    /// If structure changed, rebuild the subtree.
-    func updateNode<V: TerminalView>(_ node: AttributeNode, from view: V) {
+    /// Updates `parent.children[index]` from `view`, or builds it again when
+    /// the node there cannot become what `view` says.
+    func updateChild<V: TerminalView>(at index: Int, of parent: AttributeNode, from view: V) {
+        let child = parent.children[index]
+        if !updateNode(child, from: view) {
+            replaceChild(at: index, of: parent) { constructNode(for: view, id: child.id) }
+        }
+    }
+
+    /// ``updateChild(at:of:from:)`` for a view known only as `Any`.
+    func updateAnyChild(at index: Int, of parent: AttributeNode, from view: Any) {
+        if let view = view as? any TerminalView {
+            updateChild(at: index, of: parent, from: view)
+        }
+    }
+
+    /// Updates an existing node with a new view value, in place, with no
+    /// allocation. False when the node is of another kind than `view` builds
+    /// — a split collapsed to one pane, a scroll view with other axes: it is
+    /// then as it was, and the caller, which holds its parent, builds the
+    /// subtree again. An update that quietly did nothing left the old view
+    /// on screen.
+    func updateNode<V: TerminalView>(_ node: AttributeNode, from view: V) -> Bool {
         // Try to update primitives in place
         if updatePrimitive(node, from: view) {
-            return
+            return true
         }
 
         // Layout containers — update children in place
         if let vstack = view as? any _GraphVStack {
             if case .layout(let info) = node.kind, info.kind == .vstack {
+                updateLayout(of: node, to: Self.layoutInfo(of: vstack))
                 updateLayoutChildren(node, from: vstack.graphChildren())
-                return
+                return true
             }
         }
         if let hstack = view as? any _GraphHStack {
             if case .layout(let info) = node.kind, info.kind == .hstack {
+                updateLayout(of: node, to: Self.layoutInfo(of: hstack))
                 updateLayoutChildren(node, from: hstack.graphChildren())
-                return
+                return true
             }
         }
 
         if let zstack = view as? any _GraphZStack {
             if case .layout(let info) = node.kind, info.kind == .zstack {
+                updateLayout(of: node, to: Self.layoutInfo(of: zstack))
                 updateLayoutChildren(node, from: zstack.graphChildren())
-                return
+                return true
             }
         }
 
@@ -543,7 +564,7 @@ public final class AttributeGraph: @unchecked Sendable {
             if case .modifier = node.kind {
                 let graphModifier = modified.graphEffect()
                 let newEffect = graphModifier.effect
-                node.apply(graphModifier)
+                applyChange(graphModifier, to: node)
 
                 // Keep focusable flag in sync: `.focusable(_:)` can turn it off.
                 if case .focusable = newEffect {
@@ -562,35 +583,31 @@ public final class AttributeGraph: @unchecked Sendable {
                     // view: `.id` with a new value names a new one.
                     if let child = node.children.first {
                         let slot = Self.baseChildComponent(of: newEffect)
-                        if child.id.path.last == slot {
-                            modified.updateChild(child, graph: self)
-                        } else {
+                        if child.id.path.last != slot || !modified.updateChild(child, graph: self) {
                             replaceChild(at: 0, of: node) {
                                 modified.constructChildNode(id: node.id.appending(slot), graph: self)
                             }
                         }
                     }
 
-                    // Handle extra child (overlay/background/modal)
-                    let hadExtra = node.children.count > 1
-                    let extraChild = modified.constructExtraChild(
-                        id: node.id.appending(.index(1)), graph: self
-                    )
-
-                    if let extraChild {
-                        if hadExtra {
-                            // Update existing extra child
-                            modified.updateExtraChild(node.children[1], graph: self)
-                        } else {
-                            // Add new extra child (e.g., modal just became presented)
-                            extraChild.parent = node
-                            node.children.append(extraChild)
+                    // The overlay, background or modal content. What is
+                    // there is updated and never built beside it: building
+                    // runs `onAppear` and starts tasks.
+                    let extraID = node.id.appending(.index(1))
+                    if node.children.count > 1 {
+                        if !modified.hasExtraChild {
+                            fireDisappear(on: node.children[1])
+                            node.children.removeLast()
                             invalidateMeasurementCache(from: node)
+                        } else if !modified.updateExtraChild(node.children[1], graph: self) {
+                            replaceChild(at: 1, of: node) {
+                                modified.constructExtraChild(id: extraID, graph: self)
+                            }
                         }
-                    } else if hadExtra {
-                        // Remove extra child (e.g., modal dismissed)
-                        fireDisappear(on: node.children[1])
-                        node.children.removeLast()
+                    } else if modified.hasExtraChild {
+                        let extraChild = modified.constructExtraChild(id: extraID, graph: self)
+                        extraChild.parent = node
+                        node.children.append(extraChild)
                         invalidateMeasurementCache(from: node)
                     }
                 }
@@ -601,41 +618,46 @@ public final class AttributeGraph: @unchecked Sendable {
                 modified.fireLifecycle(on: node)
 
                 node.isDirty = false
-                return
+                return true
             }
         }
 
         // Conditional — check if branch changed
         if let cond = view as? any _GraphConditional {
             cond.updateConditionalNode(node, graph: self)
-            return
+            return true
         }
 
         // ForEach — update children from data
         if let forEach = view as? any _GraphForEach {
             forEach.updateForEachNode(node, graph: self)
-            return
+            return true
         }
 
         // ScrollView — update single child
         if let scroll = view as? any _GraphScrollView {
-            if case .layout(let info) = node.kind, case .scroll = info.kind {
+            if node.kind.isLayout(.scroll(scroll.scrollAxes)) {
                 node.scrollShowsIndicators = scroll.showsIndicators
-                if let child = node.children.first {
-                    updateAnyView(child, from: scroll.graphChild())
+                if !node.children.isEmpty {
+                    updateAnyChild(at: 0, of: node, from: scroll.graphChild())
                 }
                 node.isDirty = false
-                return
+                return true
             }
         }
 
         // SplitView — reconcile the layout tree with the SplitState's
         // current root, pane by pane; see `updateSplitChildren`.
         if let split = view as? any _GraphSplitView {
-            if case .layout(let info) = node.kind, case .split = info.kind {
-                updateSplitChildren(node, from: split.state.root, state: split.state, path: [])
+            switch split.state.root {
+            case .leaf(let pane, _):
+                // One pane has no split around it: the node is the pane's.
+                return canUpdateInPlaceTyped(node, from: pane) && updateNode(node, from: pane)
+            case .split(let axis, let children, let ratios):
+                guard node.kind.isLayout(.split(axis)) else { return false }
+                updateSplitChildren(node, from: children, ratios: ratios, state: split.state, path: [])
                 node.isDirty = false
-                return
+                return true
             }
         }
 
@@ -651,7 +673,7 @@ public final class AttributeGraph: @unchecked Sendable {
             // memo of the old closure's build would keep its content.
             node._readerBuild = nil
             node.isDirty = false
-            return
+            return true
         }
 
         // A list's window — like a reader, its rows are built by the pass
@@ -659,7 +681,7 @@ public final class AttributeGraph: @unchecked Sendable {
         if let rowWindow = view as? any _GraphRowWindow {
             installRowWindow(rowWindow, on: node)
             node.isDirty = false
-            return
+            return true
         }
 
         // Composite view — re-evaluate body with observation tracking,
@@ -711,11 +733,46 @@ public final class AttributeGraph: @unchecked Sendable {
                 let environment = GraphContext.currentEnvironment ?? EnvironmentValues()
                 if !node.environmentReadsDiffer(from: environment) {
                     refreshEnvironmentReaders(below: node, in: environment)
-                    return
+                    return true
                 }
             }
             evaluateBody(node: node, view: view)
-            return
+            return true
+        }
+        return false
+    }
+
+    /// Takes a stack's new spacing and alignment.
+    private func updateLayout(of node: AttributeNode, to info: LayoutInfo) {
+        guard case .layout(let old) = node.kind,
+              old.spacing != info.spacing || old.alignment != info.alignment else { return }
+        node.kind = .layout(info)
+        invalidateMeasurementCache(from: node)
+    }
+
+    /// Takes a modifier's new effect, and forgets the sizes measured under
+    /// the old one when the two size differently: the node's and its
+    /// ancestors', and, when text below lays out by other rules now, those
+    /// of everything beneath it.
+    private func applyChange(_ modifier: GraphModifier, to node: AttributeNode) {
+        let oldEffect = node.kind
+        let resizes = node.layoutEffect != modifier.layoutEffect
+            || node.presentationPlacement != modifier.placement
+        node.apply(modifier)
+        guard case .modifier(let old) = oldEffect else { return }
+        if case .environment(let applyOld) = old, case .environment(let applyNew) = modifier.effect {
+            // An environment modifier is a closure, which cannot be compared:
+            // what it does to the values text is laid out by can.
+            var before = GraphContext.currentEnvironment ?? EnvironmentValues()
+            var after = before
+            applyOld(&before)
+            applyNew(&after)
+            if TextRowOptions(before) != TextRowOptions(after) {
+                invalidateMeasurementCache(below: node)
+                invalidateMeasurementCache(from: node)
+            }
+        } else if resizes || old.sizesDifferently(from: modifier.effect) {
+            invalidateMeasurementCache(from: node)
         }
     }
 
@@ -764,10 +821,27 @@ public final class AttributeGraph: @unchecked Sendable {
                 return true
             }
         }
+        if view is Divider {
+            if case .primitive(.divider) = node.kind {
+                node.isDirty = false
+                return true
+            }
+        }
+        if let bufferView = view as? BufferView {
+            if case .primitive(.cellBuffer(let old)) = node.kind {
+                node.kind = .primitive(.cellBuffer(bufferView.buffer))
+                if old.width != bufferView.buffer.width || old.height != bufferView.buffer.height {
+                    invalidateMeasurementCache(from: node)
+                }
+                node.isDirty = false
+                return true
+            }
+        }
         if let spinner = view as? Spinner {
             if case .primitive(.spinner(let frame, let style)) = node.kind {
                 if frame != spinner.frame || style != spinner.style {
                     node.kind = .primitive(.spinner(frame: spinner.frame, style: spinner.style))
+                    if style != spinner.style { invalidateMeasurementCache(from: node) }
                 }
                 node.isDirty = false
                 return true
@@ -811,9 +885,7 @@ public final class AttributeGraph: @unchecked Sendable {
         if node.children.count == newChildren.count {
             for (i, newChild) in newChildren.enumerated() {
                 let existing = node.children[i]
-                if canUpdateInPlace(existing, from: newChild) {
-                    updateAnyView(existing, from: newChild)
-                } else {
+                if !canUpdateInPlace(existing, from: newChild) || !updateAnyView(existing, from: newChild) {
                     replaceChild(at: i, of: node) {
                         constructAnyView(newChild, id: node.id.appending(.index(i)))
                     }
@@ -886,8 +958,14 @@ public final class AttributeGraph: @unchecked Sendable {
                 repeated[elementKey] = others
             }
             let view = trackingRow(of: node) { row(element) }
-            updateNode(match, from: view)
-            kept.append(match)
+            if updateNode(match, from: view) {
+                kept.append(match)
+            } else {
+                fireDisappear(on: match)
+                let fresh = constructNode(for: view, id: match.id)
+                fresh.parent = node
+                kept.append(fresh)
+            }
         }
 
         if inserted.isEmpty, kept.count == node.children.count {
@@ -948,6 +1026,17 @@ public final class AttributeGraph: @unchecked Sendable {
             n.cachedHeight = nil
             n.cachedHeightWidth = nil
             current = n.parent
+        }
+    }
+
+    /// Forgets the sizes cached beneath `node`, which were measured in an
+    /// environment it no longer sets.
+    private func invalidateMeasurementCache(below node: AttributeNode) {
+        for child in node.children {
+            child.cachedWidth = nil
+            child.cachedHeight = nil
+            child.cachedHeightWidth = nil
+            invalidateMeasurementCache(below: child)
         }
     }
 
@@ -1185,13 +1274,8 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     private func canUpdateInPlaceTyped<V: TerminalView>(_ node: AttributeNode, from view: V) -> Bool {
-        // Primitives — check that the view type matches the stored primitive kind
-        if view is Text { return node.kind.isPrimitive }
-        if view is Spacer { return node.kind.isPrimitive }
-        if view is ProgressBar { return node.kind.isPrimitive }
-        if view is Spinner { return node.kind.isPrimitive }
-        if view is EmptyView { return node.kind.isPrimitive }
-        if view is Divider { return node.kind.isPrimitive }
+        // Leaves — `updatePrimitive` knows which leaf takes which view.
+        if view is any _GraphLeaf { return node.kind.isPrimitive }
         // Layouts — check kind matches
         if view is any _GraphVStack { return node.kind.isLayout(.vstack) }
         if view is any _GraphHStack { return node.kind.isLayout(.hstack) }
@@ -1199,22 +1283,12 @@ public final class AttributeGraph: @unchecked Sendable {
         if let scroll = view as? any _GraphScrollView {
             return node.kind.isLayout(.scroll(scroll.scrollAxes))
         }
-        // SplitView's kind match is on the axis at the *root* of the
-        // current SplitState tree. If the consumer reassigns root from
-        // a `.split(.horizontal, ...)` to a `.leaf(...)` or to a
-        // different axis, the node kind no longer matches and the
-        // graph will rebuild — same shape rule that other layout
-        // containers follow.
+        // A split matches on its root's axis; one collapsed to a single
+        // pane has no split around it, and matches as that pane does.
         if let split = view as? any _GraphSplitView {
             switch split.state.root {
-            case .split(let axis, _, _):
-                return node.kind.isLayout(.split(axis))
-            case .leaf:
-                // A bare-leaf root has no split layout shell of its own;
-                // no kind to match. Returning false forces a rebuild,
-                // which then constructs a single-leaf tree without a
-                // split node — a degenerate case, rebuilt in full.
-                return false
+            case .split(let axis, _, _): return node.kind.isLayout(.split(axis))
+            case .leaf(let pane, _): return canUpdateInPlaceTyped(node, from: pane)
             }
         }
         // Modifiers, conditionals, forEach — check structural kind
@@ -1239,14 +1313,10 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     /// Type-erased update — opens the existential to call the generic version.
-    func updateAnyView(_ node: AttributeNode, from view: Any) {
-        if let tv = view as? any TerminalView {
-            updateAnyTerminalView(node, from: tv)
-        }
-    }
-
-    func updateAnyTerminalView<V: TerminalView>(_ node: AttributeNode, from view: V) {
-        updateNode(node, from: view)
+    /// True for a value that is no view, which changes nothing.
+    func updateAnyView(_ node: AttributeNode, from view: Any) -> Bool {
+        guard let view = view as? any TerminalView else { return true }
+        return updateNode(node, from: view)
     }
 
     // MARK: - Initial Construction (first frame only)
@@ -1349,8 +1419,8 @@ public final class AttributeGraph: @unchecked Sendable {
             // happens to have bound.
             GraphContext.$currentEnvironment.withValue(graph.environment(at: parent)) {
                 let view = geom.rebuild(with: size)
-                if let existing = parent.children.first {
-                    graph.updateAnyView(existing, from: view)
+                if !parent.children.isEmpty {
+                    graph.updateChild(at: 0, of: parent, from: view)
                 } else {
                     let fresh = graph.constructAnyTerminalView(view, id: childID)
                     fresh.parent = parent
@@ -1463,8 +1533,8 @@ public final class AttributeGraph: @unchecked Sendable {
 
         func place(_ shape: RowWindow, rows: [Int]) {
             let view = window.content(for: shape, rows: rows)
-            if let existing = node.children.first {
-                updateAnyView(existing, from: view)
+            if !node.children.isEmpty {
+                updateAnyChild(at: 0, of: node, from: view)
             } else {
                 let fresh = constructAnyTerminalView(view, id: node.id.appending(.index(0)))
                 fresh.parent = node
@@ -1616,13 +1686,21 @@ public final class AttributeGraph: @unchecked Sendable {
         return nil
     }
 
+    private static func layoutInfo(of vstack: any _GraphVStack) -> LayoutInfo {
+        LayoutInfo(kind: .vstack, isStructural: vstack.isStructuralVStack,
+                   spacing: vstack.layoutSpacing, alignment: vstack.layoutAlignment)
+    }
+
+    private static func layoutInfo(of hstack: any _GraphHStack) -> LayoutInfo {
+        LayoutInfo(kind: .hstack, spacing: hstack.layoutSpacing, alignment: hstack.layoutAlignment)
+    }
+
+    private static func layoutInfo(of zstack: any _GraphZStack) -> LayoutInfo {
+        LayoutInfo(kind: .zstack, alignment: zstack.layoutAlignment)
+    }
+
     func constructVStack(_ vstack: any _GraphVStack, id: NodeID) -> AttributeNode {
-        let node = AttributeNode(id: id, kind: .layout(LayoutInfo(
-            kind: .vstack,
-            isStructural: vstack.isStructuralVStack,
-            spacing: vstack.layoutSpacing,
-            alignment: vstack.layoutAlignment
-        )))
+        let node = AttributeNode(id: id, kind: .layout(Self.layoutInfo(of: vstack)))
         let children = vstack.graphChildren()
         for (i, child) in children.enumerated() {
             let childID = id.appending(.index(i))
@@ -1634,11 +1712,7 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     func constructHStack(_ hstack: any _GraphHStack, id: NodeID) -> AttributeNode {
-        let node = AttributeNode(id: id, kind: .layout(LayoutInfo(
-            kind: .hstack,
-            spacing: hstack.layoutSpacing,
-            alignment: hstack.layoutAlignment
-        )))
+        let node = AttributeNode(id: id, kind: .layout(Self.layoutInfo(of: hstack)))
         let children = hstack.graphChildren()
         for (i, child) in children.enumerated() {
             let childID = id.appending(.index(i))
@@ -1650,10 +1724,7 @@ public final class AttributeGraph: @unchecked Sendable {
     }
 
     func constructZStack(_ zstack: any _GraphZStack, id: NodeID) -> AttributeNode {
-        let node = AttributeNode(id: id, kind: .layout(LayoutInfo(
-            kind: .zstack,
-            alignment: zstack.layoutAlignment
-        )))
+        let node = AttributeNode(id: id, kind: .layout(Self.layoutInfo(of: zstack)))
         let children = zstack.graphChildren()
         for (i, child) in children.enumerated() {
             let childID = id.appending(.index(i))
@@ -1720,17 +1791,8 @@ public final class AttributeGraph: @unchecked Sendable {
     /// resizing — which assigns new ratios — reset every pane. A split
     /// whose child count changed is rebuilt: SplitNode carries no stable
     /// identifiers to diff by.
-    private func updateSplitChildren(_ node: AttributeNode, from tree: SplitNode, state: SplitState,
-                                     path: [Int]) {
-        guard case .split(let axis, let children, let ratios) = tree else {
-            // Defensive: kindMatches() rejects a leaf root before we
-            // get here (the calling updateNode falls through to the
-            // structural rebuild path). Bail out without mutating so
-            // the caller's rebuild fires cleanly.
-            return
-        }
-        // Sync node kind in case the axis flipped.
-        node.kind = .layout(LayoutInfo(kind: .split(axis)))
+    private func updateSplitChildren(_ node: AttributeNode, from children: [SplitNode], ratios: [Double],
+                                     state: SplitState, path: [Int]) {
         Self.stampResize(node, state: state, path: path)
         if node.splitRatios != ratios {
             node.splitRatios = ratios
@@ -1747,10 +1809,12 @@ public final class AttributeGraph: @unchecked Sendable {
         for (i, child) in children.enumerated() {
             let existing = node.children[i]
             switch child {
-            case .split(let childAxis, _, _) where existing.kind.isLayout(.split(childAxis)):
-                updateSplitChildren(existing, from: child, state: state, path: path + [i])
-            case .leaf(let view, _) where canUpdateInPlace(existing, from: view):
-                updateAnyView(existing, from: view)
+            case .split(let childAxis, let grandchildren, let childRatios)
+                where existing.kind.isLayout(.split(childAxis)):
+                updateSplitChildren(existing, from: grandchildren, ratios: childRatios,
+                                    state: state, path: path + [i])
+            case .leaf(let view, _) where canUpdateInPlace(existing, from: view) && updateAnyView(existing, from: view):
+                break
             default:
                 replaceChild(at: i, of: node) {
                     constructSplitNode(child, id: existing.id, state: state, path: path + [i])
@@ -1813,7 +1877,8 @@ public final class AttributeGraph: @unchecked Sendable {
             node.children.append(childNode)
 
             // Extra child for overlay/background/modal (child[1])
-            if let extraNode = modified.constructExtraChild(id: id.appending(.index(1)), graph: self) {
+            if modified.hasExtraChild {
+                let extraNode = modified.constructExtraChild(id: id.appending(.index(1)), graph: self)
                 extraNode.parent = node
                 node.children.append(extraNode)
             }
@@ -1960,6 +2025,9 @@ public final class AttributeGraph: @unchecked Sendable {
 
 // MARK: - Protocols for graph construction
 
+/// A view built as a `.primitive` node, with nothing beneath it.
+protocol _GraphLeaf {}
+
 protocol _GraphVStack {
     func graphChildren() -> [Any]
     /// True for TupleView-style synthetic vstacks (result builder output).
@@ -2076,10 +2144,15 @@ protocol _BoundPropertyHolder {
 protocol _GraphModified {
     func graphEffect() -> GraphModifier
     func constructChildNode(id: NodeID, graph: AttributeGraph) -> AttributeNode
-    func updateChild(_ child: AttributeNode, graph: AttributeGraph)
-    /// For overlay/background/modal: construct the extra child node
-    func constructExtraChild(id: NodeID, graph: AttributeGraph) -> AttributeNode?
-    func updateExtraChild(_ child: AttributeNode, graph: AttributeGraph)
+    /// False, as ``AttributeGraph/updateNode(_:from:)`` answers, when the
+    /// child must be built again.
+    func updateChild(_ child: AttributeNode, graph: AttributeGraph) -> Bool
+    /// Whether the modifier has content of its own now: an overlay, a
+    /// background view, or a modal that is presented.
+    var hasExtraChild: Bool { get }
+    /// Builds that content; called only when ``hasExtraChild`` is true.
+    func constructExtraChild(id: NodeID, graph: AttributeGraph) -> AttributeNode
+    func updateExtraChild(_ child: AttributeNode, graph: AttributeGraph) -> Bool
     /// Lifecycle hook fired against the modifier *node itself* (not its
     /// child). Called during initial construction and on each update so
     /// onAppear/onChange/onDisappear can read/write per-node lifecycle
