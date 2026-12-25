@@ -127,6 +127,11 @@ public final class AttributeGraph: @unchecked Sendable {
                 dirtyQueue[ObjectIdentifier(posted)] = posted
                 continue
             }
+            // Colours that have moved are drawn anew, over the same content.
+            if case .colorCycle = posted.carriedEffect {
+                dirtyQueue[ObjectIdentifier(posted)] = posted
+                continue
+            }
             let node = Self.rerun(for: posted)
             if node.readerWatch != nil {
                 node.readerWatch?.reset()
@@ -801,7 +806,7 @@ public final class AttributeGraph: @unchecked Sendable {
     /// of everything beneath it.
     private func applyChange(_ modifier: GraphModifier, to node: AttributeNode) {
         let oldEffect = node.kind
-        let resizes = node.layoutEffect != modifier.layoutEffect
+        let resizes = node.carriedEffect != modifier.carriedEffect
             || node.presentationPlacement != modifier.placement
         node.apply(modifier)
         guard case .modifier(let old) = oldEffect else { return }
@@ -2112,19 +2117,20 @@ struct GraphModifier {
     /// Closes the presentation: what a press outside a menu does, or
     /// choosing an item in it.
     var dismissal: (() -> Void)?
-    /// What a layout modifier does to its content's place or size.
-    var layoutEffect: LayoutEffect?
+    /// What a modifier the public effects have no case for does.
+    var carriedEffect: CarriedEffect?
 }
 
 /// What `.offset`, `.hidden`, `.fixedSize` and `.layoutPriority` do to the
-/// place or size of the content they modify.
+/// place or size of the content they modify, and `.colorCycle` to its
+/// colours.
 ///
 /// Not a case of the public ``ModifierEffect``: an app switching over that
 /// enum without a default would stop compiling at each new case. The node
 /// of such a modifier is a `.modifier(.onKeyPress)` — the effect that
 /// passes its content through untouched — carrying this beside it, as a
 /// foreground carries `foregroundYieldsToStated`.
-enum LayoutEffect: Equatable {
+enum CarriedEffect: Equatable {
     /// `.offset(x:y:)` — the child is laid out and drawn moved by whole
     /// cells while the node keeps the slot its container gave it. The
     /// child draws outside every rect above it, which do not clip it.
@@ -2142,6 +2148,8 @@ enum LayoutEffect: Equatable {
     /// view serves it when it cannot serve every child; no effect of its
     /// own on layout or drawing.
     case priority(Double)
+    /// `.colorCycle(…)` — the child is drawn, and then its colours over it.
+    case colorCycle(ColorCycle)
 
     /// How the debug tools name it.
     var name: String {
@@ -2150,6 +2158,7 @@ enum LayoutEffect: Equatable {
         case .hidden: "hidden"
         case .fixedSize: "fixedSize"
         case .priority: "layoutPriority"
+        case .colorCycle: "colorCycle"
         }
     }
 
@@ -2163,6 +2172,7 @@ enum LayoutEffect: Equatable {
         case .hidden: ""
         case .fixedSize(let horizontal, let vertical): "horizontal=\(horizontal) vertical=\(vertical)"
         case .priority(let value): "\(value)"
+        case .colorCycle(let cycle): "period=\(cycle.period) wavelength=\(cycle.wavelength)"
         }
     }
 }

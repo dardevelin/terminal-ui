@@ -166,14 +166,16 @@ extension ModifiedView: _GraphModified where Modifier.Body == Never {
             GraphModifier(effect: .modal(isPresented: modal.modalIsPresented),
                           placement: modal.modalPlacement, dismissal: modal.modalDismissal)
         case let offset as OffsetModifier:
-            GraphModifier(effect: .onKeyPress, layoutEffect: .offset(x: offset.x, y: offset.y))
+            GraphModifier(effect: .onKeyPress, carriedEffect: .offset(x: offset.x, y: offset.y))
         case is HiddenModifier:
-            GraphModifier(effect: .onKeyPress, layoutEffect: .hidden)
+            GraphModifier(effect: .onKeyPress, carriedEffect: .hidden)
         case let fixed as FixedSizeModifier:
             GraphModifier(effect: .onKeyPress,
-                          layoutEffect: .fixedSize(horizontal: fixed.horizontal, vertical: fixed.vertical))
+                          carriedEffect: .fixedSize(horizontal: fixed.horizontal, vertical: fixed.vertical))
+        case let color as ColorCycleModifier:
+            GraphModifier(effect: .onKeyPress, carriedEffect: .colorCycle(color.cycle))
         case let priority as LayoutPriorityModifier:
-            GraphModifier(effect: .onKeyPress, layoutEffect: .priority(priority.value))
+            GraphModifier(effect: .onKeyPress, carriedEffect: .priority(priority.value))
         default:
             GraphModifier(effect: otherEffect)
         }

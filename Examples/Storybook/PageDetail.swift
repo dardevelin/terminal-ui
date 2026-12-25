@@ -263,6 +263,8 @@ struct PreviewPane: TerminalView {
             }
         case .timelineView:
             TimelineViewDemo()
+        case .colorCycle:
+            ColorCycleDemo()
         case .timeline:
             // The spinner's frame is the time, read in a TimelineView, which
             // asks for frames only while this page shows. An app-wide timer
@@ -1685,6 +1687,35 @@ struct TimelineViewDemo: TerminalView {
                 Text("ticks once a second: \(Int(context.date.timeIntervalSinceReferenceDate) % 60)")
                     .foreground(.gray)
             }
+        }
+    }
+}
+
+/// The colorCycle page's preview: a label whose every character the colours
+/// move through, and a row where they replace one. Space holds them, and the
+/// app is then idle.
+struct ColorCycleDemo: TerminalView {
+    @TerminalState var paused = false
+    @TerminalEnvironment(\.theme) var theme
+
+    var body: some TerminalView {
+        let theme = theme
+        return VStack(alignment: .leading) {
+            Text(paused ? "held · space moves them" : "moving · space holds them")
+                .focusable()
+                .onKeyPress { key in
+                    guard key.key == .character(" ") || key.key == .activate else { return .ignored }
+                    paused.toggle()
+                    return .handled
+                }
+            Text("Reading the whole repository, one file at a time")
+                .colorCycle(through: [theme.foregroundMuted, theme.foregroundMuted, theme.accent], paused: paused)
+            HStack(spacing: 0) {
+                Text("~~~~~~~~~~~~").foreground(theme.info)
+                Text(" harbour ").foreground(theme.foreground)
+                Text("~~~~~~~~~~~~").foreground(theme.info)
+            }
+            .colorCycle(theme.info, through: [theme.info, theme.accent], wavelength: 8, paused: paused)
         }
     }
 }

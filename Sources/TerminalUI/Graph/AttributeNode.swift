@@ -59,9 +59,9 @@ public class AttributeNode: @unchecked Sendable {
     /// Closes this node's presentation, when it is a menu: see
     /// `GraphModifier.dismissal`.
     var presentationDismissal: (() -> Void)?
-    /// What this modifier node does to its content's place or size, when
-    /// it is one of the layout modifiers; see ``LayoutEffect``.
-    var layoutEffect: LayoutEffect?
+    /// What this modifier node does to its content, when the public effects
+    /// have no case for it; see ``CarriedEffect``.
+    var carriedEffect: CarriedEffect?
 
     /// Takes a modifier's effect and what rides with it.
     func apply(_ modifier: GraphModifier) {
@@ -69,7 +69,7 @@ public class AttributeNode: @unchecked Sendable {
         foregroundYieldsToStated = modifier.foregroundYieldsToStated
         presentationPlacement = modifier.placement
         presentationDismissal = modifier.dismissal
-        layoutEffect = modifier.layoutEffect
+        carriedEffect = modifier.carriedEffect
     }
 
     /// Whether a `.disabled()` above switches this node off. Read from the
@@ -398,13 +398,17 @@ public class AttributeNode: @unchecked Sendable {
     var canvasRaster: CanvasRaster?
 
     /// The date a `TimelineView` last drew at: what a paused animation keeps
-    /// showing. Nil for any other node.
+    /// showing. For a `.colorCycle`, when its colours last moved, nil while
+    /// they are held. Nil for any other node.
     var timelineDate: Date?
+
+    /// How far through a turn a `.colorCycle`'s colours are, from 0 up to 1.
+    var colorCyclePhase = 0.0
 
     #if DEBUG
     /// What the debug tools call this node: its kind's name, or `Canvas`.
     var debugName: String {
-        canvas == nil ? layoutEffect?.name ?? kind.debugName : "Canvas"
+        canvas == nil ? carriedEffect?.name ?? kind.debugName : "Canvas"
     }
     #endif
 
@@ -447,7 +451,7 @@ public class AttributeNode: @unchecked Sendable {
     /// Whether this node is a `.hidden()` view: measured and given its
     /// space, never drawn, and as absent as a held-out row to the pointer
     /// and to focus.
-    var isHidden: Bool { layoutEffect == .hidden }
+    var isHidden: Bool { carriedEffect == .hidden }
 
     /// Creates a node, dirty by default so the first update evaluates it,
     /// and snapshots the focus granularity in force at the construction
@@ -929,7 +933,7 @@ extension ModifierEffect {
 
     /// Whether a node with this effect is found where its content is
     /// drawn: it draws nothing of its own and hands its child its whole
-    /// rect — or, with a ``LayoutEffect``, moves it, or sizes it to its
+    /// rect — or, with a ``CarriedEffect``, moves it, or sizes it to its
     /// ideal size, past the rect if need be — so the cells its content
     /// covers are the only cells that are its own.
     ///

@@ -289,6 +289,28 @@ public struct CellBuffer: Sendable {
         return true
     }
 
+    /// Draw the glyph at (x, y) in `style`, both halves of a wide one. What
+    /// the clip keeps out stays as it is, and is no overflow: it was drawn
+    /// by another view.
+    mutating func restyle(_ style: Style, x: Int, y: Int) {
+        guard x >= 0, x < width, y >= 0, y < height,
+              clipRect.map({ x >= $0.x && x < $0.x + $0.width && y >= $0.y && y < $0.y + $0.height }) ?? true
+        else { return }
+        let index = y * width + x
+        cells[index].style = style
+        if x + 1 < width, cells[index + 1].isContinuation { cells[index + 1].style = style }
+    }
+
+    /// The cells of `rect`, row by row, ``Cell/empty`` where it lies outside.
+    func cells(in rect: Rect) -> [Cell] {
+        var taken: [Cell] = []
+        taken.reserveCapacity(max(0, rect.width * rect.height))
+        for row in 0..<max(0, rect.height) {
+            for column in 0..<max(0, rect.width) { taken.append(self[rect.x + column, rect.y + row]) }
+        }
+        return taken
+    }
+
     /// Columns a double-width glyph covers (UAX #11 W and F).
     private static let wideGlyphColumns = 2
 
